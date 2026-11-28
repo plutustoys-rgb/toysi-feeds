@@ -1566,8 +1566,8 @@
     cityRerender=function(){
       var cities=lastCityList||[];
       renderAc(acCity, cities.map(function(c){ return {label:c.name, sub:c.area, area:c.area||"", ref:c.ref, name:c.name}; }),
-        function(pick){ citySeq++; clearTimeout(lookupTimer); whSeq++; city.value=pick.name; selectedCityRef=pick.ref||""; selectedCityArea=pick.area||""; cityListShown=false; cityPending=false; wh.placeholder="Номер або адреса відділення"; wh.focus(); },
-        {label:"Мого міста немає в списку", onPick:function(){ citySeq++; clearTimeout(lookupTimer); cityListShown=false; cityPending=false; wh.placeholder="Номер відділення"; wh.focus(); }});   // citySeq++: запізнілі відповіді довідника вже не повернуть блок
+        function(pick){ citySeq++; clearTimeout(lookupTimer); whSeq++; city.value=pick.name; selectedCityRef=pick.ref||""; selectedCityArea=pick.area||""; cityListShown=false; cityPending=false; wh.placeholder="Номер або адреса відділення"; trackRaw("checkout_city_picked", {via:"list"}); wh.focus(); },
+        {label:"Мого міста немає в списку", onPick:function(){ citySeq++; clearTimeout(lookupTimer); cityListShown=false; cityPending=false; wh.placeholder="Номер відділення"; trackRaw("checkout_city_picked", {via:"manual"}); wh.focus(); }});   // citySeq++: запізнілі відповіді довідника вже не повернуть блок
       if(cities.length && acCity.scrollIntoView){   // тестувальник 12.10 + аудит #697 F2: на телефоні список з'являвся нижче видимої зони; скрол — ПІСЛЯ renderAc (раніше список порожній і схований) і після розкладки
         var raf=window.requestAnimationFrame||function(f){ return setTimeout(f,0); };
         raf(function(){ try{ acCity.scrollIntoView({block:"nearest", behavior:"smooth"}); }catch(e){} });
@@ -1589,20 +1589,29 @@
       lookupDebounced();
     });
 
-    wh.addEventListener("input", debounce(function(){
-      selectedWarehouseNumber="";  // ввід руками скидає обраний № — щоб не лишити стале значення
-      if(!selectedCityRef) return;
-      var q=wh.value.trim(), myWh=++whSeq, myCity=selectedCityRef;
+    // Список відділень: за запитом q; порожній q → перші відділення міста (28.11.2026, власник: поле відділення було порожнім, доки не почнеш друкувати — покупець, що не знає номера/адреси, не бачив підказок).
+    function loadWarehouses(q){
+      var myWh=++whSeq, myCity=selectedCityRef;
       fetch("api/np/warehouse?city_ref="+encodeURIComponent(selectedCityRef)+"&q="+encodeURIComponent(q)).then(function(r){ if(!r.ok) throw new Error("np"); return r.json(); }).then(function(d){
         if(myWh!==whSeq || myCity!==selectedCityRef) return;     // запізніла відповідь іншого міста/запиту (аудит #682 р.2, F5): склад чужого міста не пропонуємо
         renderAc(acWh, (d.warehouses||[]).map(function(w){ return {label:w.description, name:w.description, number:w.number}; }),
-          function(pick){ wh.value=pick.name; selectedWarehouseNumber=pick.number||""; acWh.innerHTML=""; });
+          function(pick){ wh.value=pick.name; selectedWarehouseNumber=pick.number||""; acWh.innerHTML=""; trackRaw("checkout_warehouse_picked", {via:"list"}); });
       }).catch(function(){
         // збій довідника НП (502/мережа) не маскуємо під «відділення нема» (знахідка тестувальника 17, Code 16.10): один рядок і ручний ввід номера
         if(myWh!==whSeq || myCity!==selectedCityRef) return;
         acWh.innerHTML='<div class="np-note" role="status">Довідник відділень тимчасово недоступний, введіть номер відділення вручну</div>';
       });
+    }
+    wh.addEventListener("input", debounce(function(){
+      selectedWarehouseNumber="";  // ввід руками скидає обраний № — щоб не лишити стале значення
+      if(!selectedCityRef) return;
+      loadWarehouses(wh.value.trim());
     }, 250));
+    // фокус на порожньому полі відділення при обраному місті (в т.ч. автоматичний після вибору міста) → одразу перші відділення міста
+    wh.addEventListener("focus", function(){
+      if(!selectedCityRef || wh.value.trim() || acWh.innerHTML) return;
+      loadWarehouses("");
+    });
 
     document.addEventListener("click", function(e){
       if(!e.target.closest("#f-city")&&!e.target.closest("#ac-city")) acCity.innerHTML="";
@@ -1660,12 +1669,13 @@
       if(!items.length){ fail("Кошик порожній."); return; }
       // тестувальник 12.10: type=tel/required пропускали «123», «abcdefghij», «   » — сервер відсікав би, але покупець бачить помилку лише після відправки. Та сама перевірка, що в site_order_api.
       var nm=(document.getElementById("f-name").value||"").trim();
-      if(nm.length<3 || !/\s/.test(nm)){ fail("Вкажіть ім’я та прізвище отримувача (через пробіл)."); var fn_=document.getElementById("f-name"); if(fn_ && fn_.focus) fn_.focus(); return; }
+      if(nm.length<3 || !/\s/.test(nm)){ trackRaw("checkout_error", {field:"name"}); fail("Вкажіть ім’я та прізвище отримувача (через пробіл)."); var fn_=document.getElementById("f-name"); if(fn_ && fn_.focus) fn_.focus(); return; }
       var dg=(document.getElementById("f-phone").value||"").replace(/\D/g,""); if(dg.length===10 && dg.charAt(0)==="0") dg="38"+dg;
-      if(!(dg.length===12 && dg.indexOf("380")===0)){ fail("Вкажіть коректний номер телефону (+380…)."); var fp_=document.getElementById("f-phone"); if(fp_ && fp_.focus) fp_.focus(); return; }
+      if(!(dg.length===12 && dg.indexOf("380")===0)){ trackRaw("checkout_error", {field:"phone"}); fail("Вкажіть коректний номер телефону (+380…)."); var fp_=document.getElementById("f-phone"); if(fp_ && fp_.focus) fp_.focus(); return; }
       // Довідник НП показав міста, а покупець жодного не обрав → у Toysi пішла б лише НАЗВА міста без області/CityRef, і посилка могла б поїхати в однойменне село
       // (інциденти Бородянський 906224962 і «Південне»→«Южное» EVA 8-081747967). Виходи: довідник мертвий/мовчить >6 с, міста нема в ньому, або кнопка «Мого міста немає в списку».
       if(cityNeedsPick()){
+        trackRaw("checkout_error", {field:"city"});
         fail("Оберіть своє місто зі списку підказок — так посилка точно піде у ваше місто, а не в однойменне. Немає у списку? Натисніть «Мого міста немає в списку».");
         if(lastCityList && lastCityList.length) cityRerender();   // клік повз прибрав випадайку — повертаємо список
         var fc=document.getElementById("f-city"); if(fc && fc.focus) fc.focus();
@@ -1697,6 +1707,10 @@
       var shownTotal=total(); if(isFinite(shownTotal)){ payload.expected_total=Math.round(shownTotal); }
       var attr=attrRead(); if(attr){ payload.attribution=attr; }   // first-touch джерело (мітки реклами/UTM, landing, хост реферера); без міток — поля нема
       if(btn){ btn.disabled=true; btn.textContent="Обробляємо…"; }
+      // кроки воронки оформлення (GA4, без персональних даних): форма пройшла перевірку → add_shipping_info + add_payment_info; далі purchase (thanks / після оплати)
+      try{ var fits=Object.keys(cart).map(function(id){ return {id:id, name:cart[id].name, price:+cart[id].price, qty:cart[id].qty}; });
+        track("add_shipping_info", fits, total(), {shipping_tier:"Нова Пошта"});
+        track("add_payment_info", fits, total(), {payment_type:payment}); }catch(e5){}
 
       fetch("api/order", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)})
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, j:j}; }); })
@@ -1705,6 +1719,7 @@
             if(res.status===409 && res.j && res.j.code==="stock_changed" && Array.isArray(res.j.lines)){ stockConflict(res.j.lines); return; }
             if(res.status===409 && res.j && res.j.code==="dup_shadow"){ dupShadow(res.j.lines); return; }
             if(res.status===409 && res.j && res.j.code==="price_changed"){ priceChanged(res.j); return; }
+            trackRaw("checkout_error", {field:"server", status:res.status});
             fail(res.j && res.j.error ? res.j.error : "Не вдалося оформити замовлення."); return;
           }
           var d=res.j;

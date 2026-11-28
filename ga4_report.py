@@ -34,6 +34,11 @@ ROWS_MAX = 100000
 FIELDS = ["date", "source", "medium", "campaign", "sessions", "users", "transactions", "revenue"]
 DIMENSIONS = ["date", "sessionSource", "sessionMedium", "sessionCampaignName"]
 METRICS = ["sessions", "activeUsers", "transactions", "purchaseRevenue"]
+# 2-й звіт (28.11.2026, запит SEO/Shopify-code): події кроків оформлення (begin_checkout, add_shipping_info, add_payment_info, checkout_city_picked,
+# checkout_warehouse_picked, checkout_error, purchase …) — де відпадають у формі. Одиниця — рядок = (доба × eventName).
+EVENT_FIELDS = ["date", "event", "events", "users"]
+EVENT_DIMENSIONS = ["date", "eventName"]
+EVENT_METRICS = ["eventCount", "totalUsers"]
 
 
 def property_id(env=None, config_file: Path = None) -> str | None:
@@ -67,12 +72,12 @@ def make_session():
     return AuthorizedSession(creds)
 
 
-def run_report(session, prop: str, start: str, end: str, rows_max: int = ROWS_MAX) -> list:
+def run_report(session, prop: str, start: str, end: str, rows_max: int = ROWS_MAX, dims: list = None, mets: list = None) -> list:
     """runReport з пагінацією offset → список {dimensionValues:[…], metricValues:[…]}."""
     url = f"{API}/properties/{prop}:runReport"
     out, offset = [], 0
     while len(out) < rows_max:
-        body = {"dateRanges": [{"startDate": start, "endDate": end}], "dimensions": [{"name": n} for n in DIMENSIONS], "metrics": [{"name": n} for n in METRICS],
+        body = {"dateRanges": [{"startDate": start, "endDate": end}], "dimensions": [{"name": n} for n in (dims or DIMENSIONS)], "metrics": [{"name": n} for n in (mets or METRICS)],
                 "limit": ROW_LIMIT, "offset": offset, "orderBys": [{"dimension": {"dimensionName": "date"}}]}
         d = gsc._check(session.post(url, json=body, timeout=120))
         rows = d.get("rows") or []
@@ -102,6 +107,25 @@ def to_csv_rows(rows: list) -> list:
     return data
 
 
+def to_event_rows(rows: list) -> list:
+    """GA4 рядки (date, eventName × eventCount, totalUsers) → [date(YYYY-MM-DD), event, events, users]. Некоректні рядки (не 2 виміри/2 метрики) відкидаються."""
+    data = []
+    for r in rows:
+        try:
+            dv = [x.get("value", "") for x in r["dimensionValues"]]
+            mv = [x.get("value", "") for x in r["metricValues"]]
+        except (KeyError, TypeError, AttributeError):
+            continue
+        if len(dv) != 2 or len(mv) != 2:
+            continue
+        d = dv[0]
+        if len(d) == 8 and d.isdigit():
+            d = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+        data.append([d, dv[1], mv[0], mv[1]])
+    data.sort(key=lambda x: (x[0], x[1]))
+    return data
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     _load_env()
@@ -122,6 +146,14 @@ def main(argv=None) -> int:
         p = OUT_DIR / f"ga4_channels_{today:%Y-%m-%d}.csv"
         gsc.write_csv(p, FIELDS, data)
         print(f"[ga4_report] {p.name}: {len(data)} рядків ({start}…{end})")
+        try:    # 2-й звіт не має валити 1-й (канали вже записано): збій → алерт Коду, код виходу 0 (канали збережено)
+            ev = to_event_rows(run_report(session, prop, start, end, dims=EVENT_DIMENSIONS, mets=EVENT_METRICS))
+            pe = OUT_DIR / f"ga4_events_{today:%Y-%m-%d}.csv"
+            gsc.write_csv(pe, EVENT_FIELDS, ev)
+            print(f"[ga4_report] {pe.name}: {len(ev)} рядків ({start}…{end})")
+        except Exception as e:  # noqa: BLE001
+            gsc._alert("ga4_events_fail", f"⚠️ ga4_report: звіт подій не вдався ({type(e).__name__}: {str(e)[:140]}); канали записано.")
+            print(f"[ga4_report] збій звіту подій: {type(e).__name__}: {str(e)[:140]}", file=sys.stderr)
         return 0
     except gsc.ApiDisabled:
         gsc._alert("ga4_api_disabled", "ℹ️ ga4_report: «Google Analytics Data API» не ввімкнено в GCP-проєкті сервіс-акаунта (дія власника: APIs & Services → Library → Google Analytics Data API → Enable).")

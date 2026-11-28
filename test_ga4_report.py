@@ -141,5 +141,21 @@ txt = svc.read_text(encoding="utf-8")
 chk("gmc-status-report.service: крок ga4_report.py з «-» (збій не валить службу), venv-python, після gsc_report.py",
     "ExecStart=-/opt/plutustoys/venv/bin/python3 /opt/plutustoys/ga4_report.py" in txt and txt.index("ga4_report.py") > txt.index("gsc_report.py"))
 
+# --- 2-й звіт: події кроків оформлення (28.11.2026) -------------------------------------
+def erow(d, name, cnt, usr):
+    return {"dimensionValues": [{"value": d}, {"value": name}], "metricValues": [{"value": str(cnt)}, {"value": str(usr)}]}
+ev = ga.to_event_rows([erow("20261128", "begin_checkout", 5, 4), erow("20261127", "add_shipping_info", 2, 2), {"dimensionValues": [{"value": "x"}], "metricValues": []}, "сміття", erow("20261128", "checkout_error", 1, 1)])
+chk("події: дата YYYY-MM-DD, відсортовано за (дата, подія), некоректні відкинуто (3 з 5)",
+    ev == [["2026-11-27", "add_shipping_info", "2", "2"], ["2026-11-28", "begin_checkout", "5", "4"], ["2026-11-28", "checkout_error", "1", "1"]])
+s2 = Sess([Resp(200, {"rows": [erow("20261128", "begin_checkout", 5, 4)]})])
+r2 = ga.run_report(s2, "123", "2026-11-01", "2026-11-27", dims=ga.EVENT_DIMENSIONS, mets=ga.EVENT_METRICS)
+u2, b2 = s2.calls[0]
+chk("run_report для подій: виміри date/eventName, метрики eventCount/totalUsers; без параметрів лишаються канальні (сумісність)",
+    [d["name"] for d in b2["dimensions"]] == ["date", "eventName"] and [m["name"] for m in b2["metrics"]] == ["eventCount", "totalUsers"] and len(r2) == 1
+    and ga.EVENT_FIELDS == ["date", "event", "events", "users"])
+import daily_files_to_shared as _dfs
+chk("доставка в SEO_метрики: шаблон ga4_events_ у PATTERNS і latest_per_pattern бере найновіший файл",
+    "ga4_events_" in _dfs.PATTERNS and "ga4_events_2026-11-28.csv" in _dfs.latest_per_pattern(["ga4_events_2026-11-27.csv", "ga4_events_2026-11-28.csv"]))
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

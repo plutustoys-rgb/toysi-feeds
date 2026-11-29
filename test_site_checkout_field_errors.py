@@ -29,8 +29,18 @@ def chk(n, c):
 
 
 css = open(CSS, encoding="utf-8").read().replace("\r\n", "\n")
-chk("CSS: на ≤600 px поля форми й поле пошуку в оверлеї мають font-size:16px (без авто-зуму iOS)", re.search(r"@media\(max-width:600px\)\{[^}]*\.field input,\.field textarea,\.overlay \.obar input\{font-size:16px\}", css) is not None)
+chk("CSS: на ≤600 px поля форми мають font-size:16px (без авто-зуму iOS)", re.search(r"@media\(max-width:600px\)\{ \.field input,\.field textarea\{font-size:16px\} \}", css) is not None)
+base = css.find(".overlay .obar input{flex:1;")
+ovr = css.find("@media(max-width:600px){ .overlay .obar input{font-size:16px} }")
+chk("CSS: 16px для поля пошуку в оверлеї стоїть ПІСЛЯ базового правила (15px) — інакше воно перемагає за порядком і зум лишається", base >= 0 and ovr > base)
 chk("CSS: стиль помилки поля (.field-err, aria-invalid)", ".field-err{" in css and ".field input[aria-invalid=true]{" in css)
+
+app_src = open(APP, encoding="utf-8").read().replace("\r\n", "\n")
+chk("listener input→clearFieldErr зареєстровано ОДИН раз на рівні initCheckout (не всередині submit — без накопичення)",
+    app_src.count('form.addEventListener("input", clearFieldErr)') == 1 and app_src.index('form.addEventListener("input", clearFieldErr)') < app_src.index('form.addEventListener("submit"'))
+chk("вибір міста зі списку і «Мого міста немає» прибирають рядок помилки міста", app_src.count('wh.placeholder="Номер або адреса відділення"; clearFieldErr();') == 1 and app_src.count('wh.placeholder="Номер відділення"; clearFieldErr();') == 1)
+chk("початок submit чистить і рядок під полем (застарілий не висить під час відправки)", 'msg.textContent=""; }\n      clearFieldErr();' in app_src)
+chk("рядок помилки поля без role=alert (текст озвучує #checkout-msg; поле має aria-describedby) — без подвійного озвучення", 'd.className="field-err"; d.textContent=t;' in app_src and 'setAttribute("role","alert")' not in app_src.split("function fieldErr")[1].split("function initNpAutocomplete")[0])
 
 node = shutil.which("node")
 if not node:
@@ -79,9 +89,9 @@ const errBox=(wrap)=>wrap.kids.find(k=>k.id==="field-err")||null;
   if(scenario==="name"){
     E["f-name"].value="Іван"; E["f-phone"].value="0501234567"; await submit();
     const eb=errBox(wrapName); out.errUnderName=!!eb; out.errText=eb?eb.textContent:""; out.errAfterInput=eb?(wrapName.kids.indexOf(eb)===wrapName.kids.indexOf(E["f-name"])+1):false;
-    out.role=eb?eb.attrs.role:null; out.ariaInvalid=E["f-name"].attrs["aria-invalid"]; out.describedby=E["f-name"].attrs["aria-describedby"];
+    out.role=eb?(eb.attrs.role||null):null; out.ariaInvalid=E["f-name"].attrs["aria-invalid"]; out.describedby=E["f-name"].attrs["aria-describedby"];
     out.focusName=E["f-name"]._focused>0; out.msgScrolled=E["checkout-msg"]._scrolled; out.msgText=E["checkout-msg"].textContent; out.posts=posts.length;
-    (form.h.input||[]).forEach(f=>f({}));          // введення ховає помилку
+    (form.h.input||[]).forEach(f=>f({}));          // введення ховає помилку (один listener на форму)
     out.errGoneAfterInput=!errBox(wrapName); out.ariaAfter=E["f-name"].attrs["aria-invalid"]||null;
   } else if(scenario==="phone"){
     E["f-name"].value="Іван Петренко"; E["f-phone"].value="123"; await submit();
@@ -91,6 +101,12 @@ const errBox=(wrap)=>wrap.kids.find(k=>k.id==="field-err")||null;
     out.errCount=wrapName.kids.filter(k=>k.id==="field-err").length;                     // повторна помилка не дублює рядок
     E["f-name"].value="Іван Петренко"; E["f-phone"].value="123"; await submit();
     out.nameErrMoved=!errBox(wrapName); out.phoneErr=!!errBox(wrapPhone);                // помилка переїхала на інше поле, стара прибрана
+  } else if(scenario==="stale"){
+    E["f-name"].value="Іван"; E["f-phone"].value="0501234567"; await submit();
+    out.errBefore=!!errBox(wrapName);
+    E["f-name"].value="Іван Петренко"; await submit(); await sleep(80);                // без події input (як при виборі зі списку) — початок submit має прибрати стару помилку
+    out.errAfterValidSubmit=!!errBox(wrapName); out.ariaAfter=E["f-name"].attrs["aria-invalid"]||null; out.posts=posts.length;
+    out.listenersInput=(form.h.input||[]).length;
   } else if(scenario==="server"){
     E["f-name"].value="Іван Петренко"; E["f-phone"].value="0501234567"; await submit(); await sleep(80);
     out.posts=posts.length; out.msgText=E["checkout-msg"].textContent; out.msgScrolled=E["checkout-msg"]._scrolled; out.msgScrollOpt=E["checkout-msg"]._scrollOpt||null;
@@ -116,13 +132,16 @@ const errBox=(wrap)=>wrap.kids.find(k=>k.id==="field-err")||null;
         chk("[ім'я] харнес відпрацював", False)
     else:
         chk("[ім'я без прізвища] рядок помилки ПРЯМО ПІД полем імені з поясненням", o["errUnderName"] and "ім" in o["errText"] and o["errAfterInput"])
-        chk("[ім'я] role=alert, aria-invalid=true, aria-describedby вказує на рядок", o["role"] == "alert" and o["ariaInvalid"] == "true" and o["describedby"] == "field-err")
+        chk("[ім'я] aria-invalid=true, aria-describedby вказує на рядок, role=alert НЕМАЄ (без подвійного озвучення)", o["role"] is None and o["ariaInvalid"] == "true" and o["describedby"] == "field-err")
         chk("[ім'я] фокус на полі, запит НЕ відправлено, текст лишився й у #checkout-msg, до повідомлення не прокручуємо (поле і є пояснення)", o["focusName"] and o["posts"] == 0 and "ім" in o["msgText"] and o["msgScrolled"] == 0)
         chk("[ім'я] введення тексту прибирає помилку й aria-invalid", o["errGoneAfterInput"] and o["ariaAfter"] is None)
     o = run("phone")
     chk("[телефон «123»] помилка під полем ТЕЛЕФОНУ, у імені її нема, фокус на телефоні, запиту нема", o is not None and o["errUnderPhone"] and "телефон" in o["errText"] and o["nameHasNoErr"] and o["focusPhone"] and o["posts"] == 0)
     o = run("twice")
     chk("[повторна помилка] рядок не дублюється; при помилці в іншому полі стара прибирається", o is not None and o["errCount"] == 1 and o["nameErrMoved"] and o["phoneErr"])
+    o = run("stale")
+    chk("[застаріла помилка] після виправлення й нового submit рядок під полем зникає навіть без події input; aria-invalid знято", o is not None and o["errBefore"] and o["errAfterValidSubmit"] is False and o["ariaAfter"] is None and o["posts"] == 1)
+    chk("[listener-и] після кількох submit на формі рівно один input-обробник (без накопичення)", o is not None and o["listenersInput"] == 1)
     o = run("server")
     chk("[помилка сервера без поля] запит пішов, текст у #checkout-msg, до нього прокручуємо (center), рядка під полем нема",
         o is not None and o["posts"] == 1 and "сервера" in o["msgText"] and o["msgScrolled"] >= 1 and o["msgScrollOpt"] and o["msgScrollOpt"].get("block") == "center" and o["anyFieldErr"] is False)

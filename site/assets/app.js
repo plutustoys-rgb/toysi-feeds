@@ -1556,6 +1556,17 @@
       box.appendChild(btn);
     }catch(e){}
   }
+  // Рядок помилки під полем форми (див. fail() у initCheckout). Рівень IIFE — щоб його могли прибирати і вибір міста, і submit, і input форми.
+  function clearFieldErr(){ var o=document.getElementById("field-err"); if(o && o.parentNode){ var pf=o.previousElementSibling; if(pf && pf.removeAttribute){ pf.removeAttribute("aria-invalid"); pf.removeAttribute("aria-describedby"); } o.parentNode.removeChild(o); } }
+  function fieldErr(el, t){
+    try{
+      clearFieldErr();
+      if(!el || !el.parentNode) return false;
+      var d=document.createElement("div"); d.id="field-err"; d.className="field-err"; d.textContent=t;   // без role=alert: текст уже в #checkout-msg (aria-live), поле має aria-describedby — інакше озвучується двічі
+      el.parentNode.insertBefore(d, el.nextSibling); el.setAttribute("aria-invalid","true"); el.setAttribute("aria-describedby","field-err");
+      return true;
+    }catch(e){ return false; }
+  }
   function initNpAutocomplete(){
     var city=document.getElementById("f-city"), acCity=document.getElementById("ac-city");
     var wh=document.getElementById("f-warehouse"), acWh=document.getElementById("ac-warehouse");
@@ -1589,8 +1600,8 @@
     cityRerender=function(){
       var cities=lastCityList||[];
       renderAc(acCity, cities.map(function(c){ return {label:c.name, sub:c.area, area:c.area||"", ref:c.ref, name:c.name}; }),
-        function(pick){ citySeq++; clearTimeout(lookupTimer); whSeq++; city.value=pick.name; selectedCityRef=pick.ref||""; selectedCityArea=pick.area||""; cityListShown=false; cityPending=false; wh.placeholder="Номер або адреса відділення"; trackRaw("checkout_city_picked", {via:"list"}); wh.focus(); },
-        {label:"Мого міста немає в списку", onPick:function(){ citySeq++; clearTimeout(lookupTimer); cityListShown=false; cityPending=false; wh.placeholder="Номер відділення"; trackRaw("checkout_city_picked", {via:"manual"}); wh.focus(); }});   // citySeq++: запізнілі відповіді довідника вже не повернуть блок
+        function(pick){ citySeq++; clearTimeout(lookupTimer); whSeq++; city.value=pick.name; selectedCityRef=pick.ref||""; selectedCityArea=pick.area||""; cityListShown=false; cityPending=false; wh.placeholder="Номер або адреса відділення"; clearFieldErr(); trackRaw("checkout_city_picked", {via:"list"}); wh.focus(); },
+        {label:"Мого міста немає в списку", onPick:function(){ citySeq++; clearTimeout(lookupTimer); cityListShown=false; cityPending=false; wh.placeholder="Номер відділення"; clearFieldErr(); trackRaw("checkout_city_picked", {via:"manual"}); wh.focus(); }});   // citySeq++: запізнілі відповіді довідника вже не повернуть блок
       if(cities.length && acCity.scrollIntoView){   // тестувальник 12.10 + аудит #697 F2: на телефоні список з'являвся нижче видимої зони; скрол — ПІСЛЯ renderAc (раніше список порожній і схований) і після розкладки
         var raf=window.requestAnimationFrame||function(f){ return setTimeout(f,0); };
         raf(function(){ try{ acCity.scrollIntoView({block:"nearest", behavior:"smooth"}); }catch(e){} });
@@ -1676,6 +1687,7 @@
     if(!form) return;
     var parcelAck=false;   // покупець підтвердив «кілька посилок» у вікні (скидається після кожної відправки)
     var started=false;   // begin_checkout — один раз, коли покупець почав заповнювати форму
+    form.addEventListener("input", clearFieldErr);   // введення в будь-яке поле ховає рядок помилки (один listener на форму)
     form.addEventListener("focusin", function(){
       if(started) return; started=true;
       var c=read(), its=Object.keys(c).map(function(id){ return {id:id, name:c[id].name, price:+c[id].price, qty:c[id].qty}; });
@@ -1687,24 +1699,14 @@
       var btn=document.getElementById("checkout-submit");
       // Помилка форми: текст у #checkout-msg (внизу форми) лишається, але на телефоні він був ЗА ЕКРАНОМ — покупець бачив лише підсвічене поле без пояснення (огляд власника 29.11, GA4: мобільний кошик→оформлення 5 з 26).
       // Тепер: помилка поля — рядок прямо під цим полем (role=alert); помилка без поля (сервер/мережа) — прокручуємо до повідомлення.
-      function clearFieldErr(){ var o=document.getElementById("field-err"); if(o && o.parentNode){ var pf=o.previousElementSibling; if(pf && pf.removeAttribute){ pf.removeAttribute("aria-invalid"); pf.removeAttribute("aria-describedby"); } o.parentNode.removeChild(o); } }
-      function fieldErr(el, t){
-        try{
-          clearFieldErr();
-          if(!el || !el.parentNode) return false;
-          var d=document.createElement("div"); d.id="field-err"; d.className="field-err"; d.setAttribute("role","alert"); d.textContent=t;
-          el.parentNode.insertBefore(d, el.nextSibling); el.setAttribute("aria-invalid","true"); el.setAttribute("aria-describedby","field-err");
-          return true;
-        }catch(e){ return false; }
-      }
       function fail(t, fieldEl){
         if(msg){ msg.classList.add("err"); msg.textContent=t; }
         if(btn){ btn.disabled=false; btn.textContent="Оформити замовлення"; }
         var shown=fieldEl ? fieldErr(fieldEl, t) : (clearFieldErr(), false);
         if(!shown && msg && msg.scrollIntoView){ try{ msg.scrollIntoView({block:"center", behavior:"smooth"}); }catch(e){} }
       }
-      form.addEventListener("input", clearFieldErr);
       if(msg){ msg.classList.remove("err"); msg.textContent=""; }
+      clearFieldErr();
 
       var cart=read(), items=Object.keys(cart).map(function(id){ return {id:id, qty:cart[id].qty}; });
       if(!items.length){ fail("Кошик порожній."); return; }

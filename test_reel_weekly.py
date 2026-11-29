@@ -90,6 +90,15 @@ nyc = [x["id"] for _, x in rw.candidates(NY, NYI, NYF, set(), set())]
 chk("newyear: відбір за назвою у будь-якій категорії (Сніговик, Різдвяна, Санта); без ялинок, декору (кулі/вінок/«Іграшки на ялинку»), уцінки, військового, чужих назв", sorted(nyc) == ["301", "302", "303"])
 chk("newyear: вікно 25.11–29.12 (SMM 29.11.2026)", NY["window"] == [[11, 25], [12, 29]])
 
+TH_W2 = dict(TH2, key="w2", categories=["Сквіші"], window=[[11, 25], [12, 29]])
+th, _ = rw.pick_theme([THEME, TH_W2], [], INDEX, FEED, set(), set(), set(), on_date=date(2026, 12, 3))
+chk("сезонна тема у вікні — першою, хоч у списку стоїть другою і ніколи не використана (LRU без цього віддав би t)", th and th["key"] == "w2")
+th, _ = rw.pick_theme([THEME, TH_W2], [], INDEX, FEED, set(), set(), set(), on_date=date(2027, 2, 3))
+chk("поза вікном сезонна тема не береться → звичайна t", th and th["key"] == "t")
+th, _ = rw.pick_theme([THEME, TH_W2], ["w2"], INDEX, FEED, set(), set(), set(), on_date=date(2026, 12, 3))
+chk("сезонна тема в cooldown (щойно була) → не береться навіть у вікні", th and th["key"] == "t")
+chk("newyear: «Пазли Санта-Маддалена» (Доломіти) відсіяно, «Санта» (картина) лишається", sorted(x["id"] for _, x in rw.candidates(NY, NYI + [X(310, "Пазли Санта-Маддалена, Доломіти", c="Пазли Trefl")], dict(NYF, **{"310": {"avail": "in stock", "image": "http://x"}}), set(), set())) == ["301", "302", "303"])
+
 # 5) сцени
 ok = reel_build.scene_season_ok
 chk("сцена: перша — noselick; після неї headshake; ротація замикається (lookaround → noselick); ніколи та сама підряд; чорного списку в ротації нема",

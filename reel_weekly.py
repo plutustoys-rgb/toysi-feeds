@@ -3,7 +3,7 @@
 
 Що робить (запуск на ПК власника, де сцени/шрифти/ffmpeg і де SMM робить QA; нічого не пише на VPS і нічого не публікує):
   1. Читає ЖИВІ дані: опублікований сайт (index-t.json/index-rt.json: наявність і ціна), фід наявності (meta_feed.xml з feed-data), «попит» (demand_featured_auto.json).
-  2. Слоти публікації: наступні вівторки й п'ятниці після останнього запланованого рілса (not_before у теці черги) — по `--count` (за замовч. 2 = тиждень).
+  2. Слоти публікації: наступні слоти вт/чт/нд після останнього запланованого рілса (not_before у теці черги) — по `--count` (за замовч. 2 = тиждень).
   3. Тема: за списком reel_themes.json, що НЕ повторювалась у останніх рілсах і має ≥3 придатних товари. Товари: у наявності на сайті І у фіді, є фото, не заборонені (is_forbidden + FEED_EXCLUDED + ключові слова зброї/страшного), без дублю з УСІМА раніше використаними (маніфести в теці + журнал), ціна 80–1500 ₴; пріоритет — «попит» із Search Console, далі помірна ціна; різні вироби (без однакових назв).
   4. Сцена: ротація 6 затверджених несезонних (SCENE_ROTATION; не та сама підряд; сезонні — лише у своєму вікні за ДАТОЮ ПУБЛІКАЦІЇ; браковані — ніколи).
   5. Рендер reel_build (перша карта = лише сцена, 3 товари, картка бренду) + підпис і маніфест reel_batch (ЖИВІ ціни з сайту) → <out>/<name>.{mp4,caption.txt,json} + список «НА_СХВАЛЕННЯ_<дата>.md» (гачки й підписи — ЧЕРНЕТКА за шаблоном: SMM перечитує).
@@ -192,11 +192,14 @@ def _theme_recency(key, recent):
 
 
 def pick_theme(themes, recent, index, feed, used, demand, excluded, forbidden=None, on_date=None):
-    """Тема, що ДАВНІШЕ за всіх не використовувалась (ніколи не використана — першою; рівні — у порядку списку), поза cooldown останніх THEME_COOLDOWN,
+    """Сезонна тема (з `window`, слот у вікні) — першою; далі тема, що ДАВНІШЕ за всіх не використовувалась (ніколи не використана — першою; рівні — у порядку списку), поза cooldown останніх THEME_COOLDOWN,
     з вікном `window` теми (якщо on_date задано — дата слота мусить у нього потрапляти) і ≥ ITEMS_PER_REEL придатних РІЗНИХ виробів.
     LRU замість «перша зі списку» (SMM 29.11.2026): інакше при 3 рілсах на тиждень перші теми списку крутяться, а кінець ніколи не доходить. -> (theme, picked items) або (None, [])."""
     banned = set(recent[-THEME_COOLDOWN:])
-    order = sorted(range(len(themes)), key=lambda i: (_theme_recency(themes[i]["key"], recent), i))
+    def _in_season(th):      # тема з вікном, і дата слота в ньому: сезонна тема йде першою (інакше newyear стояла б за порядком списку й могла не дійти до слота)
+        win = th.get("window")
+        return bool(win and on_date is not None and in_window((tuple(win[0]), tuple(win[1])), on_date))
+    order = sorted(range(len(themes)), key=lambda i: (0 if _in_season(themes[i]) else 1, _theme_recency(themes[i]["key"], recent), i))
     for i in order:
         th = themes[i]
         if th["key"] in banned:
@@ -589,6 +592,8 @@ def run_build(count, out_dir, dry_run=False, today=None, index=None, feed=None, 
         th, items = None, []
         if prefer_theme:      # заміна рілса (reel_guard): та сама тема, якщо в ній ще є ≥ ITEMS_PER_REEL придатних різних товарів
             th0 = next((t for t in themes if t["key"] == prefer_theme), None)
+            if th0 and th0.get("window") and not in_window((tuple(th0["window"][0]), tuple(th0["window"][1])), sd):
+                th0 = None      # тема з вікном (newyear): заміна на слот поза вікном — звичайний pick_theme
             if th0:
                 pk = pick_items(candidates(th0, index, feed, used, demand, excl, now_forbidden or is_forbidden))
                 if len(pk) >= ITEMS_PER_REEL:

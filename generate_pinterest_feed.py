@@ -19,9 +19,9 @@ SRC = BASE / "feeds" / "meta_feed.xml"
 OUT = BASE / "feeds" / "pinterest_feed.xml"
 G = "http://base.google.com/ns/1.0"
 NS = {"g": G}
-G_TAGS = {"id", "image_link", "price", "availability", "condition", "brand"}
+G_TAGS = {"id", "image_link", "price", "availability", "condition", "brand", "google_product_category"}
 ET.register_namespace("g", G)
-COLUMNS = ["id", "title", "description", "link", "image_link", "price", "availability", "condition", "brand"]
+COLUMNS = ["id", "title", "description", "link", "image_link", "price", "availability", "condition", "brand", "google_product_category"]   # GPC — із meta_feed (29.11, діагностика Pinterest: 157 «відсутні значення google_product_category» на всі 9 713)
 UTM = (("utm_source", "pinterest"), ("utm_medium", "catalog"), ("utm_campaign", "pinterest_catalog"))
 
 
@@ -53,7 +53,8 @@ def load_items(src: Path) -> list:
         if not (sku and name and url and image) or avail != "in stock":
             continue
         out.append({"sku": sku, "name": name, "url": url, "image": image, "price": g("price"),
-                    "description": (it.findtext("description") or "").strip(), "brand": g("brand"), "condition": g("condition") or "new"})
+                    "description": (it.findtext("description") or "").strip(), "brand": g("brand"), "condition": g("condition") or "new",
+                    "gpc": g("google_product_category")})
     return out
 
 
@@ -77,7 +78,7 @@ def build_rows(items: list, today=None) -> list:
     import social_auto_poster as sp
     kept = [p for p in sp._safe_and_rotated(items, today=today) if _keep(p)]   # відсів і порядок як у соц-постері + рішення SMM (див. вище)
     return [[_cell(p["sku"]), _cell(p["name"]), _cell(p["description"])[:500], with_utm(p["url"]), _cell(p["image"]),
-             _cell(p["price"]), "in stock", _cell(p["condition"]), _cell(p["brand"])] for p in kept]
+             _cell(p["price"]), "in stock", _cell(p["condition"]), _cell(p["brand"]), _cell(p.get("gpc"))] for p in kept]
 
 
 def write_xml(rows: list, out: Path) -> None:
@@ -89,6 +90,8 @@ def write_xml(rows: list, out: Path) -> None:
     for r in rows:
         it = ET.SubElement(ch, "item")
         for tag, val in zip(COLUMNS, r):
+            if tag == "google_product_category" and not val:
+                continue                      # порожній GPC не пишемо порожнім тегом: Pinterest лише попередить, а порожній тег — гірше
             ET.SubElement(it, "{%s}%s" % (G, tag) if tag in G_TAGS else tag).text = val
     tmp = out.with_suffix(out.suffix + ".tmp")
     ET.ElementTree(rss).write(tmp, encoding="utf-8", xml_declaration=True)

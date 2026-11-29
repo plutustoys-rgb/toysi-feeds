@@ -1685,23 +1685,42 @@
       e.preventDefault();
       var msg=document.getElementById("checkout-msg");
       var btn=document.getElementById("checkout-submit");
-      function fail(t){ if(msg){ msg.classList.add("err"); msg.textContent=t; } if(btn){ btn.disabled=false; btn.textContent="Оформити замовлення"; } }
+      // Помилка форми: текст у #checkout-msg (внизу форми) лишається, але на телефоні він був ЗА ЕКРАНОМ — покупець бачив лише підсвічене поле без пояснення (огляд власника 29.11, GA4: мобільний кошик→оформлення 5 з 26).
+      // Тепер: помилка поля — рядок прямо під цим полем (role=alert); помилка без поля (сервер/мережа) — прокручуємо до повідомлення.
+      function clearFieldErr(){ var o=document.getElementById("field-err"); if(o && o.parentNode){ var pf=o.previousElementSibling; if(pf && pf.removeAttribute){ pf.removeAttribute("aria-invalid"); pf.removeAttribute("aria-describedby"); } o.parentNode.removeChild(o); } }
+      function fieldErr(el, t){
+        try{
+          clearFieldErr();
+          if(!el || !el.parentNode) return false;
+          var d=document.createElement("div"); d.id="field-err"; d.className="field-err"; d.setAttribute("role","alert"); d.textContent=t;
+          el.parentNode.insertBefore(d, el.nextSibling); el.setAttribute("aria-invalid","true"); el.setAttribute("aria-describedby","field-err");
+          return true;
+        }catch(e){ return false; }
+      }
+      function fail(t, fieldEl){
+        if(msg){ msg.classList.add("err"); msg.textContent=t; }
+        if(btn){ btn.disabled=false; btn.textContent="Оформити замовлення"; }
+        var shown=fieldEl ? fieldErr(fieldEl, t) : (clearFieldErr(), false);
+        if(!shown && msg && msg.scrollIntoView){ try{ msg.scrollIntoView({block:"center", behavior:"smooth"}); }catch(e){} }
+      }
+      form.addEventListener("input", clearFieldErr);
       if(msg){ msg.classList.remove("err"); msg.textContent=""; }
 
       var cart=read(), items=Object.keys(cart).map(function(id){ return {id:id, qty:cart[id].qty}; });
       if(!items.length){ fail("Кошик порожній."); return; }
       // тестувальник 12.10: type=tel/required пропускали «123», «abcdefghij», «   » — сервер відсікав би, але покупець бачить помилку лише після відправки. Та сама перевірка, що в site_order_api.
       var nm=(document.getElementById("f-name").value||"").trim();
-      if(nm.length<3 || !/\s/.test(nm)){ trackRaw("checkout_error", {field:"name"}); fail("Вкажіть ім’я та прізвище отримувача (через пробіл)."); var fn_=document.getElementById("f-name"); if(fn_ && fn_.focus) fn_.focus(); return; }
+      if(nm.length<3 || !/\s/.test(nm)){ trackRaw("checkout_error", {field:"name"}); var fn_=document.getElementById("f-name"); fail("Вкажіть ім’я та прізвище отримувача (через пробіл).", fn_); if(fn_ && fn_.focus) fn_.focus(); return; }
       var dg=(document.getElementById("f-phone").value||"").replace(/\D/g,""); if(dg.length===10 && dg.charAt(0)==="0") dg="38"+dg;
-      if(!(dg.length===12 && dg.indexOf("380")===0)){ trackRaw("checkout_error", {field:"phone"}); fail("Вкажіть коректний номер телефону (+380…)."); var fp_=document.getElementById("f-phone"); if(fp_ && fp_.focus) fp_.focus(); return; }
+      if(!(dg.length===12 && dg.indexOf("380")===0)){ trackRaw("checkout_error", {field:"phone"}); var fp_=document.getElementById("f-phone"); fail("Вкажіть коректний номер телефону (+380…).", fp_); if(fp_ && fp_.focus) fp_.focus(); return; }
       // Довідник НП показав міста, а покупець жодного не обрав → у Toysi пішла б лише НАЗВА міста без області/CityRef, і посилка могла б поїхати в однойменне село
       // (інциденти Бородянський 906224962 і «Південне»→«Южное» EVA 8-081747967). Виходи: довідник мертвий/мовчить >6 с, міста нема в ньому, або кнопка «Мого міста немає в списку».
       if(cityNeedsPick()){
         trackRaw("checkout_error", {field:"city"});
-        fail("Оберіть своє місто зі списку підказок — так посилка точно піде у ваше місто, а не в однойменне. Немає у списку? Натисніть «Мого міста немає в списку».");
+        var fc=document.getElementById("f-city");
+        fail("Оберіть своє місто зі списку підказок — так посилка точно піде у ваше місто, а не в однойменне. Немає у списку? Натисніть «Мого міста немає в списку».", fc);
         if(lastCityList && lastCityList.length) cityRerender();   // клік повз прибрав випадайку — повертаємо список
-        var fc=document.getElementById("f-city"); if(fc && fc.focus) fc.focus();
+        if(fc && fc.focus) fc.focus();
         return;
       }
       var pgrp=parcelGroups(read());

@@ -99,6 +99,12 @@ th, _ = rw.pick_theme([THEME, TH_W2], ["w2"], INDEX, FEED, set(), set(), set(), 
 chk("сезонна тема в cooldown (щойно була) → не береться навіть у вікні", th and th["key"] == "t")
 chk("newyear: «Пазли Санта-Маддалена» (Доломіти) відсіяно, «Санта» (картина) лишається", sorted(x["id"] for _, x in rw.candidates(NY, NYI + [X(310, "Пазли Санта-Маддалена, Доломіти", c="Пазли Trefl")], dict(NYF, **{"310": {"avail": "in stock", "image": "http://x"}}), set(), set())) == ["301", "302", "303"])
 
+NYI2 = NYI + [X(320, "Мʼяка іграшка Змія Саллі, новорічна", c="Тварини і птахи"), X(321, "Картина за номерами «Новорічна»", c="Картини за номерами", pr=250), X(322, "Іграшка «Дід Мороз»", c="Персонажі ігор та мультфільмів", pr=600)]
+NYF2 = {str(x["id"]): {"avail": "in stock", "image": "http://x"} for x in NYI2}
+nyc2 = [x["id"] for _, x in rw.candidates(NY, NYI2, NYF2, set(), set())]
+chk("newyear: Змія (символ 2025) відсіяна (SMM 29.11); картини (demote_cats) — після іграшок, хоч ціна/рейтинг у картини кращі", "320" not in nyc2 and nyc2.index("322") < nyc2.index("321"))
+chk("звичайна тема без demote_cats: порядок за рейтингом не змінився (пріоритет попиту/ціни)", [x["id"] for _, x in rw.candidates(THEME, INDEX, FEED, set(), {"14"})][0] == "14")
+
 # 5) сцени
 ok = reel_build.scene_season_ok
 chk("сцена: перша — noselick; після неї headshake; ротація замикається (lookaround → noselick); ніколи та сама підряд; чорного списку в ротації нема",

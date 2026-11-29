@@ -6,7 +6,7 @@
 непомітно. Автозбирач `reel_weekly` добирає чергу раз на тиждень (нд) і не виселяє «притримані» ручні рілси. Слово власника 23.11: «перевірте та зробіть автоматизацію».
 
 ЩО РОБИТЬ (запуск щодня ≈12:00, reel-guard.timer; oneshot):
-  1. ПЕРЕВІРКА (завжди, без запису в чергу). Для кожного рілса в reels_queue зі not_before ≤ найближчий слот (вт/пт 18:30) + 3 доби запускає ТЕ САМЕ, що publisher:
+  1. ПЕРЕВІРКА (завжди, без запису в чергу). Для кожного рілса в reels_queue зі not_before ≤ найближчий слот (вт/чт/нд 18:30) + 3 доби запускає ТЕ САМЕ, що publisher:
      reel_weekly.check_queue_item = reel_autopublish.refresh_prices + check_item на тимчасовій копії (рілс у черзі не змінюється). Ціни, які publisher сам виправить (refresh_prices), проблемою НЕ є.
   2. ВИДИМІСТЬ (завжди, крім --dry): reels_pending/_guard_state.json (його читає vps_health → health_check 🟠 для Коду/SMM), рядки в reports/reel_guard_log.jsonl,
      сповіщення «⚠️ reel_guard: …» (категорія warning у telegram_digest; у Telegram власника їх НЕ шле режим «лише замовлення» — вони для Коду/SMM).
@@ -39,7 +39,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 GATE_ENV = "REEL_GUARD"
-SLOT_HOUR, SLOT_MIN = 18, 30            # reel-autopublish.timer: Tue,Fri 18:30
+SLOT_HOUR, SLOT_MIN = 18, 30            # reel-autopublish.timer: Tue,Thu,Sun 18:30
 HORIZON_DAYS = 3                        # перевіряємо рілси зі not_before ≤ найближчий слот + 3 доби
 MAX_PER_DAY = 2                         # спроб заміни за добу всього
 MAX_PER_SLOT_DAY = 1                    # спроб заміни за добу на слот (= на рілс)
@@ -68,7 +68,7 @@ def _alert(key, text):
 
 
 def next_slot_date(now):
-    """Дата найближчого слота publisher'а (вт/пт 18:30), який ще не минув."""
+    """Дата найближчого слота publisher'а (вт/чт/нд 18:30), який ще не минув."""
     d = now.date()
     if (now.hour, now.minute) >= (SLOT_HOUR, SLOT_MIN):
         d += timedelta(days=1)
@@ -278,7 +278,7 @@ def _heal_from_spec(queue_dir, name, mpath, manifest, spec, prices):
 
 # ───────────────────────── заміна ─────────────────────────
 def replacement_slot(nb, now):
-    """Дата слота заміни: not_before старого, якщо він у майбутньому (або сьогодні до 18:30), інакше найближчий слот; завжди вт/пт."""
+    """Дата слота заміни: not_before старого, якщо він у майбутньому (або сьогодні до 18:30), інакше найближчий слот; завжди вт/чт/нд."""
     base = nb if nb and nb >= now.date() else now.date()
     if base == now.date() and (now.hour, now.minute) >= (SLOT_HOUR, SLOT_MIN):
         base += timedelta(days=1)

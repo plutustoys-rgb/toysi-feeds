@@ -1,9 +1,9 @@
 [Unit]
-Description=PlutusToys: розклад автопублікації IG-Reels (вівторок і п'ятниця 18:30 Київ, рішення власника 13.10.2026)
+Description=PlutusToys: розклад автопублікації IG-Reels (вівторок, четвер і неділя 18:30 Київ; було вт/пт — рішення власника 13.10.2026; 3/тиж — SMM 29.11.2026)
 
 [Timer]
-# 2 Reels на тиждень. IG-фото таймер публікує о 18:00 (social-poster-ig.timer), тож Reel виходить через пів години.
-OnCalendar=Tue,Fri *-*-* 18:30:00
+# 3 Reels на тиждень (з 29.11.2026; було 2). IG-фото таймер публікує о 18:00 (social-poster-ig.timer), тож Reel виходить через пів години.
+OnCalendar=Tue,Thu,Sun *-*-* 18:30:00
 # Наздогнати пропущене, якщо VPS був вимкнений (черга й claim-файл не дадуть дубля).
 Persistent=true
 RandomizedDelaySec=300

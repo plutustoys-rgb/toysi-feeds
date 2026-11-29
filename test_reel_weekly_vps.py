@@ -202,7 +202,7 @@ try:
     built = rw.run_vps(ensure_slots=4, queue_dir=str(q), staging_dir=str(stg), today=date(2026, 10, 25), index=items + filler, feed=feed, demand=set(),
                        now_forbidden=lambda it: False, specs_dir=EMPTY, alert=lambda k, t: alerts.append((k, t)))
     chk("run_vps: у черзі 2, ціль 4 → зібрано 2", len(built) == 2)
-    chk("слоти продовжують ПІСЛЯ останньої дати в черзі (13.11): вт 17.11, пт 20.11", [b["publish_date"] for b in built] == ["2026-11-17", "2026-11-20"])
+    chk("слоти продовжують ПІСЛЯ останнього слота черги (вт 10.11 і пт 13.11 → фактично нд 15.11): вт 17.11, чт 19.11", [b["publish_date"] for b in built] == ["2026-11-17", "2026-11-19"])
     chk("перші сцени — з бібліотеки, ендсцени схвалені з PNG і відмінні від першої",
         all(b["first_scene"] in rot and b["endscene"] in ends and b["endscene"] != b["first_scene"] for b in built))
     chk("у черзі тепер 4 маніфести; жодного *.incoming; mp4+caption поруч", rw.queue_count(str(q)) == 4 and not list(q.glob("*.incoming"))
@@ -220,7 +220,7 @@ try:
     shutil_stg = tmp / "staging3"
     b3 = rw.run_vps(ensure_slots=10, queue_dir=str(q), staging_dir=str(shutil_stg), today=date(2026, 10, 25), index=items + filler, feed=feed, demand=set(),
                     now_forbidden=lambda it: False, specs_dir=EMPTY, alert=lambda k, t: alerts.append((k, t)))
-    chk("MAX_PER_RUN: порожня черга, ціль 10 → за запуск не більше 3", len(b3) == rw.MAX_PER_RUN == 3)
+    chk("MAX_PER_RUN: порожня черга, ціль 10 → за запуск не більше 4", len(b3) == rw.MAX_PER_RUN == 4)
 
     # збій збірки одного рілса: решта йдуть, сигнал є, невдалі id не «займаються»
     calls = {"n": 0}
@@ -396,8 +396,8 @@ q4.mkdir()
 for nm_, nb in (("builders_cars_01", "2026-10-23"), ("puzzles_01", "2026-10-28"), ("squish_01", "2026-10-31"), ("bubbles_01", "2026-11-04"), ("games_01", "2026-11-07")):
     (q4 / f"{nm_}.json").write_text(json.dumps({"verify": [], "not_before": nb + "T00:00"}))
 last = rw.queue_last_slot(str(q4), date(2026, 10, 25))
-chk("queue_last_slot для поточної черги = вт 10.11 (5 рілсів на 27.10, 30.10, 03.11, 06.11, 10.11)", last == date(2026, 11, 10))
-chk("наступні слоти: пт 13.11, вт 17.11", rw.next_slots(last, 2) == [date(2026, 11, 13), date(2026, 11, 17)])
+chk("queue_last_slot для поточної черги = нд 08.11 (5 рілсів на нд 25.10, чт 29.10, нд 01.11, чт 05.11, нд 08.11)", last == date(2026, 11, 8))
+chk("наступні слоти: вт 10.11, чт 12.11", rw.next_slots(last, 2) == [date(2026, 11, 10), date(2026, 11, 12)])
 chk("порожня черга → None", rw.queue_last_slot(str(tmp / "nope"), date(2026, 10, 25)) is None)
 
 # ── 10. засів стану з черги

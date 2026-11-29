@@ -28,8 +28,8 @@ def chk(n, c):
 
 # 1) слоти
 s = rw.next_slots(date(2026, 10, 23), 4)       # п'ятниця 23.10
-chk("слоти строго ПІСЛЯ дати: після пт 23.10 → вт 27.10, пт 30.10, вт 03.11, пт 06.11", s == [date(2026, 10, 27), date(2026, 10, 30), date(2026, 11, 3), date(2026, 11, 6)])
-chk("після середи 21.10 → пт 23.10, вт 27.10", rw.next_slots(date(2026, 10, 21), 2) == [date(2026, 10, 23), date(2026, 10, 27)])
+chk("слоти (вт/чт/нд) строго ПІСЛЯ дати: після пт 23.10 → нд 25.10, вт 27.10, чт 29.10, нд 01.11", s == [date(2026, 10, 25), date(2026, 10, 27), date(2026, 10, 29), date(2026, 11, 1)])
+chk("після середи 21.10 → чт 22.10, нд 25.10; після нд 29.11 → вт 01.12", rw.next_slots(date(2026, 10, 21), 2) == [date(2026, 10, 22), date(2026, 10, 25)] and rw.next_slots(date(2026, 11, 29), 1) == [date(2026, 12, 1)])
 
 # 2–3) кандидати
 THEME = {"key": "t", "title": "т", "categories": ["Сквіші"], "emoji": "🧸", "hook_verb": "Відчуй", "stat_default": "антистрес", "tail": "мʼякий", "intro": "i", "sub": "s", "cta": "c", "endline": "e", "hashtags": ["х"]}
@@ -65,6 +65,30 @@ th, it_ = rw.pick_theme([THEME, TH2], ["t", "u"], IDX2, FEED2, set(), set(), set
 chk("обидві теми в cooldown → None (краще пропустити слот, ніж повторити тему)", th is None)
 th, it_ = rw.pick_theme([TH2], [], INDEX, FEED, set(), set(), set())
 chk("тема без ≥3 придатних товарів → None", th is None)
+
+# 4б) тема: LRU (найдавніше використана), вікно теми, newyear
+TH3x = dict(THEME, key="v", categories=["Сквіші"])
+th, it_ = rw.pick_theme([THEME, TH2, TH3x], ["u", "t"], IDX2, FEED2, set(), set(), set())
+chk("LRU: тема «v» ніколи не траплялась → першою, хоч стоїть останньою в списку, а t/u вже використані", th and th["key"] == "v")
+th, it_ = rw.pick_theme([THEME, TH2, TH3x], ["t", "u", "v", "x1", "x2", "x3"], IDX2, FEED2, set(), set(), set())
+chk("LRU: усі три використані, cooldown (останні 3 ≠ t,u,v) мине → береться найдавніша «t»", th and th["key"] == "t")
+th, it_ = rw.pick_theme([THEME, TH2, TH3x], ["u", "t", "x1", "x2", "x3"], IDX2, FEED2, set(), set(), set())
+chk("LRU: «v» ніколи не була → раніше за давніше використані t/u", th and th["key"] == "v")
+TH_W = dict(THEME, key="w", window=[[11, 25], [12, 29]])
+th, _ = rw.pick_theme([TH_W], [], INDEX, FEED, set(), set(), set(), on_date=date(2026, 12, 3))
+chk("вікно теми: 03.12 у вікні 25.11–29.12 → тема береться", th and th["key"] == "w")
+th, _ = rw.pick_theme([TH_W], [], INDEX, FEED, set(), set(), set(), on_date=date(2026, 12, 30))
+chk("вікно теми: 30.12 поза вікном → None (слот не займає позасезонна тема)", th is None)
+th, _ = rw.pick_theme([TH_W], [], INDEX, FEED, set(), set(), set(), on_date=date(2027, 11, 24))
+chk("вікно теми: 24.11 до початку → None", th is None)
+NY = [t for t in json.load(open(rw.THEMES_FILE, encoding="utf-8"))["themes"] if t["key"] == "newyear"][0]
+NYI = [X(301, 'Мʼяка іграшка «Сніговик», новорічна', c="Тварини і птахи"), X(302, 'Набір «Різдвяна майстерня»', c="Інша творчість"), X(303, 'Картина за номерами «Чарівний Санта»', c="Картини за номерами"),
+       X(304, 'Прикраса «Ялинка» для новорічних свят', c="Інша творчість"), X(305, 'Набір куль для новорічних свят', c="Іграшки на ялинку"), X(306, 'Уцінка. Новорічний пупсик', c="Уцінка"),
+       X(307, 'Новорічний набір з військовою технікою', c="Інша творчість"), X(308, 'Сквіш «Манго»', c="Сквіші"), X(309, 'Вінок новорічний', c="Інша творчість")]
+NYF = {str(x["id"]): {"avail": "in stock", "image": "http://x"} for x in NYI}
+nyc = [x["id"] for _, x in rw.candidates(NY, NYI, NYF, set(), set())]
+chk("newyear: відбір за назвою у будь-якій категорії (Сніговик, Різдвяна, Санта); без ялинок, декору (кулі/вінок/«Іграшки на ялинку»), уцінки, військового, чужих назв", sorted(nyc) == ["301", "302", "303"])
+chk("newyear: вікно 25.11–29.12 (SMM 29.11.2026)", NY["window"] == [[11, 25], [12, 29]])
 
 # 5) сцени
 ok = reel_build.scene_season_ok
@@ -115,7 +139,7 @@ chk("spec: first_scene, endscene (інша ніж перша), publish_date, que
     spec["first_scene"] == "scene_noselick_RENDER_GREEN.mp4" and spec["endscene"] == "scene_wink_RENDER_GREEN.mp4" and spec["publish_date"] == "2026-11-03" and spec["queue_name"] == "puzzles_09" and len(spec["items"]) == 3
     and spec["items"][0]["hook"].startswith("Збери *Пазл «Марвел") and spec["items"][0]["spec"][0] == "60 елементів" and spec["items"][2]["spec"][0] == "100 елементів" and spec["items"][1]["spec"][0] == TH3["stat_default"])
 chk("short_name: прибирає дужки/розміри, ≤ 26 символів по межі слова", rw.short_name('Пазл «Марвел. Спайдермен і друзі» (60 елементів)') == "Пазл «Марвел. Спайдермен і" or len(rw.short_name('Пазл «Марвел. Спайдермен і друзі» (60 елементів)')) <= 26)
-chk("reel_themes.json валідний: 10 тем, кожна з категоріями/емодзі/гачком/хештегами/endline", len(json.load(open(rw.THEMES_FILE, encoding="utf-8"))["themes"]) == 10 and all(all(k in t for k in ("key", "categories", "emoji", "hook_verb", "intro", "sub", "cta", "endline", "hashtags", "stat_default", "tail")) for t in json.load(open(rw.THEMES_FILE, encoding="utf-8"))["themes"]))
+chk("reel_themes.json валідний: 11 тем (з newyear), кожна з категоріями/емодзі/гачком/хештегами/endline", len(json.load(open(rw.THEMES_FILE, encoding="utf-8"))["themes"]) == 11 and all(all(k in t for k in ("key", "categories", "emoji", "hook_verb", "intro", "sub", "cta", "endline", "hashtags", "stat_default", "tail")) for t in json.load(open(rw.THEMES_FILE, encoding="utf-8"))["themes"]))
 
 # 8) dry-run
 out = tempfile.mkdtemp()
@@ -125,7 +149,7 @@ filler = [X(1000 + i, f"Пазл{chr(1040 + i % 30)}{i}", c="Пазли Trefl", 
 for x in filler:
     feedbig[x["id"]] = {"avail": "in stock", "image": "http://x"}
 built = rw.run_build(2, out, dry_run=True, today=date(2026, 10, 21), index=big + filler, feed=feedbig, demand=set(), now_forbidden=lambda it: False, specs_dir=EMPTY)
-chk("dry-run: 2 рілси на слоти пт 23.10 і вт 27.10; теми різні, сцени різні й підряд не повторюються; id не перетинаються", len(built) == 2 and [b["publish_date"] for b in built] == ["2026-10-23", "2026-10-27"]
+chk("dry-run: 2 рілси на слоти чт 22.10 і нд 25.10; теми різні, сцени різні й підряд не повторюються; id не перетинаються", len(built) == 2 and [b["publish_date"] for b in built] == ["2026-10-22", "2026-10-25"]
     and built[0]["queue_name"].split("_")[0] != built[1]["queue_name"].split("_")[0] and built[0]["first_scene"] != built[1]["first_scene"] and not ({i["id"] for i in built[0]["items"]} & {i["id"] for i in built[1]["items"]}))
 chk("dry-run нічого не пише: тека порожня (немає спек/журналу/mp4)", os.listdir(out) == [])
 

@@ -31,6 +31,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from reel_seasons import PUBLISH_WEEKDAYS  # noqa: E402  (дні слотів рілсів — єдине джерело, легкий модуль)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -210,16 +212,16 @@ class Ctx:
 
 # ---------- перевірки ----------
 
-REEL_SLOT_WINDOW_H = 48          # слот вт/пт 18:30 (reel-autopublish.timer): без придатного рілса за 48 год до нього → 🟠 (23.11.2026: слоти 13.11/17.11/20.11 стояли непомітно)
+REEL_SLOT_WINDOW_H = 48          # слот вт/чт/нд 18:30 (reel-autopublish.timer): без придатного рілса за 48 год до нього → 🟠 (23.11.2026: слоти 13.11/17.11/20.11 стояли непомітно)
 REEL_GUARD_MAX_AGE_H = 36        # reel-guard.timer щодня ≈12:00; стан старший за 36 год = сторож не відпрацював
 _REEL_HOLD_RE = re.compile(r"^⚠️ Reel (\S+) НЕ опубліковано")      # текст reel_autopublish.run_once; категорія warning → у group_alerts лише ℹ️ (не друкується) — підіймаємо до 🟠
 
 
 def next_reel_slot(now: datetime):
-    """Найближчий (строго після now) слот автопублікації: вт/пт 18:30 у поясі `now`."""
+    """Найближчий (строго після now) слот автопублікації: вт/чт/нд 18:30 у поясі `now`."""
     for d in range(0, 9):
         c = (now + timedelta(days=d)).replace(hour=18, minute=30, second=0, microsecond=0)
-        if c > now and c.weekday() in (1, 4):
+        if c > now and c.weekday() in PUBLISH_WEEKDAYS:
             return c
     return None
 

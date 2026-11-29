@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """test_reel_scene_first.py — шаблон рілса «сцена першою» (рішення власника 21.10.2026: «тільки сцена повинна бути на першій карці»; reel_build.scene_first_frames).
-Інваріанти: (1) сезонні сцени лише у своєму вікні за ДАТОЮ ПУБЛІКАЦІЇ (halloween до 31.10, snowflake з 25.11), несезонні завжди; (2) браковані сцени (префікси scene16/17/18/19/21/24/27) відхиляються;
+Інваріанти: (1) сезонні сцени лише у своєму вікні за ДАТОЮ ПУБЛІКАЦІЇ (halloween до 31.10, snowflake з 25.11 до 15.01), несезонні завжди; (2) браковані сцени (префікси scene16/17/18/19/21/24/27) відхиляються;
 (3) відсутній файл сцени → чіткий СТОП; (4) перша карта: 24→30 к/с, розмір 1080×1920, маскот у межах і НЕ в нижній UI-зоні, фон під ним світлий, без стрибків (єдиний bbox);
 (5) кеш готових кадрів: другий виклик дає ті самі кадри без повторного очищення; (6) сцена довша за ліміт → СТОП."""
 import os
@@ -39,11 +39,11 @@ def exits(fn):
 
 # 1) сезони
 ok = rb.scene_season_ok
-chk("halloween: 31.10 так, 01.11 ні, 01.10 так, 30.09 ні, січень ні; snowflake: 24.11 ні, 25.11 так, 15.12 так, 31.12 так, 05.01 ні (кінцева дата не названа — консервативно до 31.12)",
+chk("halloween: 31.10 так, 01.11 ні, 01.10 так, 30.09 ні, січень ні; snowflake (з 25.11 до 15.01, SMM 29.11.2026; вікно через новий рік): 24.11 ні, 25.11 так, 15.12 так, 31.12 так, 05.01 так, 15.01 так, 16.01 ні, липень ні",
     ok("scene_halloween_RENDER_GREEN.mp4", date(2026, 10, 31)) and not ok("scene_halloween_RENDER_GREEN.mp4", date(2026, 11, 1)) and ok("scene_halloween_RENDER_GREEN.mp4", date(2026, 10, 1))
     and not ok("scene_halloween_RENDER_GREEN.mp4", date(2026, 9, 30)) and not ok("scene_halloween_RENDER_GREEN.mp4", date(2027, 1, 15))
     and not ok("scene_snowflake_RENDER_GREEN.mp4", date(2026, 11, 24)) and ok("scene_snowflake_RENDER_GREEN.mp4", date(2026, 11, 25)) and ok("scene_snowflake_RENDER_GREEN.mp4", date(2026, 12, 15))
-    and ok("scene_snowflake_RENDER_GREEN.mp4", date(2026, 12, 31)) and not ok("scene_snowflake_RENDER_GREEN.mp4", date(2027, 1, 5)))
+    and ok("scene_snowflake_RENDER_GREEN.mp4", date(2026, 12, 31)) and ok("scene_snowflake_RENDER_GREEN.mp4", date(2027, 1, 5)) and ok("scene_snowflake_RENDER_GREEN.mp4", date(2027, 1, 15)) and not ok("scene_snowflake_RENDER_GREEN.mp4", date(2027, 1, 16)) and not ok("scene_snowflake_RENDER_GREEN.mp4", date(2026, 7, 1)))
 chk("несезонна сцена — завжди", all(ok("scene_icecream_RENDER_GREEN.mp4", date(2026, m, 15)) for m in range(1, 13)))
 # 2) браковані
 for pre in ("scene16_", "scene17_", "scene18_", "scene19_", "scene21_", "scene24_", "scene27_"):

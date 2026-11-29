@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from reel_seasons import season_not_after  # noqa: E402
+from reel_seasons import season_not_after, PUBLISH_WEEKDAYS, in_window  # noqa: E402
 import reel_library  # noqa: E402  (легкий: numpy/PIL лише в функціях)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -77,11 +77,11 @@ def stat_for(item_name, theme):
 
 
 def next_slots(after, n):
-    """n наступних вівторків/п'ятниць СТРОГО після дати `after`."""
+    """n наступних слотів (PUBLISH_WEEKDAYS: вт/чт/нд) СТРОГО після дати `after`."""
     out, d = [], after
     while len(out) < n:
         d += timedelta(days=1)
-        if d.weekday() in (1, 4):
+        if d.weekday() in PUBLISH_WEEKDAYS:
             out.append(d)
     return out
 
@@ -137,9 +137,20 @@ def folder_used_ids_and_last_date(out_dir, specs_dir=None, extra=()):
 def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden=None):
     """Придатні товари теми: у наявності на сайті в категоріях теми, ціна в межах, у фіді (in stock + фото), не заборонені/використані, назва без «поганих» слів. -> [(score, item)] відсортовано."""
     cats = set(theme["categories"])
+    name_re = re.compile(theme["name_re"], re.I) if theme.get("name_re") else None      # тема «за назвою» (newyear): будь-яка категорія, назва відповідає
+    excl_re = re.compile(theme["exclude_re"], re.I) if theme.get("exclude_re") else None
     out = []
     for x in index:
-        if x.get("s") != 1 or x.get("c") not in cats:
+        if x.get("s") != 1:
+            continue
+        if name_re:
+            if not name_re.search(x.get("n", "")) or (cats and x.get("c") not in cats):
+                continue
+            if excl_re and excl_re.search(x.get("n", "")):
+                continue
+            if x.get("c") in theme.get("exclude_cats", ()):      # декор/гірлянди — не подарунок дитині
+                continue
+        elif x.get("c") not in cats:
             continue
         i = str(x["id"])
         pr = x.get("pr")
@@ -172,11 +183,26 @@ def pick_items(cands, n=ITEMS_PER_REEL):
     return picked
 
 
-def pick_theme(themes, recent, index, feed, used, demand, excluded, forbidden=None):
-    """Перша тема зі списку, що не в останніх THEME_COOLDOWN і має ≥ ITEMS_PER_REEL придатних РІЗНИХ виробів. -> (theme, picked items) або (None, [])."""
+def _theme_recency(key, recent):
+    """-1 = тема ще не траплялась у журналі; інакше індекс її останнього використання (менше = давніше)."""
+    for i in range(len(recent) - 1, -1, -1):
+        if recent[i] == key:
+            return i
+    return -1
+
+
+def pick_theme(themes, recent, index, feed, used, demand, excluded, forbidden=None, on_date=None):
+    """Тема, що ДАВНІШЕ за всіх не використовувалась (ніколи не використана — першою; рівні — у порядку списку), поза cooldown останніх THEME_COOLDOWN,
+    з вікном `window` теми (якщо on_date задано — дата слота мусить у нього потрапляти) і ≥ ITEMS_PER_REEL придатних РІЗНИХ виробів.
+    LRU замість «перша зі списку» (SMM 29.11.2026): інакше при 3 рілсах на тиждень перші теми списку крутяться, а кінець ніколи не доходить. -> (theme, picked items) або (None, [])."""
     banned = set(recent[-THEME_COOLDOWN:])
-    for th in themes:
+    order = sorted(range(len(themes)), key=lambda i: (_theme_recency(themes[i]["key"], recent), i))
+    for i in order:
+        th = themes[i]
         if th["key"] in banned:
+            continue
+        win = th.get("window")
+        if win and on_date is not None and not in_window((tuple(win[0]), tuple(win[1])), on_date):
             continue
         picked = pick_items(candidates(th, index, feed, used, demand, excluded, forbidden))
         if len(picked) >= ITEMS_PER_REEL:
@@ -246,8 +272,8 @@ def approval_note(out_dir, built, today):
 VPS_QUEUE = "/opt/plutustoys/reels_queue"
 VPS_STAGING = "/opt/plutustoys/reels_pending"
 VPS_FEED = "/opt/plutustoys/feeds/meta_feed.xml"
-ENSURE_SLOTS = 4            # скільки майбутніх слотів (вт/пт) тримаємо заповненими: ≈2 тижні (ціни в підписах старіють; довше — частіше «застряглі» рілси)
-MAX_PER_RUN = 3             # не більше рілсів за запуск (навантаження на 2 ядра VPS)
+ENSURE_SLOTS = 6            # скільки майбутніх слотів (вт/чт/нд) тримаємо заповненими: ≈2 тижні (ціни в підписах старіють; довше — частіше «застряглі» рілси)
+MAX_PER_RUN = 4             # не більше рілсів за запуск (навантаження на 2 ядра VPS)
 FEED_MAX_AGE_H = 36
 
 
@@ -350,13 +376,13 @@ def publishable_count(queue_dir, prices, now=None):
 
 
 def _next_slot_on_or_after(d):
-    while d.weekday() not in (1, 4):
+    while d.weekday() not in PUBLISH_WEEKDAYS:
         d += timedelta(days=1)
     return d
 
 
 def queue_last_slot(queue_dir, today, exclude=()):
-    """Дата ОСТАННЬОГО фактичного слоту (вт/пт), який займає черга: симуляція за not_before (publisher віддає один рілс на слот, найстаріший за mtime).
+    """Дата ОСТАННЬОГО фактичного слоту (вт/чт/нд), який займає черга: симуляція за not_before (publisher віддає один рілс на слот, найстаріший за mtime).
     Нові рілси продовжуються ПІСЛЯ неї (дати not_before у файлах можуть «з'їхати» відносно слотів — спеки репо тут не враховуємо). Порожня черга → None."""
     nbs = []
     for _name, path in _queue_manifests(queue_dir):
@@ -568,7 +594,7 @@ def run_build(count, out_dir, dry_run=False, today=None, index=None, feed=None, 
                 if len(pk) >= ITEMS_PER_REEL:
                     th, items = th0, pk
         if not th:
-            th, items = pick_theme(themes, st["themes"], index, feed, used, demand, excl, now_forbidden or is_forbidden)
+            th, items = pick_theme(themes, st["themes"], index, feed, used, demand, excl, now_forbidden or is_forbidden, on_date=sd)
         if not th:
             print(f"[reel_weekly] ⚠ для слоту {sd} немає теми з ≥{ITEMS_PER_REEL} придатними товарами — пропускаю", file=sys.stderr)
             if failures is not None:
@@ -730,7 +756,7 @@ def run_vps(ensure_slots=ENSURE_SLOTS, queue_dir=VPS_QUEUE, staging_dir=VPS_STAG
         if failures and not dry_run:
             alert("reel_weekly_fail", "⚠️ reel-weekly: частина рілсів не зібрана — " + "; ".join(failures)[:600])
         if built and not dry_run:
-            print("[reel_weekly] у чергу додано: " + ", ".join(b["queue_name"] for b in built) + " (публікація — автоматично за слотами вт/пт)")
+            print("[reel_weekly] у чергу додано: " + ", ".join(b["queue_name"] for b in built) + " (публікація — автоматично за слотами вт/чт/нд)")
         return built
     except (Exception, SystemExit) as e:
         alert("reel_weekly_crash", f"🔴 reel-weekly: збій авто-збірки — {type(e).__name__}: {str(e)[:300]}")

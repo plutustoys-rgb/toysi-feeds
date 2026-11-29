@@ -1,6 +1,6 @@
 # /etc/systemd/system/reel-guard.service
 [Unit]
-Description=PlutusToys: сторож черги рілсів (reel_guard.py: щоденна перевірка reels_queue перед слотом вт/пт; заміна товару — лише з REEL_GUARD=1 у .env)
+Description=PlutusToys: сторож черги рілсів (reel_guard.py: щоденна перевірка reels_queue перед слотом вт/чт/нд; заміна товару — лише з REEL_GUARD=1 у .env)
 After=network-online.target
 Wants=network-online.target
 

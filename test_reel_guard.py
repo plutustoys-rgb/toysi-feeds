@@ -475,12 +475,13 @@ al = []
 r = run_guard(q, s, enabled=False, prices=BIG, alerts=al)
 chk("порожня черга: слот не закрито → сповіщення reel_guard_slot:2026-11-24 (warning)", r["slot_covered"] is False and any(k == "reel_guard_slot:2026-11-24" and td._classify(t) == "warning" for k, t in al))
 chk("немає теки черги → skipped, без падіння", rg.run(str(tmp / "nope_q"), str(tmp / "nope_s"), now=NOW, enabled=False, prices=BIG, alert=lambda k, t: None)["skipped"])
-chk("next_slot_date: пн 12:00 → вт 24.11; вт 18:29 → вт; вт 18:30 → пт 27.11; пт 19:00 → вт 01.12",
+chk("next_slot_date (вт/чт/нд): пн 12:00 → вт 24.11; вт 18:29 → вт; вт 18:30 → чт 26.11; пт 27.11 19:00 → нд 29.11; нд 29.11 19:00 → вт 01.12",
     rg.next_slot_date(datetime(2026, 11, 23, 12, 0)) == date(2026, 11, 24) and rg.next_slot_date(datetime(2026, 11, 24, 18, 29)) == date(2026, 11, 24)
-    and rg.next_slot_date(datetime(2026, 11, 24, 18, 30)) == date(2026, 11, 27) and rg.next_slot_date(datetime(2026, 11, 27, 19, 0)) == date(2026, 12, 1))
-chk("replacement_slot: not_before у минулому → найближчий слот; 25.11 (серед) → пт 27.11; сьогодні вт після 18:30 → пт",
-    rg.replacement_slot(date(2026, 11, 17), NOW) == date(2026, 11, 24) and rg.replacement_slot(date(2026, 11, 25), NOW) == date(2026, 11, 27)
-    and rg.replacement_slot(date(2026, 11, 24), datetime(2026, 11, 24, 19, 0)) == date(2026, 11, 27))
+    and rg.next_slot_date(datetime(2026, 11, 24, 18, 30)) == date(2026, 11, 26) and rg.next_slot_date(datetime(2026, 11, 27, 19, 0)) == date(2026, 11, 29)
+    and rg.next_slot_date(datetime(2026, 11, 29, 19, 0)) == date(2026, 12, 1))
+chk("replacement_slot: not_before у минулому → найближчий слот; 25.11 (серед) → чт 26.11; сьогодні вт після 18:30 → чт",
+    rg.replacement_slot(date(2026, 11, 17), NOW) == date(2026, 11, 24) and rg.replacement_slot(date(2026, 11, 25), NOW) == date(2026, 11, 26)
+    and rg.replacement_slot(date(2026, 11, 24), datetime(2026, 11, 24, 19, 0)) == date(2026, 11, 26))
 
 # ── 12. reel_weekly поводиться як раніше: publishable_count через спільний check_queue_item; run_build без нових параметрів ────────────────
 q, s = new_env("regr")
@@ -491,7 +492,7 @@ chk("reel_weekly.publishable_count (рефакторинг через check_queu
 out_dir = tmp / "regr_out"
 b_plain = rw.run_build(1, str(out_dir), today=date(2026, 11, 23), index=ITEMS + FILLER, feed=FEED, demand=set(), now_forbidden=lambda it: False, specs_dir=EMPTY_SPECS,
                        state_dir=str(out_dir), on_built=lambda spec: None, failures=[])
-chk("run_build без slots/prefer_theme: слот = наступний вт/пт ПІСЛЯ today (24.11), тема за звичайним pick_theme (перша: puzzles)", len(b_plain) == 1 and b_plain[0]["publish_date"] == "2026-11-24" and b_plain[0]["queue_name"].startswith("puzzles_"))
+chk("run_build без slots/prefer_theme: слот = наступний (вт/чт/нд) ПІСЛЯ today (24.11), тема за звичайним pick_theme (перша: puzzles)", len(b_plain) == 1 and b_plain[0]["publish_date"] == "2026-11-24" and b_plain[0]["queue_name"].startswith("puzzles_"))
 b_slots = rw.run_build(1, str(tmp / "regr_out2"), today=date(2026, 11, 23), index=ITEMS + FILLER, feed=FEED, demand=set(), now_forbidden=lambda it: False, specs_dir=EMPTY_SPECS,
                        state_dir=str(tmp / "regr_out2"), on_built=lambda spec: None, failures=[], slots=[date(2026, 11, 27)], prefer_theme="squish")
 chk("run_build(slots=[27.11], prefer_theme=squish): слот 27.11, тема squish (а не перша за списком), журнал тем не дублюється", b_slots[0]["publish_date"] == "2026-11-27" and b_slots[0]["queue_name"].startswith("squish_")
@@ -555,11 +556,11 @@ iss = hc.check_vps(hctx(hsnap([hq("a_01", nb="2026-11-30T00:00")])))
 chk("health_check: єдиний рілс із not_before ПІСЛЯ слота — не кандидат → 🟠", any(i["id"].startswith("vps:reel_slot") for i in iss))
 iss = hc.check_vps(hctx(hsnap([hq("a_01", has_mp4=False), hq("b_01", publishing=True), hq("c_01", readable=False), hq("d_01", name_ok=False)])))
 chk("health_check: рілси без mp4 / з .publishing / нечитабельні / з поганим іменем — не кандидати → 🟠", any(i["id"].startswith("vps:reel_slot") for i in iss))
-H_W = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)      # середа: до пт 18:30 — 54,5 год > 48
+H_W = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)      # п'ятниця: до нд 29.11 18:30 — 54,5 год > 48
 w_snap = hsnap([])
 w_snap["generated_at"] = (H_W - timedelta(hours=1)).isoformat()
 iss = hc.check_vps(hctx(w_snap, now=H_W))
-chk("health_check: слот далі ніж за 48 год (ср 12:00 → пт 18:30) → ще не тривога", not any(i["id"].startswith("vps:reel_slot") for i in iss))
+chk("health_check: слот далі ніж за 48 год (пт 12:00 → нд 18:30) → ще не тривога", not any(i["id"].startswith("vps:reel_slot") for i in iss))
 g_ok = {"at": hiso(1), "mode": "observe", "slot": "2026-11-24", "checked": 1, "ok": [], "slot_covered": False,
         "held": {"a_01": {"first_seen": hiso(24 * 11), "problems": ["товару 22118 немає в каталозі сайту (нема в наявності)"], "manual": False, "replaceable": True}}}
 iss = hc.check_vps(hctx(hsnap([hq("a_01")], guard=g_ok)))
@@ -583,7 +584,7 @@ snap_old = hsnap([])
 del snap_old["reels"]
 chk("знімок без ключа reels (VPS на старому коді) → нічого про рілси, без падіння", not any("reel" in i["id"] for i in hc.check_vps(hctx(snap_old))))
 chk("queue_present=False → мовчить (нема теки черги)", hc.check_reels(hsnap([], present=False), H_NOW) == [])
-chk("next_reel_slot: пн 12:00 → вт 24.11 18:30; вт 19:00 → пт 27.11", hc.next_reel_slot(H_NOW).date() == date(2026, 11, 24) and hc.next_reel_slot(datetime(2026, 11, 24, 19, 0, tzinfo=timezone.utc)).date() == date(2026, 11, 27))
+chk("next_reel_slot: пн 12:00 → вт 24.11 18:30; вт 19:00 → чт 26.11; пт 27.11 19:00 → нд 29.11", hc.next_reel_slot(H_NOW).date() == date(2026, 11, 24) and hc.next_reel_slot(datetime(2026, 11, 24, 19, 0, tzinfo=timezone.utc)).date() == date(2026, 11, 26) and hc.next_reel_slot(datetime(2026, 11, 27, 19, 0, tzinfo=timezone.utc)).date() == date(2026, 11, 29))
 
 root = Path(__file__).parent
 

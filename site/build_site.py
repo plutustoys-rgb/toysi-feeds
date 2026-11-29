@@ -1447,12 +1447,13 @@ def build():
     WINTER_LINKS[:] = [(f"category-{cat_slug[c]}.html", (_CATEGORY_SEO.get(cat_slug[c]) or {}).get("h1") or c) for c in WINTER_CATEGORIES if c in cat_list and cats.get(c) and not category_hidden(c)]   # SEO 18.11: блок «Новорічне для дому» (лише існуючі непорожні категорії)
     gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan)
     # 5) кошик + checkout + сторінка подяки
-    write_cart(_cart_addons(toysi_prods))
+    _pop_picks = _demand_ok(toysi_prods)[:6]   # «Популярне зараз» для порожнього кошика й сторінки помилки (один розрахунок)
+    write_cart(_cart_addons(toysi_prods), picks=_pop_picks)
     write_thanks()
     write_review_page()
     write_search_page()
     _err_cats = sorted((c for c in nav_list if _cats_toysi.get(c) and c in cat_slug), key=lambda c: -len(_cats_toysi[c]))[:4]
-    write_404(picks=_demand_ok(toysi_prods)[:6], cats=[(f"category-{cat_slug[c]}.html", c) for c in _err_cats] + [("rozmalovky.html", "Розмальовки для друку")])
+    write_404(picks=_pop_picks, cats=[(f"category-{cat_slug[c]}.html", c) for c in _err_cats] + [("rozmalovky.html", "Розмальовки для друку")])
     # 5б) індекс усіх категорій (закриває orphan) + сторінки довіри (Про нас/Доставка/…)
     groups = SITE_GROUPS
     paged |= write_groups(groups, nav_cats, cat_slug)
@@ -3872,7 +3873,7 @@ def _pay_radios():
     return cod + '<div id="pay-test-slot"></div>'
 
 
-def write_cart(addons=None):
+def write_cart(addons=None, picks=None):
     # двоколонково на десктопі (SMM 12.10: права половина була порожня): ліворуч кошик + форма, праворуч sticky-колонка (А «Ваше замовлення», Б довіра, В «Додайте до замовлення», Г Плутус);
     # на мобільному — одна колонка: підсумок над формою (як було), «Додайте до замовлення» над кнопкою «Оформити», довіра й Плутус нижче форми.
     addons_json = json.dumps(addons or [], ensure_ascii=False).replace("</", "<\\/")
@@ -3948,6 +3949,10 @@ def write_cart(addons=None):
       '</aside></div>'
       '<script type="application/json" id="cart-addons">' + addons_json + '</script>'
     )
+    # 29.11.2026 (SMM, GA4: 6 сеансів із chatgpt.com прямо на /cart.html): порожній кошик був глухим кутом («Кошик порожній. Оберіть іграшки в каталозі»). «Популярне зараз» (ті самі перевірені картки, що на головній) —
+    # статично в HTML, але ПОКАЗУЄМО лише коли кошик порожній (app.js знімає hidden); з товарами в кошику блок не видно й не заважає оформленню.
+    if picks:
+        body += '<section id="cart-empty-picks" class="err-picks" hidden><h2>Популярне зараз</h2>' + grid(picks) + '</section>'
     _write("cart.html", page("Кошик і оформлення", body,
         description="Ваш кошик і оформлення замовлення в PlutusToys.", noindex=True, extra_head=gcr_head()))
 

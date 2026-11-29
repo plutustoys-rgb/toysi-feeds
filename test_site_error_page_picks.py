@@ -54,7 +54,7 @@ chk("з picks, але без cats — лише картки", "err-cats" not in 
 
 src = (HERE / "site" / "build_site.py").read_text(encoding="utf-8").replace("\r\n", "\n")
 m = re.search(r"\n    write_404\(picks=([^\n]*), cats=([^\n]*)\)\n", src)
-chk("build() передає у write_404 і картки (_demand_ok), і розділи", m is not None and "_demand_ok(toysi_prods)" in m.group(1) and "category-" in m.group(2) and "rozmalovky.html" in m.group(2))
+chk("build() передає у write_404 і картки (_pop_picks = _demand_ok(...)[:6]), і розділи", m is not None and m.group(1) == "_pop_picks" and "_pop_picks = _demand_ok(toysi_prods)[:6]" in src and "category-" in m.group(2) and "rozmalovky.html" in m.group(2))
 
 print()
 if F:

@@ -706,10 +706,12 @@
       box.innerHTML='<div class="empty"><div class="fox"><img class="mascot" src="assets/plutus_mascot_s.png" alt="Плутус" width="48" height="44" decoding="async"></div>Кошик порожній.<br>Оберіть іграшки в <a href="catalog.html" style="color:var(--accent)">каталозі</a>.</div>';
       var s=document.getElementById("cart-summary"); if(s) s.style.display="none";
       if(form) form.style.display="none";
+      var ep=document.getElementById("cart-empty-picks"); if(ep) ep.hidden=false;   // порожній кошик: показуємо «Популярне зараз» (не глухий кут)
       return;
     }
     var s0=document.getElementById("cart-summary"); if(s0) s0.style.display="";
     if(form) form.style.display="";
+    var ep0=document.getElementById("cart-empty-picks"); if(ep0) ep0.hidden=true;
     var html="";
     ids.forEach(function(id){
       var it=c[id];

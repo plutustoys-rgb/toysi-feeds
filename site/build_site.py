@@ -1451,7 +1451,8 @@ def build():
     write_thanks()
     write_review_page()
     write_search_page()
-    write_404()
+    _err_cats = sorted((c for c in nav_list if _cats_toysi.get(c) and c in cat_slug), key=lambda c: -len(_cats_toysi[c]))[:4]
+    write_404(picks=_demand_ok(toysi_prods)[:6], cats=[(f"category-{cat_slug[c]}.html", c) for c in _err_cats] + [("rozmalovky.html", "Розмальовки для друку")])
     # 5б) індекс усіх категорій (закриває orphan) + сторінки довіри (Про нас/Доставка/…)
     groups = SITE_GROUPS
     paged |= write_groups(groups, nav_cats, cat_slug)
@@ -5363,7 +5364,7 @@ def write_selection_pages(plan):
     return written
 
 
-def write_404():
+def write_404(picks=None, cats=None):
     """Власна сторінка 404 (Apache: `ErrorDocument 404 /404.html` у deploy/activate_site_apache.sh). Без неї покупець
     з помилковою/застарілою адресою бачив дефолт Webuzo: логотип Softaculous з чужого домену по http:// (mixed content)
     і клікабельне посилання на сайт хостинг-панелі. Статус лишається 404 (ErrorDocument зі шляхом, не URL)."""
@@ -5376,6 +5377,12 @@ def write_404():
       '<p style="margin-top:10px"><a class="btn ghost" href="categories.html" style="display:inline-block;max-width:260px">Усі категорії</a></p>'
       '</div>'
     )
+    # 29.11.2026 (SMM, GA4): людина з вже опублікованого поста/піна потрапляла на «Такої сторінки немає» без жодного товару (напр. знятий товар 121990 з Facebook-посту). Тепер під повідомленням — «Популярне зараз»
+    # (ті самі перевірені картки, що на головній: у наявності, з фото, без уцінки/зброї) і найбільші розділи. 404 і 410 віддають цю одну сторінку (noindex), тож це працює для обох.
+    if picks:
+        body += '<section class="err-picks"><h2>Популярне зараз</h2>' + grid(picks) + '</section>'
+    if cats:
+        body += '<nav class="err-cats" aria-label="Розділи"><p>Або оберіть розділ: ' + " · ".join(f'<a href="{esc(f)}">{esc(t)}</a>' for f, t in cats) + '</p></nav>'
     _write("404.html", page("Сторінку не знайдено", body, noindex=True, base_root=True))
 
 # ── Групи категорій за розкладкою Toysi (власник 15.10: «у Toysi гарна розкладка за категоріями, чому ми нею не користуємось?») ──

@@ -18,7 +18,7 @@ SHARED = Path(os.environ.get("SHARED_DIR", r"C:\Users\smach\Claude\Projects\Plut
 KEY = Path(os.environ.get("VPS_SSH_KEY", str(Path.home() / ".ssh" / "plutustoys_vps")))
 HOST = "root@45.94.157.4"
 REMOTE_DIR = "/opt/plutustoys/reports/gmc"
-PATTERNS = ("gmc_status_", "gmc_summary_", "gmc_account_settings_", "gmc_settings_changes_", "googlebot_daily_", "googlebot_summary_", "gsc_query_page_", "gsc_daily_", "gsc_90d_query_page_", "gsc_90d_queries_", "ga4_channels_", "ga4_events_", "gmc_price_detail_", "gsc_sitemaps_", "gsc_inspect_", "eva_full_import_", "gsc_weekly_summary_", "gsc_inspect_summary_", "gsc_verification_", "trend_radar_", "trend_radar_queries_")
+PATTERNS = ("gmc_status_", "gmc_summary_", "gmc_account_settings_", "gmc_settings_changes_", "googlebot_daily_", "googlebot_summary_", "gsc_query_page_", "gsc_daily_", "gsc_90d_query_page_", "gsc_90d_queries_", "ga4_channels_", "ga4_events_", "ga4_weekly_", "gmc_price_detail_", "gsc_sitemaps_", "gsc_inspect_", "eva_full_import_", "gsc_weekly_summary_", "gsc_inspect_summary_", "gsc_verification_", "trend_radar_", "trend_radar_queries_")
 MARK = "[Автомат → SEO] GMC: прапорець"
 MARK_GSC = "[Автомат → SEO] GSC: прапорець"
 FIXED_FILES = ("gsc_inspect_history.csv",)          # накопичувальні файли без дати в імені (історія «перший день проіндексовано»)
@@ -51,6 +51,33 @@ def post_flag(flags: list, day: str, channel: Path, mark: str = MARK) -> bool:
         return False
     nl = "\r\n" if "\r\n" in s else "\n"
     entry = (head + "\n" + "\n".join(flags) + f"\nДжерело: щоденний gmc_summary ({day}); порівняння з попереднім днем — факт зміни, без порогів. Файли — SEO_метрики/{day}/. Дія — SEO.\n\n").replace("\n", nl)
+    m = re.search(r"(?m)^## ", s)
+    new = (s[:m.start()] + entry + s[m.start():]) if m else (s + nl + entry)
+    try:
+        tmp = channel.with_name(channel.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8", newline="") as _f:
+            _f.write(new)
+        os.replace(tmp, channel)
+    except OSError:
+        return False
+    return True
+
+
+def post_weekly(text: str, day: str, channel: Path) -> bool:
+    """Додає тижневий GA4-звіт у канал newest-on-top: `## [Автомат → SMM] GA4 тижневий звіт <дата>`; повторно за ту саму дату не додає. Запис через tmp+os.replace."""
+    mark = "[Автомат → SMM] GA4 тижневий звіт"
+    try:
+        with open(channel, encoding="utf-8", newline="") as _f:
+            s = _f.read()
+    except OSError:
+        return False
+    if re.search(r"(?m)^## " + re.escape(mark) + " " + re.escape(day), s):
+        return False
+    nl = "\r\n" if "\r\n" in s else "\n"
+    body = text.strip().replace("\r\n", "\n")
+    body = re.sub(r"(?m)^## ", "#### ", body)          # заголовки звіту — нижчого рівня, щоб не ламати розбір «## [» каналу
+    entry = f"## {mark} {day}" + "\n" + body + "\n" + f"Джерело: ga4_weekly_{day}.md (VPS reports/gmc, щопонеділка о 06:30)." + "\n\n"
+    entry = entry.replace("\n", nl)
     m = re.search(r"(?m)^## ", s)
     new = (s[:m.start()] + entry + s[m.start():]) if m else (s + nl + entry)
     try:
@@ -98,6 +125,9 @@ def main() -> int:
             fl = flags_in_summary(summ.read_text(encoding="utf-8"))
             if fl:
                 print("[daily_files] прапорці GMC:", "запис у SEO_CHANNEL додано" if post_flag(fl, summ.stem.replace("gmc_summary_", ""), SHARED / "SEO_CHANNEL.md") else "уже є за цю дату / канал недоступний")
+        wk = next((out / n for n in got if n.startswith("ga4_weekly_") and n.endswith(".md")), None)
+        if wk:     # щопонеділка: повний текст тижневого GA4-звіту → MARKETING_CHANNEL (для SMM); ідемпотентно за датою
+            print("[daily_files] GA4 тижневий звіт:", "запис у MARKETING_CHANNEL додано" if post_weekly(wk.read_text(encoding="utf-8"), wk.stem.replace("ga4_weekly_", ""), SHARED / "MARKETING_CHANNEL.md") else "уже є/не додано")
     except Exception as e:  # noqa: BLE001
         print(f"[daily_files] збій: {type(e).__name__}: {str(e)[:150]}", file=sys.stderr)
     return 0

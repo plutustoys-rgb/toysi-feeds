@@ -154,6 +154,12 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             gsc._alert("ga4_events_fail", f"⚠️ ga4_report: звіт подій не вдався ({type(e).__name__}: {str(e)[:140]}); канали записано.")
             print(f"[ga4_report] збій звіту подій: {type(e).__name__}: {str(e)[:140]}", file=sys.stderr)
+        try:    # щопонеділка — тижневий звіт для SMM (ga4_weekly_report.py); збій не валить попередні звіти
+            if datetime.now().weekday() == 0:
+                import ga4_weekly_report as gw
+                gw.main(["--if-monday"])
+        except Exception as e:  # noqa: BLE001
+            print(f"[ga4_report] збій тижневого звіту: {type(e).__name__}: {str(e)[:140]}", file=sys.stderr)
         return 0
     except gsc.ApiDisabled:
         gsc._alert("ga4_api_disabled", "ℹ️ ga4_report: «Google Analytics Data API» не ввімкнено в GCP-проєкті сервіс-акаунта (дія власника: APIs & Services → Library → Google Analytics Data API → Enable).")

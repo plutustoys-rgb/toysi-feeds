@@ -16,6 +16,7 @@ CLI: python ga4_weekly_report.py [--from YYYY-MM-DD --to YYYY-MM-DD] [--print] [
 """
 import glob
 import gzip
+import zlib
 import json
 import os
 import re
@@ -115,14 +116,15 @@ def sec_funnel(session, prop, start, end, label) -> str:
     by = defaultdict(dict)
     for d, m in rows:
         by[d[1]][d[0]] = (_fmt_n(m[0]), _fmt_n(m[1]))
+    devs = ["mobile", "desktop"] + sorted({d[0] for d, _ in rows if d[0] not in ("mobile", "desktop")})      # tablet, smart tv, (not set) тощо — не губимо
     data = []
     for ev in FUNNEL:
         row = [ev]
-        for dev in ("mobile", "desktop"):
+        for dev in devs:
             c = by.get(ev, {}).get(dev)
             row.append(f"{c[0]} подій / {c[1]} корист." if c else "0")
         data.append(row)
-    return f"### (3) Воронка подіями, {label}: {start} … {end}\n\n" + table(["подія", "mobile", "desktop"], data) + "\n\n_Події кроків форми (begin_checkout, add_shipping_info, add_payment_info) існують із 28.11 ≈00:16; до цього їх у GA4 нема._"
+    return f"### (3) Воронка подіями, {label}: {start} … {end}\n\n" + table(["подія"] + devs, data) + "\n\n_Події кроків форми (begin_checkout, add_shipping_info, add_payment_info) існують із 28.11 ≈00:16; до цього їх у GA4 нема._"
 
 
 def sec_404(session, prop, start, end) -> str:
@@ -155,26 +157,29 @@ def sec_apache(start: date, end: date) -> str:
             f = gzip.open(p, "rt", errors="replace") if p.endswith(".gz") else open(p, errors="replace")
         except OSError:
             continue
-        with f:
-            for line in f:
-                m = LOG_LINE.match(line)
-                if not m:
-                    continue
-                ip, d, mon, y, method, path, code, ref, ua = m.groups()
-                try:
-                    day = date(int(y), MONTHS[mon], int(d))
-                except (KeyError, ValueError):
-                    continue
-                if not (start <= day <= end) or method != "GET" or code[0] in "45" or BOT_RE.search(ua):
-                    continue
-                pth = path.split("?")[0]
-                if not (pth == "/" or pth.endswith(".html") or pth.startswith(("/product-", "/category-"))):
-                    continue
-                allday[day].add(ip)
-                us = (parse_qs(urlparse(path).query).get("utm_source") or [""])[0].lower()
-                for s in SOCIAL + ("reels",):
-                    if us and s in us:
-                        per_day[day][s].add(ip)
+        try:    # обрізаний/битий .gz при ротації — беремо прочитане, секцію не губимо
+            with f:
+                for line in f:
+                    m = LOG_LINE.match(line)
+                    if not m:
+                        continue
+                    ip, d, mon, y, method, path, code, ref, ua = m.groups()
+                    try:
+                        day = date(int(y), MONTHS[mon], int(d))
+                    except (KeyError, ValueError):
+                        continue
+                    if not (start <= day <= end) or method != "GET" or code[0] in "45" or BOT_RE.search(ua):
+                        continue
+                    pth = path.split("?")[0]
+                    if not (pth == "/" or pth.endswith(".html") or pth.startswith(("/product-", "/category-"))):
+                        continue
+                    allday[day].add(ip)
+                    us = (parse_qs(urlparse(path).query).get("utm_source") or [""])[0].lower()
+                    for s in SOCIAL + ("reels",):
+                        if us and s in us:
+                            per_day[day][s].add(ip)
+        except (OSError, EOFError, zlib.error, gzip.BadGzipFile):
+            pass
     tot = defaultdict(set)
     for dday, srcs in per_day.items():
         for s, ips in srcs.items():
@@ -183,7 +188,7 @@ def sec_apache(start: date, end: date) -> str:
     n_days = (end - start).days + 1
     avg = round(sum(len(v) for v in allday.values()) / max(1, n_days))
     return (f"### (5) Apache: унікальні IP за utm_source, {start} … {end}\n\n" + table(["utm_source", "унік. IP за період"], data)
-            + f"\n\nВсі не-боти: у середньому {avg} унік. IP/добу (за User-Agent, груба межа; стрибок з 21.11 не пояснюється нашими каналами — див. замір Кода 28.11).")
+            + f"\n\nВсі не-боти: у середньому {avg} унік. IP/добу (за User-Agent, груба межа).")
 
 
 def build_report(session, prop: str, today: date, cum_from: str = CUM_START, cum_to: str = None) -> str:

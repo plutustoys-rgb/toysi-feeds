@@ -84,5 +84,33 @@ with tempfile.TemporaryDirectory() as td:
     chk("post_weekly: той самий день удруге не додається", dl.post_weekly("x", "2026-11-30", ch) is False and t.count("GA4 тижневий звіт 2026-11-30") == 1)
     chk("PATTERNS: ga4_weekly_ доставляється, latest_per_pattern бере .md", "ga4_weekly_" in dl.PATTERNS and "ga4_weekly_2026-11-30.md" in dl.latest_per_pattern(["ga4_weekly_2026-11-23.md", "ga4_weekly_2026-11-30.md"]))
 
+# --- follow-up за аудитом #2132 -------------------------------------------------------------------------------------------------------
+class SessTab(Sess):
+    def post(self, url, json=None, timeout=0):
+        dims = [d["name"] for d in json["dimensions"]]
+        if dims == ["deviceCategory", "eventName"]:
+            self.bodies.append(json)
+            return Resp({"rows": [R(["mobile", "view_item"], [5, 4]), R(["tablet", "view_item"], [3, 2]), R(["desktop", "view_item"], [1, 1])]})
+        return super().post(url, json, timeout)
+
+
+fun = gw.sec_funnel(SessTab(), "1", "2026-11-22", "2026-11-28", "7 діб")
+chk("воронка: tablet не губиться (колонка і значення)", "| подія | mobile | desktop | tablet |" in fun and "| view_item | 5 подій / 4 корист. | 1 подій / 1 корист. | 3 подій / 2 корист. |" in fun)
+chk("у звіті нема зашитої фрази про «стрибок з 21.11»", "стрибок з 21.11" not in md)
+import gzip as _gz
+with tempfile.TemporaryDirectory() as ld:
+    full = '1.2.3.4 - - [25/Nov/2026:10:00:00 +0200] "GET /product-1.html?utm_source=facebook HTTP/1.1" 200 100 "-" "Mozilla/5.0"'+chr(10)
+    full = full * 3
+    open(os.path.join(ld, "access_log"), "w").write(full)
+    raw = _gz.compress((full * 50).encode())
+    open(os.path.join(ld, "access_log-backup-2026-11-22-1.gz"), "wb").write(raw[: len(raw) // 2])      # обрізаний .gz (ротація)
+    old_dir = gw.APACHE_LOGDIR
+    gw.APACHE_LOGDIR = ld + os.sep
+    try:
+        ap = gw.sec_apache(date(2026, 11, 22), date(2026, 11, 28))
+    finally:
+        gw.APACHE_LOGDIR = old_dir
+    chk("Apache: обрізаний .gz не ламає секцію (EOFError/BadGzipFile) і дані з цілого логу лишаються", "не вдалось" not in ap and "| facebook | 1 |" in ap)
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

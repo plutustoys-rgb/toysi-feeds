@@ -103,7 +103,7 @@ _ENDSCENE_BLOCKED = {
 # Браковані сцени за ПРЕФІКСОМ (SMM 21.10.2026: scene16, 17, 18, 19, 21, 24, 27 — вирізання погане). Їх немає в plutus_scenes/, але якщо хтось додасть — рілс не рендериться.
 _ENDSCENE_BLOCKED_PREFIX = ("scene16_", "scene17_", "scene18_", "scene19_", "scene21_", "scene24_", "scene27_")
 # Сезонні сцени (SMM 21.10.2026): {файл: (з (місяць, день), до (місяць, день))}, вікна щорічні. halloween — «до 31.10» (беремо жовтень: 01.10–31.10, щоб не було «хелловіну» в січні); snowflake — «з 25.11» (кінцеву дату SMM не назвала —
-# консервативно до 31.12; продовжити скаже SMM).
+# snowflake: 25.11–15.01 (SMM 29.11.2026; вікно через новий рік — reel_seasons.in_window).
 from reel_seasons import SEASONAL_SCENES, scene_season_ok  # noqa: E402,F401  (вікна — в reel_seasons.py, щоб reel_batch не тягнув numpy/PIL)
 FIRST_CARD_VERSION = "1"            # зміна алгоритму першої карти → новий ключ кешу
 FIRST_SCENE_SECONDS_MAX = 5.0       # перша карта = лише сцена (≈4,5 с)

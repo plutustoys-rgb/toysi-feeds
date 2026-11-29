@@ -77,8 +77,8 @@ ereal = io.StringIO()
 with contextlib.redirect_stderr(ereal):
     real = dict(bs._load_rt_name_overrides())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_name_overrides.json: 18 валідних записів, жоден не відкинуто",
-    len(real) == 18 and ereal.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
+chk("справжній rt_name_overrides.json: 19 валідних записів, жоден не відкинуто",
+    len(real) == 19 and ereal.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
 chk("правки з ТЗ: Соціальні сервіси / Літачок / Чарівна валізка ×2 / кілечок / Монстрик ×6; без «із безпечних матерів» ×2",
     "Соціальні сервіси" in real["rt-42389"][1] and "Літачок Максик" in real["rt-25852s33794"][1]
     and all("Чарівна валізка" in real[k][1] for k in ("rt-69816", "rt-69817")) and "80 кілечок" in real["rt-70755"][1]
@@ -89,7 +89,9 @@ chk("rt-57494: «лабораторнний» → «лабораторний» (
 chk("SEO 21.11 20:43: «Монстрік» → «Монстрик» (rt-23806s30835/36), «Tubro» → «Turbo» (rt-45683)", all("Монстрик" in real[k][1] and "Монстрік" not in real[k][1] for k in ("rt-23806s30835", "rt-23806s30836")) and "Turbo" in real["rt-45683"][1] and "Tubro" not in real["rt-45683"][1] and "Tubro" in real["rt-45683"][0])
 chk("219860 (SEO 28.11): «Р / УТанк … / 18 /» → «Р/У Танк бойовий…», дефект уцінки збережено дослівно",
     real["219860"][1].startswith("Уцінка. Р/У Танк бойовий") and real["219860"][1].endswith("Немає колеса та кришки для пульта, на роботу не впливає") and "/ 18 /" not in real["219860"][1])
-chk("кожна правка змінює лише потрібне (різниця довжин ≤ 25 знаків)", all(abs(len(a) - len(b)) <= 25 for a, b in real.values()))
+chk("274988 (SEO 29.11): подвоєне «Уцінка. Уцінка.» і дубль дефекту прибрано, дефект «не комплект, пошкоджена упаковка, не вистачає 3 насадок» лишився",
+    real["274988"][1].startswith("Уцінка. Набір для творчості") and "Уцінка. Уцінка" not in real["274988"][1] and real["274988"][1].endswith("не вистачає 3 насадок") and "повреждена" not in real["274988"][1])
+chk("кожна правка змінює лише потрібне (різниця довжин ≤ 25 знаків)", all(abs(len(a) - len(b)) <= 25 for k, (a, b) in real.items() if k != "274988") and abs(len(real["274988"][0]) - len(real["274988"][1])) <= 100)
 
 # ── (3) наскрізна збірка ──
 site_photo_probe.run = lambda idx: None

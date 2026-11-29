@@ -123,6 +123,10 @@ try:
 finally:
     rw._licensed_rx = _real_rx
 
+NYI4 = NYI + [X(340, "Картина по номерах Bugs & Daffy: Різдвяна поїздка", c="Картини за номерами"), X(341, "Мʼяка іграшка Багз Банні новорічна", c="Тварини і птахи"), X(342, "Пазл Даффі Дак Різдво", c="Інші пазли")]
+NYF4 = {str(x["id"]): {"avail": "in stock", "image": "http://x"} for x in NYI4}
+chk("newyear: Looney Tunes без слів у назві (Bugs/Daffy/Багз/Даффі) відсіяно, родові (Санта/Сніговик) лишаються", not ({"340", "341", "342"} & {x["id"] for _, x in rw.candidates(NY, NYI4, NYF4, set(), set())}) and {"301", "303"} <= {x["id"] for _, x in rw.candidates(NY, NYI4, NYF4, set(), set())})
+
 # 5) сцени
 ok = reel_build.scene_season_ok
 chk("сцена: перша — noselick; після неї headshake; ротація замикається (lookaround → noselick); ніколи та сама підряд; чорного списку в ротації нема",

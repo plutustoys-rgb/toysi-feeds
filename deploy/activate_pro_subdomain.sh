@@ -33,7 +33,7 @@ RES="$(getent hosts "$HOST" | awk '{print $1}' | head -1)"
 [ "$RES" = "$IP" ] || die "DNS: $HOST → '${RES:-нема запису}', очікується $IP. Створіть A-запис pro → $IP у Cloudflare (DNS only) і запустіть ще раз через 1–5 хв"
 
 "$APACHECTL" -S >/dev/null 2>&1 || die "apachectl -S не працює ДО змін — Apache уже нездоровий, зупиняюсь"
-"$APACHECTL" -S 2>&1 | awk '/namevhost/ {print $4" "$5}' | sort -u > "$TMPD/before.pairs"
+"$APACHECTL" -S 2>&1 | awk '/namevhost/ {p=$5; sub(/:[0-9]+\)$/, ")", p); print $4" "p}' | sort -u > "$TMPD/before.pairs"
 [ -s "$TMPD/before.pairs" ] || die "apachectl -S не дав жодної пари «ім'я файл» — формат несподіваний"
 BEFORE_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://plutustoys.com.ua/ || true)"
 
@@ -56,7 +56,7 @@ apply_conf() {   # $1 = файл з новим конфігом
   fi
   "$APACHECTL" graceful >/dev/null 2>&1 || { restore_conf; die "graceful не вдався — відкат"; }
   sleep 3
-  "$APACHECTL" -S 2>&1 | awk '/namevhost/ {print $4" "$5}' | sort -u > "$TMPD/after.pairs"
+  "$APACHECTL" -S 2>&1 | awk '/namevhost/ {p=$5; sub(/:[0-9]+\)$/, ")", p); print $4" "p}' | sort -u > "$TMPD/after.pairs"
   MISSING="$(comm -23 "$TMPD/before.pairs" "$TMPD/after.pairs" | head -3)"
   [ -z "$MISSING" ] || { restore_conf; die "зникли vhost'и (${MISSING//$'\n'/; }) — відкат"; }
   AFTER_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://plutustoys.com.ua/ || true)"
@@ -83,7 +83,7 @@ if [ ! -s "$CERT" ]; then
   apply_conf "$TMPD/http.conf"
   ok "HTTP-vhost активний"
   mkdir -p "$WEBROOT/.well-known/acme-challenge"
-  certbot certonly --webroot -w "$WEBROOT" -d "$HOST" --non-interactive --agree-tos --register-unsafely-without-email >"$TMPD/certbot.out" 2>&1 \
+  certbot certonly --webroot -w "$WEBROOT" -d "$HOST" --non-interactive --agree-tos -m plutustoys@gmail.com >"$TMPD/certbot.out" 2>&1 \
     || { tail -8 "$TMPD/certbot.out" >&2; restore_conf; die "certbot не видав сертифікат (DNS/порт 80?) — vhost повернено"; }
   [ -s "$CERT" ] && [ -s "$KEY" ] || { restore_conf; die "сертифікат не з'явився — відкат"; }
   ok "сертифікат Let's Encrypt отримано"
@@ -122,7 +122,7 @@ cat > "$TMPD/full.conf" <<EOF
     </Directory>
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-    RewriteRule ^(.*)\$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+    RewriteRule ^(.*)\$ https://$HOST%{REQUEST_URI} [R=301,L]
 </VirtualHost>
 EOF
 apply_conf "$TMPD/full.conf"

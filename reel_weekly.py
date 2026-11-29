@@ -139,6 +139,7 @@ def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden
     cats = set(theme["categories"])
     name_re = re.compile(theme["name_re"], re.I) if theme.get("name_re") else None      # тема «за назвою» (newyear): будь-яка категорія, назва відповідає
     excl_re = re.compile(theme["exclude_re"], re.I) if theme.get("exclude_re") else None
+    demote = set(theme.get("demote_cats", ()))
     out = []
     for x in index:
         if x.get("s") != 1:
@@ -163,7 +164,7 @@ def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden
             continue
         if forbidden and forbidden({"id": i, "category_name": x.get("c"), "name": x.get("n")}):
             continue
-        score = (i in demand, 100 <= float(pr) <= 600, -abs(float(pr) - 250))
+        score = (x.get("c") not in demote, i in demand, 100 <= float(pr) <= 600, -abs(float(pr) - 250))      # demote_cats теми (newyear): картини/книги — у кінці, перший кадр рілса з дитячого товару
         out.append((score, x))
     out.sort(key=lambda t: (t[0], -int(t[1]["id"]) if str(t[1]["id"]).isdigit() else 0), reverse=True)
     return out

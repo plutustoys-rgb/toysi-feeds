@@ -968,6 +968,7 @@
     initShipToday();
     initCheckout();
     initNpAutocomplete();
+    initCatIntroClamp();
     initCatalog();
     initSearchPage();
     initHomeCarousel();
@@ -1532,6 +1533,28 @@
         else if(k==="Escape"){ box.innerHTML=""; }
       });
     });
+  }
+  // Категорія на телефоні: вступний текст (SEO) займав ≈1/3 першого екрана й відсував товари (29.11.2026, огляд власника: відскок 60 %). Згортаємо до 3 рядків із кнопкою «Читати далі»;
+  // текст ЛИШАЄТЬСЯ в HTML (індексується), рядок «Також шукають» (p.cat-alt) НЕ згортається; без JS або на широких екранах — як було.
+  function initCatIntroClamp(){
+    try{
+      if(!window.matchMedia || !window.matchMedia("(max-width:600px)").matches) return;
+      var box=document.querySelector(".cat-intro");
+      if(!box || box.getAttribute("data-clamp")) return;
+      var ps=box.querySelectorAll("p:not(.cat-alt)"), len=0;
+      for(var i=0;i<ps.length;i++){ len+=(ps[i].textContent||"").length; }
+      if(len<220) return;
+      for(var j=0;j<ps.length;j++){ ps[j].classList.add("cat-intro-p"); }
+      box.setAttribute("data-clamp","1"); box.classList.add("cat-intro--clamp");
+      var btn=document.createElement("button");
+      btn.type="button"; btn.className="cat-intro-more"; btn.textContent="Читати далі"; btn.setAttribute("aria-expanded","false");
+      btn.addEventListener("click", function(){
+        var open=box.classList.toggle("open");
+        btn.textContent=open?"Згорнути":"Читати далі"; btn.setAttribute("aria-expanded", open?"true":"false");
+        if(open){ trackRaw("cat_intro_expand", {page_path:location.pathname}); }
+      });
+      box.appendChild(btn);
+    }catch(e){}
   }
   function initNpAutocomplete(){
     var city=document.getElementById("f-city"), acCity=document.getElementById("ac-city");

@@ -134,12 +134,31 @@ def folder_used_ids_and_last_date(out_dir, specs_dir=None, extra=()):
     return ids, last
 
 
+_LICENSED_RX = None
+
+
+def _licensed_rx():
+    """Регулярка ліцензійних марок/персонажів (feed_licensed_marks.json, та сама, що гейт фідів Google/Meta/Bing). Лениво: generate_google_feed важкий. Збій → виняток (викликач fail-closed)."""
+    global _LICENSED_RX
+    if _LICENSED_RX is None:
+        from generate_google_feed import load_licensed_marks_regex
+        _LICENSED_RX = load_licensed_marks_regex()
+    return _LICENSED_RX
+
+
 def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden=None):
     """Придатні товари теми: у наявності на сайті в категоріях теми, ціна в межах, у фіді (in stock + фото), не заборонені/використані, назва без «поганих» слів. -> [(score, item)] відсортовано."""
     cats = set(theme["categories"])
     name_re = re.compile(theme["name_re"], re.I) if theme.get("name_re") else None      # тема «за назвою» (newyear): будь-яка категорія, назва відповідає
     excl_re = re.compile(theme["exclude_re"], re.I) if theme.get("exclude_re") else None
     demote = set(theme.get("demote_cats", ()))
+    lic_rx = None
+    if theme.get("exclude_licensed"):      # тема без чужих марок/персонажів у назві (newyear, SMM 29.11.2026: показ марки правовласника в нашому рілсі)
+        try:
+            lic_rx = _licensed_rx()
+        except Exception as e:  # noqa: BLE001  (fail-closed: без переліку тема не збирається)
+            print(f"[reel_weekly] ⚠ перелік ліцензійних марок недоступний ({type(e).__name__}) — тема {theme.get('key')} пропущена", file=sys.stderr)
+            return []
     out = []
     for x in index:
         if x.get("s") != 1:
@@ -161,6 +180,8 @@ def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden
         if not f or f.get("avail") != "in stock" or not f.get("image"):
             continue
         if BAD_NAME_RE.search(x.get("n", "")):
+            continue
+        if lic_rx and lic_rx.search(x.get("n", "")):
             continue
         if forbidden and forbidden({"id": i, "category_name": x.get("c"), "name": x.get("n")}):
             continue

@@ -105,6 +105,24 @@ nyc2 = [x["id"] for _, x in rw.candidates(NY, NYI2, NYF2, set(), set())]
 chk("newyear: Змія (символ 2025) відсіяна (SMM 29.11); картини (demote_cats) — після іграшок, хоч ціна/рейтинг у картини кращі", "320" not in nyc2 and nyc2.index("322") < nyc2.index("321"))
 chk("звичайна тема без demote_cats: порядок за рейтингом не змінився (пріоритет попиту/ціни)", [x["id"] for _, x in rw.candidates(THEME, INDEX, FEED, set(), {"14"})][0] == "14")
 
+NYI3 = NYI2 + [X(330, 'Брелок "Грінч Новорічний" (3d друк)', c="Брелоки"), X(331, 'Мʼяка іграшка-брелок "Minecraft: Сніговик"', c="Персонажі ігор та мультфільмів"), X(332, "Лялька Barbie новорічна", c="Ляльки"), X(333, "Брелок Гринч різдвяний", c="Брелоки")]
+NYF3 = {str(x["id"]): {"avail": "in stock", "image": "http://x"} for x in NYI3}
+nyc3 = [x["id"] for _, x in rw.candidates(NY, NYI3, NYF3, set(), set())]
+chk("newyear: Грінч (укр/рос/лат.), Minecraft, Barbie відсіяно (SMM 29.11.2026: показ марки правовласника); родові Сніговик/Санта/Дід Мороз лишаються", not ({"330", "331", "332", "333"} & set(nyc3)) and {"301", "303", "322"} <= set(nyc3))
+_real_rx = rw._licensed_rx
+
+
+def _boom():
+    raise RuntimeError("перелік зіпсовано")
+
+
+rw._licensed_rx = _boom
+try:
+    chk("exclude_licensed: перелік недоступний → тема fail-closed (порожньо), а не тема без гейта", rw.candidates(NY, NYI3, NYF3, set(), set()) == [])
+    chk("звичайні теми без exclude_licensed не залежать від переліку", len(rw.candidates(THEME, INDEX, FEED, set(), set())) > 0)
+finally:
+    rw._licensed_rx = _real_rx
+
 # 5) сцени
 ok = reel_build.scene_season_ok
 chk("сцена: перша — noselick; після неї headshake; ротація замикається (lookaround → noselick); ніколи та сама підряд; чорного списку в ротації нема",

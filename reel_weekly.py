@@ -153,11 +153,11 @@ def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden
     excl_re = re.compile(theme["exclude_re"], re.I) if theme.get("exclude_re") else None
     demote = set(theme.get("demote_cats", ()))
     lic_rx = None
-    if theme.get("exclude_licensed"):      # тема без чужих марок/персонажів у назві (newyear, SMM 29.11.2026: показ марки правовласника в нашому рілсі)
+    if theme.get("exclude_licensed", True):      # ВСІ теми без чужих марок/персонажів у назві (newyear — SMM 29.11.2026; для всіх тем — слово власника 29.11.2026 ≈20:57 «так» за прочитанням SMM; вимкнути для теми: "exclude_licensed": false)
         try:
             lic_rx = _licensed_rx()
         except Exception as e:  # noqa: BLE001  (fail-closed: без переліку тема не збирається)
-            print(f"[reel_weekly] ⚠ перелік ліцензійних марок недоступний ({type(e).__name__}) — тема {theme.get('key')} пропущена", file=sys.stderr)
+            print(f"[reel_weekly] ⚠ перелік ліцензійних марок недоступний ({type(e).__name__}) — тема {theme.get('key')} пропущена (fail-closed: без переліку нові рілси не збираються)", file=sys.stderr)
             return []
     out = []
     for x in index:

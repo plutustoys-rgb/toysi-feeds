@@ -119,13 +119,19 @@ def _boom():
 rw._licensed_rx = _boom
 try:
     chk("exclude_licensed: перелік недоступний → тема fail-closed (порожньо), а не тема без гейта", rw.candidates(NY, NYI3, NYF3, set(), set()) == [])
-    chk("звичайні теми без exclude_licensed не залежать від переліку", len(rw.candidates(THEME, INDEX, FEED, set(), set())) > 0)
+    chk("ГЛОБАЛЬНИЙ гейт: звичайна тема без поля теж fail-closed без переліку (нові рілси не збираються без перевірки марок)", rw.candidates(THEME, INDEX, FEED, set(), set()) == [])
+    chk("тема з \"exclude_licensed\": false від переліку не залежить (явний вимикач)", len(rw.candidates(dict(THEME, exclude_licensed=False), INDEX, FEED, set(), set())) > 0)
 finally:
     rw._licensed_rx = _real_rx
 
 NYI4 = NYI + [X(340, "Картина по номерах Bugs & Daffy: Різдвяна поїздка", c="Картини за номерами"), X(341, "Мʼяка іграшка Багз Банні новорічна", c="Тварини і птахи"), X(342, "Пазл Даффі Дак Різдво", c="Інші пазли")]
 NYF4 = {str(x["id"]): {"avail": "in stock", "image": "http://x"} for x in NYI4}
 chk("newyear: Looney Tunes без слів у назві (Bugs/Daffy/Багз/Даффі) відсіяно, родові (Санта/Сніговик) лишаються", not ({"340", "341", "342"} & {x["id"] for _, x in rw.candidates(NY, NYI4, NYF4, set(), set())}) and {"301", "303"} <= {x["id"] for _, x in rw.candidates(NY, NYI4, NYF4, set(), set())})
+
+GI = [X(401, 'Сквіш «Манго»'), X(402, 'Сквіш Paw Patrol «Гонщик»'), X(403, 'Сквіш «Людина-павук»'), X(404, 'Сквіш Minecraft «Кріпер»'), X(405, 'Сквіш «Тост» Butter'), X(406, 'Сквіш «Хот Вілс»')]
+GF = {str(x["id"]): {"avail": "in stock", "image": "http://x"} for x in GI}
+chk("ГЛОБАЛЬНИЙ гейт ліцензій: звичайна тема (без поля) відсіює Paw Patrol / Людина-павук / Minecraft / Hot Wheels, лишає безбрендові", sorted(x["id"] for _, x in rw.candidates(THEME, GI, GF, set(), set())) == ["401", "405"])
+chk("явний \"exclude_licensed\": false повертає старий добір (усі 6)", len(rw.candidates(dict(THEME, exclude_licensed=False), GI, GF, set(), set())) == 6)
 
 # 5) сцени
 ok = reel_build.scene_season_ok

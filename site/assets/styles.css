@@ -57,9 +57,9 @@ h1.page{font-size:18px;font-weight:700;margin:4px 16px 12px}
 .card .info{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
 .card .nm{font-size:13.5px;line-height:1.3;font-weight:600;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:35px}
-.card .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.card .foot{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 6px}   /* 29.11: ціна + стара ціна + «У наявності» не влазили в один рядок вузької картки (телефон, акційна ціна) — «У наявності» обрізалось; тепер переноситься на другий рядок */
 .card .pr{font-size:16px;font-weight:800;white-space:nowrap}
-.card .av{font-size:11px;color:var(--success);display:inline-flex;align-items:center;gap:4px}
+.card .av{font-size:11px;color:var(--success);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .card .av::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--success)}
 .card .oos{color:var(--muted)} .card .oos::before{background:var(--muted)}
 

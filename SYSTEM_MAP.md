@@ -263,6 +263,8 @@
 > `orders-watcher` можна прибрати (`systemctl disable` вже стоїть; видалення `.timer/.service` — за бажанням,
 > не критично). `vps-code-sync` — з 2026-10-09 у реєстрі й таблиці вище (раніше фільтр його не бачив); VPS-перезняття drift-check після цього PR — за Code-Agent.
 
+**Піддомен `pro.plutustoys.com.ua` (29.11.2026, запит Продажника, слово власника «піддомен»; статус: ПІДГОТОВЛЕНО, НЕ активовано):** статична сторінка-пропозиція послуг автоматизації (`pro_site/index.html`, самодостатній HTML) на тому ж VPS-Apache окремим vhost `z-pro-plutustoys.conf` (docroot `/var/www/pro.plutustoys.com.ua`, Let's Encrypt webroot, як `shopify.*`). Встановлює `deploy/activate_pro_subdomain.sh` (запускає ВЛАСНИК на VPS: перевіряє DNS → A-запис `pro` → 45.94.157.4 у Cloudflare, DNS only; ідемпотентний, configtest→graceful→відкат при втраті vhost'ів або зміні відповіді основного сайту). Основний сайт не чіпається. Публікація — лише після затвердження власником цін/тексту. Числа на сторінці звірено 29.11: фід EVA понад 18 000 (VPS 18 683, локальна копія 07:00 — 18 707: різні години), Rozetka понад 4 500 (4 586), GMC 25 840/20 989/576, модулів .py 244 (без тестів), тестів 325, LiqPay live (SITE_LIQPAY_LIVE=1, 6 підтверджених з 7 передоплат сайту), prom-chat-bot (таймер 5 хв) і site-chat-bot активні.
+
 ### 2В. GitHub Actions (`plutustoys-rgb/toysi-feeds`)
 - `update-feeds.yml` — cron 4 год: генерує ЛИШЕ `feeds/rozetka_feed.xml` (відокремлено від VPS, щоб не було гонки orphan-force-push).
 - ~~`claude-review.yml`~~ — **ВИДАЛЕНО 2026-09-02** (не профінансований `anthropics/claude-code-action`, падав червоним на кожному PR; аудит тепер лише внутрішньосесійний субагент).

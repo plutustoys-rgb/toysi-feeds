@@ -145,6 +145,7 @@ _build_eva_static_selection() ЗБЕРЕЖЕНО (більше не виклик
 ПОВЕРНУТИ заморозку за потреби: перемкнути виклик у generate_feed() назад на
 неї + відновити eva_static_selection round-trip у run_/publish_feed_pipeline_vps.sh.
 """
+from stock_policy import published_qty
 import json
 import os
 import re
@@ -1211,7 +1212,7 @@ def _build_xml(
             skipped_no_pics += 1
             continue
 
-        stock     = item.get("stock", 0)
+        stock     = published_qty(item.get("stock", 0))          # stock_policy (30.11.2026): залишок < MARKETPLACE_MIN_STOCK (2) → не «в наявності» (раніше поріг був лише для вибору НОВИХ позицій)
         available = "true" if stock > 0 else "false"
 
         offer = ET.SubElement(offers_el, "offer", id=item_id, available=available)

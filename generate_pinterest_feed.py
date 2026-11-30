@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
+from pinterest_gpc import deepen
+
 BASE = Path(__file__).resolve().parent
 SRC = BASE / "feeds" / "meta_feed.xml"
 OUT = BASE / "feeds" / "pinterest_feed.xml"
@@ -54,7 +56,7 @@ def load_items(src: Path) -> list:
             continue
         out.append({"sku": sku, "name": name, "url": url, "image": image, "price": g("price"),
                     "description": (it.findtext("description") or "").strip(), "brand": g("brand"), "condition": g("condition") or "new",
-                    "gpc": g("google_product_category")})
+                    "gpc": deepen(g("google_product_category"), name)})      # 30.11.2026: мілкі GPC (1239/3867) → id рівня ≥3 за назвою (лише Pinterest)
     return out
 
 

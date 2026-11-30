@@ -71,17 +71,17 @@ with tempfile.TemporaryDirectory() as td2:
         return (f"<item><g:id>{i}</g:id><title>{name}</title><description>Опис</description><link>https://plutustoys.com.ua/product-{i}.html</link>"
                 f"<g:image_link>https://plutustoys.com.ua/i/{i}.jpg</g:image_link><g:price>200.00 UAH</g:price><g:availability>in stock</g:availability>{g}</item>")
     src2 = td2 / "m.xml"
-    src2.write_text(XML.format(items=gitem(21, "Пазл Весела ферма", "1239") + gitem(22, "Плюшевий ведмідь Тедді", None)), encoding="utf-8")
+    src2.write_text(XML.format(items=gitem(21, "Пазл Весела ферма", "1239") + gitem(22, "Невідома штучка без правил", None)), encoding="utf-8")
     it2 = gp.load_items(src2)
-    chk("load_items читає g:google_product_category (є — значення, нема — порожньо)", {p["sku"]: p["gpc"] for p in it2} == {"21": "1239", "22": ""})
+    chk("load_items читає g:google_product_category (є — значення, нема — порожньо)", {p["sku"]: p["gpc"] for p in it2} == {"21": "2618", "22": ""})
     rows2 = gp.build_rows(it2, today=date(2026, 11, 27))
     chk("build_rows: GPC — останній стовпець, збігається з COLUMNS", gp.COLUMNS[-1] == "google_product_category" and all(len(r) == len(gp.COLUMNS) for r in rows2))
     out2 = td2 / "p2.xml"; gp.write_xml(rows2, out2)
     import xml.etree.ElementTree as _ET
     _G = "{http://base.google.com/ns/1.0}"
     its = {i.findtext(_G + "id"): i for i in _ET.parse(out2).getroot().iter("item")}
-    chk("XML: у товару з GPC є <g:google_product_category>1239; без GPC тегу нема (не порожній тег)",
-        its["21"].findtext(_G + "google_product_category") == "1239" and its["22"].find(_G + "google_product_category") is None)
+    chk("XML: у товару з GPC є <g:google_product_category> (пазл 1239 → 2618, Jigsaw); без GPC тегу нема (не порожній тег)",
+        its["21"].findtext(_G + "google_product_category") == "2618" and its["22"].find(_G + "google_product_category") is None)
 
 print("ALL OK" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

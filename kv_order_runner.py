@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """kv_order_runner.py — конвеєр замовлень САЙТУ з товарами KIDDISVIT (kv-/kvu-), етап Б2 (21.11.2026).
-Оплачене замовлення (prepaid, чек видано) → orders/create у B2B KIDDISVIT («my_ttn», без redelivery) → наша ТТН НП із відділення Дніпро №28 (номер замовлення КЗ-… у двох полях) → PDF наліпки 100×100 + експрес-накладної → orders/delivery/ttn-data.
+Оплачене замовлення (prepaid, чек видано) → orders/create у B2B KIDDISVIT («my_ttn», redelivery=false) → наша ТТН НП із відділення Дніпро №28 (номер замовлення КЗ-… у двох полях) → PDF наліпки 100×100 + експрес-накладної → orders/delivery/ttn-data.
 
 СТАНИ (orders.kv_state): NULL → kv_creating → kv_created → ttn_creating → ttn_created → docs_ready → docs_sent → shipped → delivered | returned (трекінг НП, етап Б3, 23.11.2026: `track_shipments`).
   • kv_creating / kv_unknown / ttn_creating = «результат кроку невідомий»: ЖОДНОГО автоповтору (create/ТТН платні/незворотні) — лише сигнал і ручна звірка. kv_unknown: результат orders/create невизначений (таймаут, 5xx, відповідь без номера).

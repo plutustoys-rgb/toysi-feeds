@@ -5,7 +5,7 @@ test_kiddisvit_orders.py — етап А модуля замовлень KIDDISV
 ІНВАРІАНТИ: (1) запис (orders/create, ttn-data, assembly) ЛИШЕ за KV_ORDERS_LIVE=1 — інакше KiddisvitError ДО мережі; orders/search (читання) без воріт; (2) POST без автоповторів, рівно ОДИН запит: невизначене (5xx, таймаут, обрив, не-JSON, 200 без
 status=success, 2xx крім 200, 3xx, 408/409) → KiddisvitUncertain; однозначна відмова до обробки (400/401/403/404/405/415/422/429) → звичайний KiddisvitError; редірект не виконується;
 ворота діють і на рівні _request (будь-який POST orders/* крім search); (3) assembly/ttn-data парсяться без обгортки status/data; (4) map_items: лише kv-/kvu-, є в постачальника, собівартість, ОДИН склад,
-залишок ≥ кількості, ціна клієнта ≥ собівартості, однакові коди зливаються; (5) recipient/платіж/чек/платформа — перевірки до побудови запиту; (6) payload: my_ttn, без redelivery, Ref міста й відділення;
+залишок ≥ кількості, ціна клієнта ≥ собівартості, однакові коди зливаються; (5) recipient/платіж/чек/платформа — перевірки до побудови запиту; (6) payload: my_ttn, redelivery=false, Ref міста й відділення;
 (7) interpret_create: status_OK 0 → reserved=False; нема number/id → OrderBlocked. Без мережі. `python test_kiddisvit_orders.py` → exit 0/1.
 """
 import io
@@ -224,8 +224,8 @@ LOOK = lambda city, num: "wh-ref" if (city, num) == ("city-ref", "28") else None
 ok_rep = ko.dry_run(order([it("kv-100", 2)]), SUP, IDS, LOOK)
 chk("dry_run: придатне замовлення → ok, payload, собівартість 200", ok_rep["ok"] and ok_rep["payload"] and ok_rep["cost_total"] == 200.0 and ok_rep["items"] == [("kv-100", 2, "Dnepr")])
 p = ok_rep["payload"]
-chk("payload: my_ttn=true, БЕЗ redelivery, delivery_payer=recipient, NewPost/DeliveryServiceWarehouse, Ref міста/відділення, Items[Product,Warehouse,Quantity]",
-    p["my_ttn"] is True and "redelivery" not in p and p["delivery_payer"] == "recipient" and p["deliveryService"] == "NewPost" and p["Shipment"] == "DeliveryServiceWarehouse"
+chk("payload: my_ttn=true, redelivery=false (обов'язкове поле, 30.11), delivery_payer=recipient, NewPost/DeliveryServiceWarehouse, Ref міста/відділення, Items[Product,Warehouse,Quantity]",
+    p["my_ttn"] is True and p.get("redelivery") is False and "redelivery_amount" not in p and p["delivery_payer"] == "recipient" and p["deliveryService"] == "NewPost" and p["Shipment"] == "DeliveryServiceWarehouse"
     and p["DeliveryCity"] == "city-ref" and p["DeliveryWarehouse"] == "wh-ref" and p["Items"] == [{"Product": "100", "Warehouse": "Dnepr", "Quantity": 2}] and p["recipient_phone"] == "+380971234567")
 for label, kw, frag in (("COD", {"payment_method": "cod"}, "передоплат"), ("не підтверджено", {"payment_confirmed": 0}, "передоплат"), ("не з сайту", {"platform": "rozetka"}, "платформа"),
                         ("скасоване", {"cancelled_at": "2026-11-21"}, "скасоване"), ("sandbox", {"status": "sandbox_test"}, "скасоване"), ("без чека", {"checkbox_ettn_registered_at": None}, "чек"),

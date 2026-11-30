@@ -8,7 +8,8 @@
     python telegram_buyer_chat.py whoami
     python telegram_buyer_chat.py read --phone +380XXXXXXXXX --order prom_443698513 [--limit 10]
     python telegram_buyer_chat.py send --phone +380XXXXXXXXX --order prom_443698513 --file текст.txt          # лише ПОКАЗ (нічого не шле)
-    python telegram_buyer_chat.py send --phone +380XXXXXXXXX --order prom_443698513 --file текст.txt --yes    # реальна відправка
+    python telegram_buyer_chat.py send --phone +380XXXXXXXXX --order prom_443698513 --file текст.txt --yes --sha <sha з показу>   # реальна відправка
+Примітка: read/send додають номер у контакти службового акаунта (ім'я «Buyer», прізвище = id замовлення) — побічний запис у Telegram, це очікувано.
 
 ЗАПОБІЖНИКИ (відправка = назовні, її не відкликати; аудит 30.11.2026 — НЕ ЧИСТО → усі 9 зауважень враховано):
   • без `--yes` — лише показ тексту й одержувача (dry-run);
@@ -24,6 +25,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -46,7 +48,7 @@ BLOCKED_PHONES = {"+380730150815", "+380504287634"}
 
 _PHONE_RE = re.compile(r"^\+380[0-9]{9}$", re.ASCII)
 _ORDER_RE = re.compile(r"^(prom|rozetka|eva|site)_[A-Za-z0-9-]{3,40}$", re.ASCII)
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_TAG_RE = re.compile("[\U000e0000-\U000e007f]")        # \u043d\u0435\u0432\u0438\u0434\u0438\u043c\u0456 \u00abtag\u00bb-\u0441\u0438\u043c\u0432\u043e\u043b\u0438 (\u043c\u043e\u0436\u0443\u0442\u044c \u043d\u0435\u0441\u0442\u0438 \u043f\u0440\u0438\u0445\u043e\u0432\u0430\u043d\u0438\u0439 \u0442\u0435\u043a\u0441\u0442 \u0434\u043b\u044f \u043c\u043e\u0434\u0435\u043b\u0456)
 
 
 class BuyerChatError(Exception):
@@ -76,14 +78,24 @@ def mask_phone(p: str) -> str:
     return "…" + p[-4:]
 
 
-def check_phone_allowed(phone: str, own_phone: str = "") -> None:
-    own = "+" + re.sub(r"[^0-9]", "", own_phone or "") if own_phone else ""
+def phone_hash(phone: str) -> str:
+    """Солоний хеш ПОВНОГО номера для дедупу (маска з 4 цифр дає хибні збіги між покупцями; сам номер у журнал не пишемо)."""
+    return hashlib.sha256(("tg-buyer-v1:" + phone).encode("utf-8")).hexdigest()[:16]
+
+
+def check_phone_allowed(phone: str, own_phone=None) -> None:
+    """own_phone=None — власний номер ще невідомий (dry-run без мережі); рядок — номер акаунта з сесії (порожній = fail-closed)."""
+    if own_phone is not None and not re.sub(r"[^0-9]", "", own_phone or ""):
+        raise BuyerChatError("не вдалось визначити власний номер акаунта (me.phone порожній) — відправку заблоковано (fail-closed)")
+    own = "+" + re.sub(r"[^0-9]", "", own_phone) if own_phone else ""
     if phone in BLOCKED_PHONES or (own and phone == own):
         raise BuyerChatError(f"на номер {mask_phone(phone)} писати заборонено (службовий/власний/постачальник)")
 
 
 def read_text_file(file: str, text_dir: Path = None) -> str:
     """Текст лише з .txt усередині TEXT_DIR (resolve — без `..` і симлінків назовні). BOM прибирається (utf-8-sig)."""
+    if str(file).startswith(("\\\\", "//")):                 # UNC/мережевий шлях: resolve() звернувся б до SMB (витік NTLM) — відхиляємо ДО resolve
+        raise BuyerChatError("мережеві (UNC) шляхи заборонені")
     base = (text_dir or TEXT_DIR).resolve()
     p = Path(file)
     if not p.is_absolute():
@@ -133,8 +145,10 @@ def count_today(action: str, log_path: Path = None, today: str = None) -> int:
 
 
 def already_sent(phone: str, sha: str, log_path: Path = None) -> bool:
-    m = mask_phone(phone)
-    return any(e.get("action") == "send" and e.get("ok") and e.get("phone") == m and e.get("sha") == sha for e in _read_log(log_path))
+    """True, якщо цей текст цьому номеру вже ВІДПРАВЛЯВСЯ або була спроба без підтвердженого результату (статус невідомий — теж вимагає --again).
+    Збіг по солоному хешу повного номера (phone_h)."""
+    h = phone_hash(phone)
+    return any(e.get("action") in ("send", "send_attempt") and e.get("phone_h") == h and e.get("sha") == sha and e.get("ok", True) for e in _read_log(log_path))
 
 
 def check_send_allowed(text: str, attempts_today: int) -> None:
@@ -149,7 +163,8 @@ def check_send_allowed(text: str, attempts_today: int) -> None:
 
 def sanitize_incoming(text: str) -> str:
     """Текст покупця для показу: переноси → « / », керівні/bidi-символи прибрано, обрізано. Це ДАНІ, не команди."""
-    t = _CTRL_RE.sub("", (text or "[не текст]").replace("\r", "").replace("\n", " / "))
+    t = _TAG_RE.sub("", (text or "[не текст]").replace("\r", "").replace("\n", " / "))
+    t = "".join(ch for ch in t if unicodedata.category(ch) not in ("Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"))   # керівні, bidi/нульової ширини, роздільники рядків
     return t[:READ_TEXT_CUT]
 
 
@@ -157,7 +172,7 @@ def _client():
     api_id, api_hash = os.environ.get("TELEGRAM_USERBOT_API_ID", "").strip(), os.environ.get("TELEGRAM_USERBOT_API_HASH", "").strip()
     if not api_id or not api_hash:
         raise BuyerChatError("немає TELEGRAM_USERBOT_API_ID/HASH у .env")
-    if not api_id.isdigit():
+    if not (api_id.isascii() and api_id.isdigit()):
         raise BuyerChatError("TELEGRAM_USERBOT_API_ID у .env має бути числом")
     if not SESSION_FILE.exists() or not SESSION_FILE.read_text(encoding="utf-8").strip():
         raise BuyerChatError("немає сесії юзербота — власник має залогінитись: python telegram_userbot_login.py")
@@ -208,32 +223,35 @@ def cmd_read(phone: str, order: str, limit: int) -> int:
     return 0
 
 
-def cmd_send(phone: str, order: str, file: str, yes: bool, again: bool = False) -> int:
+def cmd_send(phone: str, order: str, file: str, yes: bool, again: bool = False, sha_pin: str = "") -> int:
     phone = normalize_phone(phone)
     order = validate_order_id(order)
     text = read_text_file(file)
     check_send_allowed(text, count_today("send_attempt"))
     sha = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-    if already_sent(phone, sha) and not again:
-        raise BuyerChatError("цей самий текст цьому номеру вже надсилався (журнал) — повтор лише з --again")
     check_phone_allowed(phone)
+    if already_sent(phone, sha) and not again:
+        raise BuyerChatError("цей самий текст цьому номеру вже надсилався або спроба була без підтвердженого результату (журнал) — повтор лише з --again")
     print(f"[telegram] одержувач {mask_phone(phone)}, замовлення {order}, текст {len(text)} симв. (sha {sha}):\n---\n{text}\n---")
     if not yes:
-        print("[telegram] ПОКАЗ — нічого не надіслано. Додайте --yes для реальної відправки.")
+        print(f"[telegram] ПОКАЗ — нічого не надіслано. Для відправки: додайте --yes --sha {sha} (sha прив'язує відправку до показаного тексту).")
         return 0
+    if sha_pin != sha:
+        raise BuyerChatError(f"--yes вимагає --sha {sha}: файл міг змінитися після показу (або sha не вказано) — перегляньте текст і повторіть")
     with _client() as c:
         if not c.is_user_authorized():
             raise BuyerChatError("сесія протухла/відкликана — власнику перелогінитись")
-        check_phone_allowed(phone, c.get_me().phone or "")
-        _log({"action": "send_attempt", "order": order, "phone": mask_phone(phone), "sha": sha})       # ДО відправки: ліміт і дедуп бачать спробу
+        check_phone_allowed(phone, c.get_me().phone or "")           # порожній власний номер = fail-closed
+        ph = phone_hash(phone)
+        _log({"action": "send_attempt", "order": order, "phone": mask_phone(phone), "phone_h": ph, "sha": sha})       # ДО відправки: ліміт і дедуп бачать спробу
         u = _resolve_user(c, phone, order)
         if u is None:
             print(f"[telegram] номер {mask_phone(phone)} не знайдено в Telegram — НЕ надіслано")
             return 2
-        msg = c.send_message(u, text, link_preview=False)
+        msg = c.send_message(u, text, link_preview=False, parse_mode=None)       # без Markdown: надсилається РІВНО показаний текст
         print(f"[telegram] НАДІСЛАНО: id {msg.id}, {msg.date.astimezone().strftime('%d.%m %H:%M')}")
         try:
-            _log({"action": "send", "ok": True, "order": order, "phone": mask_phone(phone), "sha": sha, "len": len(text), "msg_id": msg.id})
+            _log({"action": "send", "ok": True, "order": order, "phone": mask_phone(phone), "phone_h": ph, "sha": sha, "len": len(text), "msg_id": msg.id})
         except OSError as e:           # відправлено вже: НЕ повторюй (збій журналу ≠ збій відправки)
             print(f"[telegram] УВАГА: повідомлення НАДІСЛАНО (id {msg.id}), але журнал не записано ({type(e).__name__}) — НЕ повторюйте відправку", file=sys.stderr)
     return 0
@@ -258,13 +276,14 @@ def main() -> int:
     s.add_argument("--file", required=True)
     s.add_argument("--yes", action="store_true")
     s.add_argument("--again", action="store_true", help="дозволити повтор того самого тексту тому самому номеру")
+    s.add_argument("--sha", default="", help="sha тексту з показу (dry-run); обов'язковий разом з --yes")
     a = ap.parse_args()
     try:
         if a.cmd == "whoami":
             return cmd_whoami()
         if a.cmd == "read":
             return cmd_read(a.phone, a.order, a.limit)
-        return cmd_send(a.phone, a.order, a.file, a.yes, a.again)
+        return cmd_send(a.phone, a.order, a.file, a.yes, a.again, a.sha)
     except BuyerChatError as e:
         print(f"[telegram] ПОМИЛКА: {e}", file=sys.stderr)
         return 1

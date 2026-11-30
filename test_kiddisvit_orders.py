@@ -224,8 +224,8 @@ LOOK = lambda city, num: "wh-ref" if (city, num) == ("city-ref", "28") else None
 ok_rep = ko.dry_run(order([it("kv-100", 2)]), SUP, IDS, LOOK)
 chk("dry_run: придатне замовлення → ok, payload, собівартість 200", ok_rep["ok"] and ok_rep["payload"] and ok_rep["cost_total"] == 200.0 and ok_rep["items"] == [("kv-100", 2, "Dnepr")])
 p = ok_rep["payload"]
-chk("payload: my_ttn=true, БЕЗ redelivery, delivery_payer=recipient, NewPost/DeliveryServiceWarehouse, Ref міста/відділення, Items[Product,Warehouse,Quantity]",
-    p["my_ttn"] is True and "redelivery" not in p and p["delivery_payer"] == "recipient" and p["deliveryService"] == "NewPost" and p["Shipment"] == "DeliveryServiceWarehouse"
+chk("payload: my_ttn=true, redelivery=false (обов'язкове поле, 30.11), delivery_payer=recipient, NewPost/DeliveryServiceWarehouse, Ref міста/відділення, Items[Product,Warehouse,Quantity]",
+    p["my_ttn"] is True and p.get("redelivery") is False and "redelivery_amount" not in p and p["delivery_payer"] == "recipient" and p["deliveryService"] == "NewPost" and p["Shipment"] == "DeliveryServiceWarehouse"
     and p["DeliveryCity"] == "city-ref" and p["DeliveryWarehouse"] == "wh-ref" and p["Items"] == [{"Product": "100", "Warehouse": "Dnepr", "Quantity": 2}] and p["recipient_phone"] == "+380971234567")
 for label, kw, frag in (("COD", {"payment_method": "cod"}, "передоплат"), ("не підтверджено", {"payment_confirmed": 0}, "передоплат"), ("не з сайту", {"platform": "rozetka"}, "платформа"),
                         ("скасоване", {"cancelled_at": "2026-11-21"}, "скасоване"), ("sandbox", {"status": "sandbox_test"}, "скасоване"), ("без чека", {"checkbox_ettn_registered_at": None}, "чек"),

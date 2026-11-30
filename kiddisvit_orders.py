@@ -5,7 +5,7 @@
 лише `kiddisvit_api.KiddisvitClient.orders_create/orders_ttn_data/orders_assembly` і лише за воротами KV_ORDERS_LIVE=1 (типово вимкнено). Раннер (БД-стани, ТТН НП, документи) — наступний етап.
 
 СХЕМА (довідник Продавця ДОВІДНИК_KIDDISVIT_API.md §5–8 + відповіді Т. Сіденко 17–18.11, скріни власника):
-  • лише ПЕРЕДОПЛАТА (prepaid, payment_confirmed=1), `redelivery` НЕ передаємо (менеджер підтвердила); `my_ttn: true` — відвантаження за НАШОЮ ТТН НП з відділення «Дніпро №28, Березинська 58»;
+  • лише ПЕРЕДОПЛАТА (prepaid, payment_confirmed=1), `redelivery: false` передаємо ЗАВЖДИ (у PDF-довіднику поле «+» обов'язкове; 18.11 менеджер казала «не передаємо», але 30.11 1С відповів fatal_error, а менеджер Т. Сіденко 30.11 15:07: «не додали зворотню доставку redelivery, а це обов'язково для заповнення» → false = без зворотної доставки/накладеного платежу, у нас лише передоплата); `my_ttn: true` — відвантаження за НАШОЮ ТТН НП з відділення «Дніпро №28, Березинська 58»;
   • номер замовлення KIDDISVIT («КЗ-…», приклад з довідника «З-00110331») вписується в накладну НП у «Внутрішній номер відправлення» і «Додаткова інформація» (InfoRegClientBarcodes / AdditionalInformation);
   • `orders/create` НЕ означає резерв: data.status_OK=1 — сформовано, 0 — створено без резерву (Comment з причиною) → ручне рішення;
   • одна позиція = `Product` (productID = частина id після kv-/kvu-), `Warehouse` (`Dnepr` або `NTV20`, як у supplier_kv.json), `Quantity`; поєднання складів Dnepr+NTV20 в одному замовленні менеджер НЕ підтвердила → розділ вручну;
@@ -188,6 +188,7 @@ def build_create_payload(order: dict, items: list, ids: dict, recip: tuple, look
         "DeliveryCity": city, "DeliveryWarehouse": wh,
         "Comment": f"Сайт plutustoys.com.ua, замовлення {order.get('internal_order_id')}",
         "recipient": recip[0], "recipient_phone": recip[1], "delivery_payer": "recipient",
+        "redelivery": False,                 # обов'язкове поле orders/create (PDF «+»); без нього 1С віддавала fatal_error (тест 27.11/30.11). False = без зворотної доставки (лише передоплата)
         "my_ttn": True,
         "Items": [{"Product": i["product_id"], "Warehouse": i["warehouse"], "Quantity": i["qty"]} for i in items],
     }

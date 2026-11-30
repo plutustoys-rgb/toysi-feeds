@@ -4586,6 +4586,22 @@ def gift_plan(prods, texts=None):
     return plan
 
 
+_MYK_PRICE_RX = re.compile(r"^Подарунок дитині (до \d+ грн)$")
+_MYK_AGE_RX = re.compile(r"^Подарунок дитині на (\d+ (?:рік|роки|років))$")
+
+
+def mykolai_anchor(h):
+    """SEO 30.11.2026 (підказки Google «подарунок на миколая до 200 грн / дитині 3 роки»): на сторінці Миколая текст посилань на добірки за бюджетом і віком — із «на Миколая».
+    Лише ці два шаблони H1 («Подарунок дитині до N грн», «Подарунок дитині на N рік/роки/років»); решту (Новорічний подарунок, адвент-календарі) не чіпаємо. Адреса посилання не змінюється."""
+    m = _MYK_PRICE_RX.match(h)
+    if m:
+        return f"Подарунок на Миколая {m.group(1)}"
+    m = _MYK_AGE_RX.match(h)
+    if m:
+        return f"Подарунок на Миколая дитині {m.group(1)}"
+    return h
+
+
 def write_gift_pages(prods, texts=None, plan=None):
     """Пише сторінки подарунків і хаб; повертає [(файл, пріоритет, частота)] для sitemap. H1 = запит; вступ і питання-відповіді — з gift_pages.json (видимі, збігаються з FAQPage)."""
     texts = _load_gift_texts() if texts is None else texts
@@ -4598,7 +4614,10 @@ def write_gift_pages(prods, texts=None, plan=None):
         t = texts[slug]
         fname = f"{slug}.html"
         trail = [("Головна", "index.html"), ("Подарунки", GIFT_HUB_FILE), (h1, None)]
-        links = "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h, _lb in GIFT_BUILT if s != slug)
+        _anch = mykolai_anchor if slug == "podarunok-na-mykolaia" else (lambda x: x)
+        links = "".join(f'<li><a href="{s}.html">{esc(_anch(h))}</a></li>' for s, h, _lb in GIFT_BUILT if s != slug)
+        _kg_note = ('<p>Подарунок на Миколая в садочок чи в школу можна почати добирати з <a href="podarunok-do-200-hrn.html">добірки до 200 грн</a> — це товари в наявності з ціною до цієї суми.</p>'
+                    if slug == "podarunok-na-mykolaia" and any(s_ == "podarunok-do-200-hrn" for s_, _h, _lb in GIFT_BUILT) else "")
         if slug in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni"):   # SEO 18.11: календарі відкривають 1.12 — з новорічних подарунків лінкуємо на сторінку адвент-календарів (лише якщо збудована)
             links += "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h in _selection_gift_links())
         faq_html = "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in t["faq"])
@@ -4610,7 +4629,7 @@ def write_gift_pages(prods, texts=None, plan=None):
             f'<div class="gift-intro">{_gift_paras(t["intro"])}</div>'
             f'<div class="gift-list" id="gift-list" data-list="{GIFT_LIST_NAME}">' + grid(items, eager_n=min(3, len(items)), badge=True) + '</div>'
             f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>' + art_html +
-            f'<nav class="gift-links" aria-label="Інші добірки подарунків"><h2>Інші добірки подарунків</h2><ul>{links}</ul>'
+            f'<nav class="gift-links" aria-label="Інші добірки подарунків"><h2>Інші добірки подарунків</h2>{_kg_note}<ul>{links}</ul>'
             f'<p><a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a> · <a href="catalog.html">Увесь каталог</a></p></nav>'
         )
         head = breadcrumb_ld(trail)

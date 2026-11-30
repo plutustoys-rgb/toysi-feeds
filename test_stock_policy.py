@@ -44,6 +44,6 @@ src = {f: open(f, encoding="utf-8").read() for f in ("generate_prom_feed.py", "g
 chk("Prom-фід: published_qty(item.stock)", "published_qty(item.get(\"stock\", 0))" in src["generate_prom_feed.py"])
 chk("Rozetka-фід: published_qty(item.stock)", "published_qty(item.get(\"stock\", 0))" in src["generate_rozetka_feed.py"])
 chk("EVA-фід: published_qty(item.stock) для available", "published_qty(item.get(\"stock\", 0))" in src["generate_eva_feed.py"])
-chk("Prom top-фід: sellable()", "not sellable(item.get(\"stock\", 0))" in src["generate_prom_feed_top.py"])
+chk("Prom top-фід: відбір НЕ використовує політику (залишок 1 лишається в membership, інакше delist картки)", "sellable" not in src["generate_prom_feed_top.py"] and "stock\", 0) <= 0" in src["generate_prom_feed_top.py"])
 print("\n" + ("ВСІ ТЕСТИ ПРОЙДЕНО" if not F else "ПРОВАЛЕНО: " + str(len(F))))
 sys.exit(1 if F else 0)

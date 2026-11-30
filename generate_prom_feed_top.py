@@ -4,7 +4,6 @@ from pathlib import Path
 
 from parser import fetch_toysi_catalog
 from forbidden_products import is_forbidden
-from stock_policy import sellable
 from generate_prom_feed import default_retail_price, generate_feed, is_clearance_item, MIN_SUPPLIER_PRICE
 from competitor_pricing import decide_price_for_platform, load_delisted_pids, load_fresh_prom_price_overrides, load_fresh_prom_competitor_prices, real_toysi_cost
 
@@ -190,7 +189,7 @@ def _margin(item: dict, pid: str = None, scan_state: dict = None, delisted_pids:
       не скановано."""
     if is_clearance_item(item.get("name"), item.get("category_name"), item.get("category_id")):
         return -1
-    if not sellable(item.get("stock", 0)):          # stock_policy (30.11.2026): залишок < MARKETPLACE_MIN_STOCK (2) — не в топ-фід як наявний
+    if item.get("stock", 0) <= 0:                   # НЕ stock_policy: залишок 1 лишається в відборі/membership (інакше catalog_sync ВИДАЛИТЬ картку з Prom — аудит #2163); available=false дає generate_prom_feed._build_xml
         return -1
     if pid is not None and pid in (delisted_pids or {}):
         return -1

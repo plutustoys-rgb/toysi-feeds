@@ -159,7 +159,7 @@
 | `PlutusToys_KandydatyStaleCheck` | `kandydaty_registry.py stale-check` (щодня 08:30) | КОДВ: сигнал «книга стоїть» (Аудитор, 2026-09-29) — відкриті кандидати реєстру старші 2 діб, не визнані винятком → ОДИН throttled Telegram-алерт (раз/добу, `send_throttled_alert`). Читає той самий `_vidkryti_kandydaty.json`, що наповнюють kandydaty-скрипти нижче |
 | `PlutusToys_RozetkaReturnsMonitor` | `rozetka_returns_monitor.py` (кожні 4 год) | Rozetka Delivery: незабрані/відмовлені RMP-посилки (замовлення 11/12/19) → Telegram на ПЕРЕХОДІ стадії; «Очікує відправника» = ДІЯ: забрати в Алматинська, 4 («Реєстр повернення відправлень»). NP-автоповернення на RZ-посилки не діє. Читає Orders API + публічний трекінг RZ-Delivery, нічого не змінює |
 | `PlutusToys_BackupTextSet` | `backup_text_set.py` (щодня 03:10; реєструє `deploy/register_backup_tasks.ps1`) | резервна копія критичного ТЕКСТОВОГО набору (Cowork-корінь, `~/.claude` settings/hooks/memory, скіли ролей Claude з `%APPDATA%/Claude/local-agent-mode-sessions/skills-plugin/*/*/skills` — лише *.md/*.txt + manifest.json, 22.10: 43 файли/26 скілів, група `claude_skills` під запобіжником видалень) у локальний git `plutus_backup_repo`; push — лише з налаштованим приватним remote; код виходу ≠ 0 = збій (3 = спрацював запобіжник видалень, 4 = push) |
-| `PlutusToys_BackupCoworkToVps` ⛔ **створено ВИМКНЕНОЮ 22.10.2026** | `deploy/cowork_snapshot_to_vps.cmd` (щонеділі 03:40) | повний знімок Cowork (mascot_new, документи_КОДВ, КОДВ_журнал, медіа) на VPS `/opt/plutustoys_backup/cowork_РРРР-ММ-ДД` (700, 2 останні); вмикати після першого успішного ручного прогону (`--dry-run`, потім реальний) |
+| `PlutusToys_BackupCoworkToVps` ✅ **УВІМКНЕНО (створено вимкненою 22.10.2026; увімкнено власником 29.11.2026 після успішного знімка `cowork_2026-11-29`, 19 333 файли; перший автозапуск нд 06.12 02:40)** | `deploy/cowork_snapshot_to_vps.cmd` (щонеділі 03:40) | повний знімок Cowork (mascot_new, документи_КОДВ, КОДВ_журнал, медіа) на VPS `/opt/plutustoys_backup/cowork_РРРР-ММ-ДД` (700, 2 останні); вмикати після першого успішного ручного прогону (`--dry-run`, потім реальний) |
 
 > **`kandydaty_registry.py` — спільний ПЕРСИСТЕНТНИЙ реєстр відкритих кандидатів** (2026-09-18,
 > розширено 2026-09-28/29): незалежний від курсора КОЖНОГО джерела (курсор = «бачили в джерелі»,
@@ -542,10 +542,10 @@
     "PlutusToys-TelegramOutbox", "PlutusToys-CabinetAudit",
     "PlutusToys-Graph6Daily", "PlutusToys-NovaPayRegistryArchiver",
     "PlutusToys-ChecboxRegistrySync", "PlutusToys_KandydatyStaleCheck", "PlutusToys_RozetkaReturnsMonitor",
-    "PlutusToys_BackupTextSet"
+    "PlutusToys_BackupTextSet", "PlutusToys_BackupCoworkToVps"
   ],
   "local_tasks_disabled": [
-    "PlutusToys_AgentWatch", "PlutusToys_SellerWatchdog", "PlutusToys_BackupCoworkToVps"
+    "PlutusToys_AgentWatch", "PlutusToys_SellerWatchdog"
   ],
   "vps_units": [
     "order-pipeline", "order-router", "orders-watcher", "order-status-tracker",

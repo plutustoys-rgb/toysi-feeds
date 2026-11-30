@@ -135,6 +135,16 @@ def folder_used_ids_and_last_date(out_dir, specs_dir=None, extra=()):
 
 
 _LICENSED_RX = None
+# Додаткові марки/персонажі, яких ще нема в feed_licensed_marks.json (прогалини за аудитом 29.11 + слово SMM-власниці 30.11.2026): Baby Shark/Pinkfong, Gabby's Dollhouse,
+# Bluey, BTS, Hogwarts, Cat Noir. Лише для рілсів; перелік SEO (фіди) окремо. Слово «dollhouse»/«будиночок» саме по собі НЕ входить (звичайні ляльковi будиночки).
+_REEL_EXTRA_LICENSED_RX = re.compile(
+    r"baby\s*shark|бебі\s*шарк|беби\s*шарк|pinkfong|пінкфонг|пинкфонг"
+    r"|(?<![a-zа-яіїєґ])gabby|(?<![a-zа-яіїєґ])габ{1,2}[іи](?![a-zа-яіїєґ])"
+    r"|bluey|блю[іїи]|блу[іїи]"
+    r"|(?<![a-zа-яіїєґ])(bts|бтс)(?![a-zа-яіїєґ])"
+    r"|hogwarts|гоґвортс|гогвортс|хогвартс|хогвортс"
+    r"|cat\s*noir|к[еіо]т[\s\-]*нуар",
+    re.I)
 
 
 def _licensed_rx():
@@ -181,7 +191,7 @@ def candidates(theme, index, feed, used, demand, excluded=frozenset(), forbidden
             continue
         if BAD_NAME_RE.search(x.get("n", "")):
             continue
-        if lic_rx and lic_rx.search(x.get("n", "")):
+        if lic_rx and (lic_rx.search(x.get("n", "")) or _REEL_EXTRA_LICENSED_RX.search(x.get("n", ""))):
             continue
         if forbidden and forbidden({"id": i, "category_name": x.get("c"), "name": x.get("n")}):
             continue

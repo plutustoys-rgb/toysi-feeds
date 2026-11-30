@@ -193,9 +193,11 @@ class KiddisvitClient:
         return d
 
     def orders_ttn_data(self, order_id: str, documents: list) -> list:
-        """POST orders/delivery/ttn-data: documents=[{type: "marking"|"document", BinaryData: base64}]; відповідь — масив [{id, status, errorMessage}]. Без автоповтору."""
+        """POST orders/delivery/ttn-data: documents=[{type: "marking"|"document", BinaryData: base64}]; відповідь — масив [{id, status, errorMessage}]. Без автоповтору.
+        ТІЛО — МАСИВ `[{"id", "Documents"}]`, не об'єкт (IT KIDDISVIT 30.11.2026 19:26: «помилка з нашого боку, клієнт може відправити масив і метод спрацює»; об'єкт давав
+        `{"status":"error"}` без повідомлення; з масивом — `{"status":"success","data":[{"id",...,"status":true,"errorMessage":""}]}`, pdf_attachment=True, перевірено орендою КЗ-1135565)."""
         self._need_live("orders/delivery/ttn-data")
-        d = self._request("POST", "orders/delivery/ttn-data", {"id": str(order_id), "Documents": documents}, as_is=True, retry=False)
+        d = self._request("POST", "orders/delivery/ttn-data", [{"id": str(order_id), "Documents": documents}], as_is=True, retry=False)
         if isinstance(d, dict) and "data" in d:
             d = d["data"]
         return d if isinstance(d, list) else ([d] if isinstance(d, dict) else [])

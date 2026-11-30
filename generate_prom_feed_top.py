@@ -189,7 +189,7 @@ def _margin(item: dict, pid: str = None, scan_state: dict = None, delisted_pids:
       не скановано."""
     if is_clearance_item(item.get("name"), item.get("category_name"), item.get("category_id")):
         return -1
-    if item.get("stock", 0) <= 0:
+    if item.get("stock", 0) <= 0:                   # НЕ stock_policy: залишок 1 лишається в відборі/membership (інакше catalog_sync ВИДАЛИТЬ картку з Prom — аудит #2163); available=false дає generate_prom_feed._build_xml
         return -1
     if pid is not None and pid in (delisted_pids or {}):
         return -1

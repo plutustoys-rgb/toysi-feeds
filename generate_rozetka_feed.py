@@ -130,6 +130,7 @@ import json
 import os
 import re
 import html
+from stock_policy import published_qty
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -740,7 +741,7 @@ def _build_xml(
             decision = decide_price_for_platform(cost, None, PLATFORM, item.get("category_name"))
             retail = decision["price"]
 
-        stock     = item.get("stock", 0)
+        stock     = published_qty(item.get("stock", 0))          # stock_policy: залишок < MARKETPLACE_MIN_STOCK (2) → не «в наявності» (30.11.2026)
         available = "true" if stock > 0 else "false"
 
         offer = ET.SubElement(offers_el, "offer", id=item_id, available=available)

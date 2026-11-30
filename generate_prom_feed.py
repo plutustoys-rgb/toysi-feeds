@@ -1,5 +1,6 @@
 import html
 from prom_text_sanitize import sanitize as sanitize_prom_text, dedupe_keywords
+from stock_policy import published_qty
 import math
 import os
 import re
@@ -715,7 +716,7 @@ def _build_xml(
                 floor_bound_count += 1
             else:
                 multiplier_bound_count += 1
-        stock     = item.get("stock", 0)
+        stock     = published_qty(item.get("stock", 0))          # stock_policy: залишок < MARKETPLACE_MIN_STOCK (2) → не «в наявності» (30.11.2026)
         available = "true" if stock > 0 else "false"
 
         offer = ET.SubElement(offers_el, "offer",

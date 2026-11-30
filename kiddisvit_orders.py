@@ -174,7 +174,7 @@ def lookup_np_ref(city_ref: str, number: str):
 
 
 def build_create_payload(order: dict, items: list, ids: dict, recip: tuple, lookup=None) -> dict:
-    """Тіло POST orders/create. ids={'OrganizationID','ClientID','ContractID','shopID'} (з clients/list). Відділення НП — Ref (np_ref_id або резолв за містом і номером), місто — np_city_ref. Без `redelivery` (лише передоплата)."""
+    """Тіло POST orders/create. ids={'OrganizationID','ClientID','ContractID','shopID'} (з clients/list). Відділення НП — Ref (np_ref_id або резолв за містом і номером), місто — np_city_ref. З `redelivery: false` (обов'язкове поле; лише передоплата)."""
     for k in ("OrganizationID", "ClientID", "ContractID", "shopID"):
         if not str((ids or {}).get(k) or "").strip():
             raise OrderBlocked(f"clients/list не дав {k} — оформлення неможливе")
@@ -188,7 +188,7 @@ def build_create_payload(order: dict, items: list, ids: dict, recip: tuple, look
         "DeliveryCity": city, "DeliveryWarehouse": wh,
         "Comment": f"Сайт plutustoys.com.ua, замовлення {order.get('internal_order_id')}",
         "recipient": recip[0], "recipient_phone": recip[1], "delivery_payer": "recipient",
-        "redelivery": False,                 # обов'язкове поле orders/create (PDF «+»); без нього 1С віддавала fatal_error (тест 27.11/30.11). False = без зворотної доставки (лише передоплата)
+        "redelivery": False,                 # обов'язкове поле orders/create (PDF «+»); менеджер 30.11: без нього помилка. False = без зворотної доставки (наше ТРАКТУВАННЯ, чекаємо підтвердження значення від менеджера)
         "my_ttn": True,
         "Items": [{"Product": i["product_id"], "Warehouse": i["warehouse"], "Quantity": i["qty"]} for i in items],
     }

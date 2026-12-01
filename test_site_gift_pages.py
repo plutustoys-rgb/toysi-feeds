@@ -74,7 +74,7 @@ texts = {s: {"intro": f"Вступ для {s}. Другий абзац.\n\nТр�
 tf = Path(tempfile.mkdtemp()) / "gift_pages.json"
 tf.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
 lt = bs._load_gift_texts(str(tf))
-chk("тексти: 13 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 13 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
+chk("тексти: 19 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 19 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
 
 # ── добір ──
 by_slug = {s: r for s, _h, _l, r in bs.GIFT_PAGES}
@@ -290,11 +290,15 @@ chk("чип: без хаба посилання нема", 'href="podarunky.html
 real_t = bs._load_gift_texts()
 real_p = bs._load_porady()
 chk(f"реальний site/gift_pages.json: усі {len(bs.GIFT_PAGES)} slug з текстом (вступ 80–150 слів, ≥3 питань)", set(real_t) == {s_ for s_, _h, _l, _r in bs.GIFT_PAGES} and all(80 <= len(v["intro"].split()) <= 150 and len(v["faq"]) >= 3 for v in real_t.values()))
-AGE_SLUGS = ("podarunok-na-1-rik", "podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-5-rokiv", "podarunok-na-7-rokiv", "podarunok-na-10-rokiv")
+AGE_SLUGS = ("podarunok-na-1-rik", "podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-4-roky", "podarunok-na-5-rokiv", "podarunok-na-6-rokiv", "podarunok-na-7-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv", "podarunok-na-10-rokiv")
 chk("вікові сторінки (SEO 21.11): 5 FAQ (3 + «хлопчику/дівчинці» + «похреснику/похресниці»), ≤ GIFT_FAQ_MAX, обидва нових питання на місці, без кутових дужок",
     all(len(real_t[s_]["faq"]) == 5 and len(real_t[s_]["faq"]) <= bs.GIFT_FAQ_MAX and "хлопчику чи дівчинці" in real_t[s_]["faq"][3][0] and "похреснику чи похресниці" in real_t[s_]["faq"][4][0]
         and "<" not in str(real_t[s_]["faq"]) and ">" not in str(real_t[s_]["faq"]) for s_ in AGE_SLUGS))
-chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS))
+_SEX_SLUGS = ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
+chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових, статевих і хабі Миколая)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS and k not in _SEX_SLUGS and k != "podarunok-na-mykolaia"))
+chk("Миколай (SEO 01.12): хаб — 5 FAQ із садочком/«Таємним Миколаєм», «ребенку» один раз; сторінки хлопчику/дівчинці — 4 FAQ, без кутових дужок",
+    len(real_t["podarunok-na-mykolaia"]["faq"]) == 5 and real_t["podarunok-na-mykolaia"]["intro"].count("подарок на Николая ребенку") == 1 and "Таємн" in str(real_t["podarunok-na-mykolaia"]["faq"])
+    and all(len(real_t[s_]["faq"]) == 4 and "<" not in str(real_t[s_]) and ">" not in str(real_t[s_]) for s_ in _SEX_SLUGS))
 chk("реальний site/porady.json: 3 статті, ≥3 розділів, дата РРРР-ММ-ДД", set(real_p) == set(bs.PORADY_SLUGS) and all(len(v["sections"]) >= 3 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v["published"]) for v in real_p.values()))
 _sec = re.compile(r"\b[а-яіїєґ'ʼ]{1,}(?:єш|еш|иш|їш)(?:ся)?\b", re.I)
 _bad = re.compile(r"безпечн|ліценз|оригінал|офіційн|найкращ|гарн|приємн|чудов", re.I)
@@ -340,6 +344,46 @@ _l = re.search(r"\.gift-hub-lead a,\.sale-lead a,\.gift-intro a\{[^}]*\}", _css)
 chk("посилання в .gift-hub-lead/.sale-lead/.gift-intro: усі три селектори в одному правилі, підкреслені, темний колір #8a3b00 (контраст ≥ AA на світлому фоні)", bool(_l) and "underline" in _l.group(0) and "#8a3b00" in _l.group(0))
 _p = re.search(r"\.porady-sec\{[^}]*\}", _css)
 chk("статті порад: .porady-sec теж без вузького max-width (рівна розкладка з лідом і FAQ)", bool(_p) and "max-width:none" in _p.group(0))
+
+# ── SEO 01.12: різновиди запитів Миколая — стать лише з прямої вказівки, добірки «хлопчику/дівчинці», вікові 4/6/8/9, чип ──
+G_ = bs._gift_sex
+chk("_gift_sex: «для хлопчиків» → m; «для дівчаток» → f; обидва (унісекс) → None; нічого → None",
+    G_({"name": "Набір для хлопчиків"}) == "m" and G_({"name": "Лялька", "desc": "Іграшка для дівчаток від 3 років"}) == "f"
+    and G_({"name": "Набір", "desc": "для хлопчиків і для дівчаток"}) is None and G_({"name": "Лялька Аліса", "category": "Ляльки"}) is None)
+chk("_gift_sex: стать за типом іграшки не припускається («машинка», «лялька» → None); HTML не заважає",
+    G_({"name": "Машинка"}) is None and G_({"name": "Лялька барбі"}) is None and G_({"name": "X", "desc": "<p>Для&nbsp;дівчаток</p>"}) in ("f", None))
+sx = many("Набір «{}» для хлопчиків", 16, 200, "ХлС{}", "Від 3 років", start=1) + many("Набір «{}» для дівчаток", 16, 220, "ДвС{}", "Від 3 років", start=4)     + many("Набір «{}» унісекс", 16, 240, "УнС{}", "Для хлопчиків і для дівчаток, від 3 років", start=8) + many("Звичайна «{}»", 40, 260, "ЗвС{}", "від 4 років", start=11)
+out_sx = Path(tempfile.mkdtemp())
+bs.OUT = str(out_sx)
+pl_sx = bs.gift_plan(sx, lt)
+sl_sx = [s_ for s_, _h, _l, _r, _i in pl_sx]
+chk("стать: обидві сторінки збудовано (по 16 товарів із прямою вказівкою ≥ 12)", "podarunok-na-mykolaia-khlopchyku" in sl_sx and "podarunok-na-mykolaia-divchynci" in sl_sx)
+_it = lambda sl: [p_ for s_, _h, _l, _r, i_ in pl_sx if s_ == sl for p_ in i_]
+chk("хлопчику: лише товари «для хлопчиків» (унісекс і дівчатка не потрапили)", _it("podarunok-na-mykolaia-khlopchyku") and all("для хлопчиків" in p_["name"] and "унісекс" not in p_["name"] for p_ in _it("podarunok-na-mykolaia-khlopchyku")))
+chk("дівчинці: лише товари «для дівчаток»", _it("podarunok-na-mykolaia-divchynci") and all("для дівчаток" in p_["name"] for p_ in _it("podarunok-na-mykolaia-divchynci")))
+bs.write_gift_pages(sx, lt)
+mk2 = (out_sx / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
+chk("Миколай: речення «Окремі добірки» з посиланнями на обидві сторінки (є в побудованих)", "Окремі добірки:" in mk2 and 'href="podarunok-na-mykolaia-khlopchyku.html">подарунок на Миколая хлопчику</a>' in mk2 and 'href="podarunok-na-mykolaia-divchynci.html">подарунок на Миколая дівчинці</a>' in mk2)
+kh = (out_sx / "podarunok-na-mykolaia-khlopchyku.html").read_text(encoding="utf-8")
+chk("хлопчику: H1 «Подарунок на Миколая хлопчику», canonical на себе, не noindex; анкори як на Миколаї", '<h1 class="page">Подарунок на Миколая хлопчику</h1>' in kh and 'rel="canonical" href="https://plutustoys.com.ua/podarunok-na-mykolaia-khlopchyku.html"' in kh and "noindex" not in kh and "Подарунок на Миколая до 200 грн" in kh or "Подарунок на Миколая дитині 3 роки" in kh)
+chk("вікові 4/6/8/9: anchors на сезонних сторінках", bs.season_anchor("podarunok-na-mykolaia", "Подарунок дитині на 4 роки") == "Подарунок на Миколая дитині 4 роки" and bs.season_anchor("podarunok-na-mykolaia", "Подарунок дитині на 9 років") == "Подарунок на Миколая дитині 9 років")
+chk("вікові 4/6/8/9: сторінки збудовано (товари «від 4 років» у діапазонах)", all(x in sl_sx for x in ("podarunok-na-4-roky", "podarunok-na-6-rokiv")))
+# без дівчаток: сторінки дівчинці нема → у реченні на Миколаї лише хлопчику; жодного посилання на неіснуючу сторінку
+sx2 = [p_ for p_ in sx if "для дівчаток" not in p_["name"]]
+out_sx2 = Path(tempfile.mkdtemp())
+bs.OUT = str(out_sx2)
+bs.write_gift_pages(sx2, lt)
+mk3 = (out_sx2 / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
+chk("без дівчаток: на Миколаї посилання лише на «хлопчику», на неіснуючу сторінку «дівчинці» нема, файлу нема", 'href="podarunok-na-mykolaia-khlopchyku.html"' in mk3 and "podarunok-na-mykolaia-divchynci" not in mk3 and not (out_sx2 / "podarunok-na-mykolaia-divchynci.html").exists())
+sx3 = [p_ for p_ in sx if "для хлопчиків" not in p_["name"] and "для дівчаток" not in p_["name"]]
+out_sx3 = Path(tempfile.mkdtemp())
+bs.OUT = str(out_sx3)
+bs.write_gift_pages(sx3, lt)
+mk4 = (out_sx3 / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
+chk("без статевих товарів: речення «Окремі добірки» немає", "Окремі добірки" not in mk4)
+chk("чип «Миколай і Новий рік»: сповіщення містить «до дня святого Миколая»", "до дня святого Миколая" in bs.GIFT_CHIP_NOTICE and 'href="podarunky.html"' in bs.GIFT_CHIP_NOTICE)
+art = bs._load_porady()["porady-shcho-podaruvaty-na-mykolaia"]
+chk("стаття Миколая: розділи хлопчику / дівчинці / садочок-«Таємний Миколай» / підлітку на місці, кутових дужок нема", all(any(h in s_[0] for s_ in art["sections"]) for h in ("хлопчику", "дівчинці", "Таємного Миколая", "підлітку")) and "<" not in str(art) and ">" not in str(art))
 
 if F:
     print(f"\n❌ FAIL: {len(F)}")

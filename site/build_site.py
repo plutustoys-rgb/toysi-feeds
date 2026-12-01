@@ -4365,6 +4365,8 @@ GIFT_PAGES = (
     ("podarunok-na-mykolaia", "Подарунок на Миколая дитині", "На Миколая", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS}),
     ("novorichnyi-podarunok-dytyni", "Новорічний подарунок дитині", "На Новий рік", {"pmin": 100, "pmax": 700, "ny": True, "bands": GIFT_BANDS}),
     ("podarunok-na-rizdvo", "Подарунок на Різдво дитині", "На Різдво", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni")}),   # SEO 01.12: попит «подарунок на різдво дитині»; добірка НЕ повторює товари сторінок Миколая й Нового року
+    ("podarunok-na-mykolaia-khlopchyku", "Подарунок на Миколая хлопчику", "Хлопчику", {"pmin": 50, "pmax": 700, "sex": "m"}),   # SEO 01.12: лише товари, у назві/категорії/описі яких прямо вказано «для хлопчиків»; менше GIFT_MIN_ITEMS — сторінку не будуємо
+    ("podarunok-na-mykolaia-divchynci", "Подарунок на Миколая дівчинці", "Дівчинці", {"pmin": 50, "pmax": 700, "sex": "f"}),
     ("podarunok-do-100-hrn", "Подарунок дитині до 100 грн", "До 100 грн", {"pmin": 0, "pmax": 100}),
     ("podarunok-do-200-hrn", "Подарунок дитині до 200 грн", "До 200 грн", {"pmin": 0, "pmax": 200}),
     ("podarunok-do-300-hrn", "Подарунок дитині до 300 грн", "До 300 грн", {"pmin": 0, "pmax": 300}),
@@ -4372,12 +4374,16 @@ GIFT_PAGES = (
     ("podarunok-na-1-rik", "Подарунок дитині на 1 рік", "На 1 рік", {"age": (0, 1)}),
     ("podarunok-na-2-roky", "Подарунок дитині на 2 роки", "На 2 роки", {"age": (1, 2)}),
     ("podarunok-na-3-roky", "Подарунок дитині на 3 роки", "На 3 роки", {"age": (1, 3)}),
+    ("podarunok-na-4-roky", "Подарунок дитині на 4 роки", "На 4 роки", {"age": (2, 4)}),   # SEO 01.12: різновиди запитів Миколая («подарунок на миколая 4 роки»)
     ("podarunok-na-5-rokiv", "Подарунок дитині на 5 років", "На 5 років", {"age": (3, 5)}),
+    ("podarunok-na-6-rokiv", "Подарунок дитині на 6 років", "На 6 років", {"age": (4, 6)}),
     ("podarunok-na-7-rokiv", "Подарунок дитині на 7 років", "На 7 років", {"age": (5, 7)}),
+    ("podarunok-na-8-rokiv", "Подарунок дитині на 8 років", "На 8 років", {"age": (6, 8)}),
+    ("podarunok-na-9-rokiv", "Подарунок дитині на 9 років", "На 9 років", {"age": (7, 9)}),
     ("podarunok-na-10-rokiv", "Подарунок дитині на 10 років", "На 10 років", {"age": (7, 10)}),
 )
 GIFT_PAGE_FILES = frozenset(f"{s}.html" for s, _h, _l, _r in GIFT_PAGES) | {GIFT_HUB_FILE}
-GIFT_CHIP_NOTICE = '<p class="sale-lead">Подарунки за віком і бюджетом: <a href="podarunky.html">усі добірки</a>.</p>'   # на сторінці чипа «Миколай і Новий рік» (SEO 15.11): посилання на хаб
+GIFT_CHIP_NOTICE = '<p class="sale-lead">Подарунки до дня святого Миколая (6 грудня) і на Новий рік: добірка товарів у наявності, у назві яких є новорічна чи зимова тематика.</p><p class="sale-lead">Подарунки за віком і бюджетом: <a href="podarunky.html">усі добірки</a>.</p>'   # на сторінці чипа «Миколай і Новий рік» (SEO 15.11): посилання на хаб
 GIFT_BUILT = []    # [(slug, h1, label)] побудованих сторінок поточної збірки; footer() і чип «Миколай і Новий рік» читають
 # Шаблон SEO (перевірений 15.11) + виправлення за аудитом #1505: «год»/«г.» без закінчення не беремо (це години: «від 5 год»), лише «года»; «N+» — плюс упритул до цифри (не «3 + 1 в подарунок»); «Вік: 3 роки» без «від».
 _GIFT_AGE_RXS = (
@@ -4414,6 +4420,18 @@ def _gift_ok(p):
     if "космет" in cat.strip().lower() or cat.strip().lower() in HOME_CHIP_EXCLUDED_CATS or HOME_SEASONAL_BAD_NAME.search(name) or HOME_SEASONAL_BAD_CAT.search(cat) or is_home_excluded(p):
         return False
     return True
+
+
+# Стать адресата — лише з прямої вказівки в назві/категорії/описі («для хлопчиків», «для дівчаток»); обидві вказівки разом (унісекс) або жодної — None (SEO 01.12; жодних припущень за типом товару).
+_SEX_M_RX = re.compile(r"\bдля\s+хлопч\w*|\bдля\s+хлопц\w*|\bхлопчикам\b|\bхлопцям\b", re.I)
+_SEX_F_RX = re.compile(r"\bдля\s+дівчат\w*|\bдля\s+дівчин\w*|\bдля\s+дівчинк\w*|\bдівчаткам\b|\bдівчинкам\b", re.I)
+
+
+def _gift_sex(p):
+    """'m' / 'f' — якщо в назві, категорії чи описі прямо вказано лише хлопчиків / лише дівчаток; інакше None."""
+    txt = " ".join((p.get("name") or "", p.get("category") or "", re.sub(r"<[^>]+>", " ", html.unescape(p.get("desc") or ""))))
+    m, f = bool(_SEX_M_RX.search(txt)), bool(_SEX_F_RX.search(txt))
+    return "m" if m and not f else ("f" if f and not m else None)
 
 
 GIFT_MAX_AGE = 12   # на сторінках без вікового правила (ціна/сезон) картки з відомим мінімальним віком > 12 («14+», «18+») не показуємо (аудит #1505)
@@ -4517,6 +4535,8 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
                 continue
         elif a is not None and a > GIFT_MAX_AGE:
             continue
+        if rule.get("sex") and _gift_sex(p) != rule["sex"]:
+            continue
         cand.append(p)
     cand.sort(key=lambda p: (0 if (ny_rx and ny_rx.search(p.get("name") or "")) else 1, -(p.get("contribution") or 0), str(p["id"])))
     if rule.get("bands"):
@@ -4597,7 +4617,22 @@ _SEASON_ANCH = {
     "podarunok-na-mykolaia": ("Подарунок на Миколая {p}", "Подарунок на Миколая дитині {a}"),
     "novorichnyi-podarunok-dytyni": ("Новорічний подарунок {p}", "Новорічний подарунок дитині {a}"),
     "podarunok-na-rizdvo": ("Подарунок на Різдво {p}", "Подарунок на Різдво дитині {a}"),
+    "podarunok-na-mykolaia-khlopchyku": ("Подарунок на Миколая {p}", "Подарунок на Миколая дитині {a}"),
+    "podarunok-na-mykolaia-divchynci": ("Подарунок на Миколая {p}", "Подарунок на Миколая дитині {a}"),
 }
+_MYK_SEX_SLUGS = ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
+_SEASON_PAGES = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo") + _MYK_SEX_SLUGS
+
+
+def _myk_sex_note(slug):
+    """Речення на сторінці Миколая з посиланнями на добірки «хлопчику» / «дівчинці» — лише на побудовані (SEO 01.12)."""
+    if slug != "podarunok-na-mykolaia":
+        return ""
+    names = {s_: h_ for s_, h_, _lb in GIFT_BUILT}
+    parts = [f'<a href="{s_}.html">{esc(names[s_][:1].lower() + names[s_][1:])}</a>' for s_ in _MYK_SEX_SLUGS if s_ in names]
+    if not parts:
+        return ""
+    return ('<p>Окремі добірки: ' + " і ".join(parts) + ' — у них товари, у назві чи описі яких прямо вказано, що вони для хлопчиків або для дівчаток; решта іграшок у такі добірки не потрапляє.</p>')
 # одне речення про садочок і школу (лише Миколай і Новий рік): порада з наявної добірки «до 200 грн»; факт — товари в наявності з ціною до 200 ₴ (rule pmax 200)
 _SEASON_KG = {
     "podarunok-na-mykolaia": "Подарунок на Миколая в садочок чи в школу можна почати добирати з",
@@ -4637,13 +4672,13 @@ def write_gift_pages(prods, texts=None, plan=None):
         fname = f"{slug}.html"
         trail = [("Головна", "index.html"), ("Подарунки", GIFT_HUB_FILE), (h1, None)]
         links = "".join(f'<li><a href="{s}.html">{esc(season_anchor(slug, h))}</a></li>' for s, h, _lb in GIFT_BUILT if s != slug)
-        _kg_note = (f'<p>{_SEASON_KG[slug]} <a href="podarunok-do-200-hrn.html">добірки до 200 грн</a> — це товари в наявності з ціною до цієї суми.</p>'
+        _kg_note = _myk_sex_note(slug) + (f'<p>{_SEASON_KG[slug]} <a href="podarunok-do-200-hrn.html">добірки до 200 грн</a> — це товари в наявності з ціною до цієї суми.</p>'
                     if slug in _SEASON_KG and any(s_ == "podarunok-do-200-hrn" for s_, _h, _lb in GIFT_BUILT) else "")
-        if slug in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo"):   # SEO 18.11: календарі відкривають 1.12 — з новорічних подарунків лінкуємо на сторінку адвент-календарів (лише якщо збудована)
+        if slug in _SEASON_PAGES:   # SEO 18.11: календарі відкривають 1.12 — з новорічних подарунків лінкуємо на сторінку адвент-календарів (лише якщо збудована)
             links += "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h in _selection_gift_links())
         faq_html = "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in t["faq"])
         arts = [(s_, t_) for s_, t_ in GIFT_ARTICLES_BUILT if s_ in PORADY_FOR_GIFT.get(slug, ())]
-        art_html = (_winter_block_html() if slug in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo") else "") + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in arts) + '</ul></nav>') if arts else "")
+        art_html = (_winter_block_html() if slug in _SEASON_PAGES else "") + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in arts) + '</ul></nav>') if arts else "")
         body = (
             crumbs_html(trail) +
             f'<h1 class="page">{esc(h1)}</h1>'
@@ -4701,6 +4736,12 @@ PORADY_FOR_GIFT = {
     "podarunok-na-1-rik": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-2-roky": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-3-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
+    "podarunok-na-4-roky": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-6-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-8-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-9-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-mykolaia-khlopchyku": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-mykolaia-divchynci": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
     "podarunok-na-7-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
     "podarunok-na-10-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),

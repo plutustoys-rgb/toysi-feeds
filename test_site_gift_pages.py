@@ -74,7 +74,7 @@ texts = {s: {"intro": f"Вступ для {s}. Другий абзац.\n\nТр�
 tf = Path(tempfile.mkdtemp()) / "gift_pages.json"
 tf.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
 lt = bs._load_gift_texts(str(tf))
-chk("тексти: 12 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 12 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
+chk("тексти: 13 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 13 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
 
 # ── добір ──
 by_slug = {s: r for s, _h, _l, r in bs.GIFT_PAGES}
@@ -128,8 +128,8 @@ chk(f"новорічна: усі 6 низьковигідних «ny» потр�
 exp_age = [P(f"Дорога іграшка {W[i % 20]}{i} {W[(i * 7) % 20]}", 3000 + i, f"ДорК{i}", "Для дітей від 3 років", contrib=500) for i in range(14)]
 chk(f"вікова сторінка: якщо під стелею < {bs.GIFT_MIN_ITEMS}, повторюємо без стелі (сторінка не зникає)", len(bs.gift_pick(exp_age, by_slug["podarunok-na-3-roky"])) >= bs.GIFT_MIN_ITEMS)
 # ── цінові смуги «На Миколая» / «Новорічний» (SEO 16.11): 100–700 ₴ на 6 смуг по 100 ₴, у кожній найкращі за внеском ──
-chk("правила Миколай/новорічна мають bands=GIFT_BANDS (6), решта сторінок — без смуг", by_slug["podarunok-na-mykolaia"].get("bands") == bs.GIFT_BANDS == 6 and by_slug["novorichnyi-podarunok-dytyni"].get("bands") == 6
-    and not any(r_.get("bands") for s_, r_ in by_slug.items() if s_ not in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni")))
+chk("правила Миколай/новорічна/Різдво мають bands=GIFT_BANDS (6), решта сторінок — без смуг", by_slug["podarunok-na-mykolaia"].get("bands") == bs.GIFT_BANDS == 6 and by_slug["novorichnyi-podarunok-dytyni"].get("bands") == 6 and by_slug["podarunok-na-rizdvo"].get("bands") == 6
+    and not any(r_.get("bands") for s_, r_ in by_slug.items() if s_ not in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo")))
 bd = []
 for b_ in range(6):   # у кожній смузі 15 товарів, внесок за спаданням ціни зростає: найкращі — найдешевші в смузі
     for j_ in range(15):
@@ -227,6 +227,19 @@ chk("Миколай: старих анкорів «Подарунок дитин
 chk("Миколай: одне речення про садочок і школу з посиланням на добірку до 200 грн", mk_nav.count("в садочок чи в школу") == 1 and 'добірки до 200 грн</a>' in mk_nav.split("<ul>")[0])
 pg3 = (out / "podarunok-na-3-roky.html").read_text(encoding="utf-8")
 chk("інші сторінки: анкори й речення про садочок — без змін", "Подарунок дитині до 200 грн</a>" in pg3 and "в садочок чи в школу" not in pg3 and "Подарунок на Миколая до 200 грн" not in pg3)
+# ── SEO 01.12: новорічна сторінка — анкори «Новорічний подарунок …» + садочок; нова сторінка Різдва без повторів товарів Миколая/Нового року ──
+chk("season_anchor: Новий рік — бюджет і вік", bs.season_anchor("novorichnyi-podarunok-dytyni", "Подарунок дитині до 300 грн") == "Новорічний подарунок до 300 грн" and bs.season_anchor("novorichnyi-podarunok-dytyni", "Подарунок дитині на 2 роки") == "Новорічний подарунок дитині 2 роки")
+chk("season_anchor: Різдво — бюджет і вік; інші сторінки без змін", bs.season_anchor("podarunok-na-rizdvo", "Подарунок дитині до 200 грн") == "Подарунок на Різдво до 200 грн" and bs.season_anchor("podarunok-na-rizdvo", "Подарунок дитині на 7 років") == "Подарунок на Різдво дитині 7 років" and bs.season_anchor("podarunok-na-3-roky", "Подарунок дитині до 200 грн") == "Подарунок дитині до 200 грн")
+ny_pg = (out / "novorichnyi-podarunok-dytyni.html").read_text(encoding="utf-8")
+ny_nav = ny_pg.split('aria-label="Інші добірки подарунків"')[1]
+chk("Новий рік: анкори «Новорічний подарунок до 200 грн / дитині 3 роки», старих «Подарунок дитині …» нема", 'href="podarunok-do-200-hrn.html">Новорічний подарунок до 200 грн</a>' in ny_nav and 'href="podarunok-na-3-roky.html">Новорічний подарунок дитині 3 роки</a>' in ny_nav and "Подарунок дитині до" not in ny_nav and "Подарунок дитині на" not in ny_nav)
+chk("Новий рік: речення про садочок і школу з посиланням на добірку до 200 грн", ny_nav.count("в садочок чи в школу") == 1 and 'добірки до 200 грн</a>' in ny_nav.split("<ul>")[0])
+chk("Різдво: сторінка збудована, H1, canonical на себе, не noindex", "podarunok-na-rizdvo" in slugs and (out / "podarunok-na-rizdvo.html").is_file())
+rz_pg = (out / "podarunok-na-rizdvo.html").read_text(encoding="utf-8")
+chk("Різдво: H1 «Подарунок на Різдво дитині»; анкори «Подарунок на Різдво до 200 грн»; посилання на Миколая й Новий рік; без речення про садочок", '<h1 class="page">Подарунок на Різдво дитині</h1>' in rz_pg and 'rel="canonical" href="https://plutustoys.com.ua/podarunok-na-rizdvo.html"' in rz_pg and "noindex" not in rz_pg and "Подарунок на Різдво до 200 грн</a>" in rz_pg and 'href="podarunok-na-mykolaia.html"' in rz_pg and 'href="novorichnyi-podarunok-dytyni.html"' in rz_pg and "в садочок чи в школу" not in rz_pg)
+_ids = lambda sl: {str(p["id"]) for s_, _h, _l, _r, items in plan if s_ == sl for p in items}
+chk("Різдво: добірка не повторює товари Миколая й Нового року", _ids("podarunok-na-rizdvo") and not (_ids("podarunok-na-rizdvo") & (_ids("podarunok-na-mykolaia") | _ids("novorichnyi-podarunok-dytyni"))))
+chk("Різдво: у sitemap-кортежах і на хабі; нові анкори Миколая лишились", "podarunok-na-rizdvo.html" in files and 'href="podarunok-na-rizdvo.html"' in (out / "podarunky.html").read_text(encoding="utf-8") and "Подарунок на Миколая до 200 грн" in (out / "podarunok-na-mykolaia.html").read_text(encoding="utf-8"))
 hub = (out / "podarunky.html").read_text(encoding="utf-8")
 chk("хаб: усі побудовані сторінки, H1, canonical, ItemList", all(f'href="{s}.html"' in hub for s in slugs) and "<h1" in hub and 'rel="canonical" href="https://plutustoys.com.ua/podarunky.html"' in hub and '"ItemList"' in hub)
 chk("футер сторінки з хабом: «Подарунки дитині»", 'href="podarunky.html">Подарунки дитині</a>' in pg)

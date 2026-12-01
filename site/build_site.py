@@ -4664,7 +4664,7 @@ def write_gift_pages(prods, texts=None, plan=None):
         written.append((fname, "0.6", "weekly"))
     trail = [("Головна", "index.html"), ("Подарунки", None)]
     lis = "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h, _lb in GIFT_BUILT)
-    _kinds = ([] if not any(s in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni") for s, _h, _lb in GIFT_BUILT) else ["на Миколая та Новий рік"]) + (["за ціною"] if any("-hrn" in s for s, _h, _lb in GIFT_BUILT) else []) + (["за віком, який рекомендує виробник"] if any(s.startswith("podarunok-na-") and s.endswith(("-rik", "-roky", "-rokiv")) for s, _h, _lb in GIFT_BUILT) else [])
+    _kinds = ([] if not any(s in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni") for s, _h, _lb in GIFT_BUILT) else (["на Миколая, Різдво та Новий рік"] if any(s == "podarunok-na-rizdvo" for s, _h, _lb in GIFT_BUILT) else ["на Миколая та Новий рік"])) + (["за ціною"] if any("-hrn" in s for s, _h, _lb in GIFT_BUILT) else []) + (["за віком, який рекомендує виробник"] if any(s.startswith("podarunok-na-") and s.endswith(("-rik", "-roky", "-rokiv")) for s, _h, _lb in GIFT_BUILT) else [])
     hub_kinds = ", ".join(_kinds) or "подарунки дитині"
     hub_body = (crumbs_html(trail) + '<h1 class="page">Подарунки дитині: добірки за віком і бюджетом</h1>'
                 + season_strip_html() +   # SEO 25.11: помітні посилання на Миколая / Новий рік / порадник / адвент / новорічні розмальовки

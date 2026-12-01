@@ -351,8 +351,16 @@ chk("_gift_sex: «для хлопчиків» → m; «для дівчаток»
     G_({"name": "Набір для хлопчиків"}) == "m" and G_({"name": "Лялька", "desc": "Іграшка для дівчаток від 3 років"}) == "f"
     and G_({"name": "Набір", "desc": "для хлопчиків і для дівчаток"}) is None and G_({"name": "Лялька Аліса", "category": "Ляльки"}) is None)
 chk("_gift_sex: стать за типом іграшки не припускається («машинка», «лялька» → None); HTML не заважає",
-    G_({"name": "Машинка"}) is None and G_({"name": "Лялька барбі"}) is None and G_({"name": "X", "desc": "<p>Для&nbsp;дівчаток</p>"}) in ("f", None))
-sx = many("Набір «{}» для хлопчиків", 16, 200, "ХлС{}", "Від 3 років", start=1) + many("Набір «{}» для дівчаток", 16, 220, "ДвС{}", "Від 3 років", start=4)     + many("Набір «{}» унісекс", 16, 240, "УнС{}", "Для хлопчиків і для дівчаток, від 3 років", start=8) + many("Звичайна «{}»", 40, 260, "ЗвС{}", "від 4 років", start=11)
+    G_({"name": "Машинка"}) is None and G_({"name": "Лялька барбі"}) is None and G_({"name": "X", "desc": "<p>Для&nbsp;дівчаток</p>"}) == "f")
+# аудит #2196: унісекс у будь-якому формулюванні, «не для…», дорослі «для дівчини/хлопця» — None
+UNI = ("Для хлопчиків і дівчаток", "для дівчаток і хлопчиків", "для хлопчиків та дівчат", "для хлопців та дівчат", "для дівчат і хлопців", "для хлопчика чи дівчинки",
+       "хлопцям і дівчатам", "для хлопчиків/дівчаток", "для хлопчиків або дівчаток", "для хлопчиків, дівчаток", "Не для хлопчиків", "Не для дівчаток", "подарунок для дівчини", "подарунок для хлопця")
+chk("_gift_sex: унісекс/заперечення/дорослі формулювання → None: " + ", ".join(x for x in UNI if G_({"name": "Набір", "desc": x}) is not None),
+    all(G_({"name": "Набір", "desc": x}) is None for x in UNI))
+chk("_gift_sex: однозначні форми → m/f («хлопчикам», «для хлопців», «дівчаткам», «для дівчинки»)",
+    G_({"name": "Набір", "desc": "Подарунок хлопчикам"}) == "m" and G_({"name": "Набір", "desc": "Для хлопців від 5 років"}) == "m"
+    and G_({"name": "Набір", "desc": "Призначено дівчаткам"}) == "f" and G_({"name": "Набір", "desc": "Подарунок для дівчинки"}) == "f")
+sx = many("Набір «{}» для хлопчиків", 16, 200, "ХлС{}", "Від 3 років", start=1) + many("Набір «{}» для дівчаток", 16, 220, "ДвС{}", "Від 3 років", start=4)     + many("Набір «{}» унісекс", 16, 240, "УнС{}", "Для хлопчиків і для дівчаток, від 3 років", start=8) + many("Звичайна «{}»", 40, 260, "ЗвС{}", "від 4 років", start=11) + many("Школа «{}»", 24, 280, "ШкС{}", "від 7 років", start=2)
 out_sx = Path(tempfile.mkdtemp())
 bs.OUT = str(out_sx)
 pl_sx = bs.gift_plan(sx, lt)
@@ -365,9 +373,13 @@ bs.write_gift_pages(sx, lt)
 mk2 = (out_sx / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
 chk("Миколай: речення «Окремі добірки» з посиланнями на обидві сторінки (є в побудованих)", "Окремі добірки:" in mk2 and 'href="podarunok-na-mykolaia-khlopchyku.html">подарунок на Миколая хлопчику</a>' in mk2 and 'href="podarunok-na-mykolaia-divchynci.html">подарунок на Миколая дівчинці</a>' in mk2)
 kh = (out_sx / "podarunok-na-mykolaia-khlopchyku.html").read_text(encoding="utf-8")
-chk("хлопчику: H1 «Подарунок на Миколая хлопчику», canonical на себе, не noindex; анкори як на Миколаї", '<h1 class="page">Подарунок на Миколая хлопчику</h1>' in kh and 'rel="canonical" href="https://plutustoys.com.ua/podarunok-na-mykolaia-khlopchyku.html"' in kh and "noindex" not in kh and "Подарунок на Миколая до 200 грн" in kh or "Подарунок на Миколая дитині 3 роки" in kh)
+chk("хлопчику: H1 «Подарунок на Миколая хлопчику», canonical на себе, не noindex; анкори як на Миколаї", '<h1 class="page">Подарунок на Миколая хлопчику</h1>' in kh and 'rel="canonical" href="https://plutustoys.com.ua/podarunok-na-mykolaia-khlopchyku.html"' in kh and "noindex" not in kh and ("Подарунок на Миколая до 200 грн" in kh or "Подарунок на Миколая дитині 3 роки" in kh))
 chk("вікові 4/6/8/9: anchors на сезонних сторінках", bs.season_anchor("podarunok-na-mykolaia", "Подарунок дитині на 4 роки") == "Подарунок на Миколая дитині 4 роки" and bs.season_anchor("podarunok-na-mykolaia", "Подарунок дитині на 9 років") == "Подарунок на Миколая дитині 9 років")
-chk("вікові 4/6/8/9: сторінки збудовано (товари «від 4 років» у діапазонах)", all(x in sl_sx for x in ("podarunok-na-4-roky", "podarunok-na-6-rokiv")))
+chk("вікові 4/6/8/9: сторінки збудовано (товари «від 4/7 років» у діапазонах), вік 8 і 9 не плутаються з 4/6", all(x in sl_sx for x in ("podarunok-na-4-roky", "podarunok-na-6-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv")) and all("від 7 років" in (p_.get("desc") or "") or "від 4 років" in (p_.get("desc") or "") or "від 3 років" in (p_.get("desc") or "") for p_ in _it("podarunok-na-8-rokiv")))
+_SP = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo", "podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
+chk("сезонні сторінки (_SEASON_PAGES) і зв'язки статей зі статевими сторінками й новими віковими", set(bs._SEASON_PAGES) == set(_SP) and all("porady-shcho-podaruvaty-na-mykolaia" in bs.PORADY_FOR_GIFT[x] for x in ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci", "podarunok-na-4-roky", "podarunok-na-6-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv")))
+real_t_ = bs._load_gift_texts()
+chk("вікові 4/6/8/9: у FAQ граматично «від N років» (не «від 2 роки»)", all(f"від {n_} років" in str(real_t_[k_]["faq"][1]) for n_, k_ in ((2, "podarunok-na-4-roky"), (4, "podarunok-na-6-rokiv"), (6, "podarunok-na-8-rokiv"), (7, "podarunok-na-9-rokiv"))))
 # без дівчаток: сторінки дівчинці нема → у реченні на Миколаї лише хлопчику; жодного посилання на неіснуючу сторінку
 sx2 = [p_ for p_ in sx if "для дівчаток" not in p_["name"]]
 out_sx2 = Path(tempfile.mkdtemp())

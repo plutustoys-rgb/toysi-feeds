@@ -1142,7 +1142,7 @@ def confirm_from_balance(rt_ref: str, expected_total, apply: bool = False) -> di
                     res["unknown_status"] = True   # Новий / В обробці / Повернення / нове слово — не підтверджуємо мовчки
                     res["problems"].append("статус замовлення невідомий для автопідтвердження — потрібна ручна звірка")
             elif total is None or (expected_total is not None and abs(total - float(expected_total)) > 0.005):
-                res["problems"].append(f"сума в кабінеті ({total}) не збігається з очікуваною ({expected_total})")
+                res["problems"].append(f"сума в кабінеті ({total}) не збігається з очікуваною ({expected_total}); блок замовлення: {re.sub(chr(92) + 's+', chr(32), block)[:260]!r}")
             elif bal0 is None:
                 res["problems"].append("баланс у шапці кабінету не прочитано — підтвердження не робимо")
             elif bal0 + 0.005 < total:

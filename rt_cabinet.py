@@ -689,7 +689,9 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
                 if res["cart_total"] is None:
                     raise OrderError("не вдалося прочитати суму кошика — зупинка")
                 if abs(expected - res["cart_total"]) > 0.5:
-                    raise OrderError(f"сума кошика {res['cart_total']} ≠ очікувана за оптом {expected:.2f} — зупинка (ціна на сайті постачальника змінилась?)")
+                    # діагностика (01.12.2026, замовлення eva_8-085834599: кошик 238.28 проти очікуваних 310.00): без фрагмента тексту кошика не видно, ЩО саме прочитав _money («Всього» — підсумок чи рядок?)
+                    _after = re.sub(r"\s+", " ", cart_text.split("Всього", 1)[-1])[:160] if "Всього" in cart_text else ""
+                    raise OrderError(f"сума кошика {res['cart_total']} ≠ очікувана за оптом {expected:.2f} — зупинка (ціна на сайті постачальника змінилась?); текст після «Всього»: {_after!r}")
                 res["min_order_note"] = [l.strip() for l in cart_text.splitlines() if "Мінімальн" in l][:2]
                 # 3) оформлення «по своїй ТТН»
                 page.goto(ONESTEP_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)

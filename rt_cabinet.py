@@ -440,6 +440,38 @@ def _money(txt: str):
     return float(re.sub(r"[\s\u00a0]", "", m.group(1)).replace(",", ".")) if m else None
 
 
+def total_after_label(text: str, label: str = "Всього"):
+    """Сума РІВНО після мітки (аудит PR #2290): «Всього: 238,28 грн.» → 238.28; сума з розділювачем тисяч «1 238,28» (пробіл/nbsp) ок.
+    НЕ беремо «перше число з грн у наступних 40 символах»: «Всього: Знижка 10 грн Разом 310 грн» → None, «Всього: 1.238,28 грн» → None (зупинка замість хибного 238.28)."""
+    if not text or label not in text:
+        return None
+    m = re.match(r"^[\s:]*(\d{1,3}(?:[\s ]\d{3})*|\d+)(?:[.,](\d{1,2}))?\s*грн", text.split(label, 1)[1])
+    if not m:
+        return None
+    return float(re.sub(r"[\s ]", "", m.group(1)) + ("." + m.group(2) if m.group(2) else ""))
+
+
+def checkout_total_verdict(expected: float, cart_total: float, total_on_checkout, tol: float = 0.5) -> str:
+    """Сума на формі оформлення проти очікуваної й проти кошика: 'ok' | 'above_expected' (дорожче за очікувану) | 'cart_mismatch' (≠ суми кошика) | 'unread' (None)."""
+    if total_on_checkout is None:
+        return "unread"
+    if total_on_checkout > expected + tol:
+        return "above_expected"
+    if abs(total_on_checkout - cart_total) > tol:
+        return "cart_mismatch"
+    return "ok"
+
+
+def cart_total_verdict(expected: float, cart_total: float, tol: float = 0.5) -> str:
+    """Звірка суми кошика RoyalToys з очікуваною за оптом (supplier_rt.cost × кількість). 'ok' — в межах tol; 'above' — кошик ДОРОЖЧИЙ (зупинка: ціна постачальника зросла);
+    'below' — кошик ДЕШЕВШИЙ (оформлення йде далі: платимо менше; позиції й кількості звіряються окремо); 'invalid' — сума ≤ 0 або не прочитана (зупинка)."""
+    if cart_total is None or cart_total <= 0 or expected <= 0:
+        return "invalid"          # нульова/відсутня сума — не «дешевше», а збій читання кошика: зупинка
+    if abs(expected - cart_total) <= tol:
+        return "ok"
+    return "above" if cart_total > expected else "below"
+
+
 def confirm_new_reserve(after_text: str, refs_before: set, total, qty=None):
     """Підтвердження створеного резерву за списком замовлень: РІВНО ОДИН новий номер RT (його не було до кліку), чия «Сума замовлення» збігається з сумою оформлення. Інакше (None, "")."""
     flat = re.sub(r"\s+", " ", after_text or "")
@@ -684,14 +716,21 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
                     dbg_rows = [re.sub(r"\s+", " ", str(t))[:140] for _, _, t in rows]      # діагностика (без f-string-вкладених лапок: python на VPS може бути <3.12)
                     raise OrderError(f"кошик не збігається з замовленням: у кошику {got}, потрібно {want}; рядки кошика (діагностика): {dbg_rows}")
                 cart_text = page.inner_text("body")
-                res["cart_total"] = _money(cart_text.split("Всього", 1)[-1][:40]) if "Всього" in cart_text else None
+                res["cart_total"] = total_after_label(cart_text)
                 expected = sum(it["cost"] * it["qty"] for it in order["items"])
                 if res["cart_total"] is None:
                     raise OrderError("не вдалося прочитати суму кошика — зупинка")
-                if abs(expected - res["cart_total"]) > 0.5:
-                    # діагностика (01.12.2026, замовлення eva_8-085834599: кошик 238.28 проти очікуваних 310.00): без фрагмента тексту кошика не видно, ЩО саме прочитав _money («Всього» — підсумок чи рядок?)
+                verdict = cart_total_verdict(expected, res["cart_total"])
+                if verdict == "invalid":
+                    raise OrderError(f"сума кошика {res['cart_total']} некоректна (очікувана {expected:.2f}) — зупинка")
+                if verdict == "above":
+                    # діагностика (01.12.2026, замовлення eva_8-085834599): фрагмент тексту після «Всього» — що саме прочитав _money
                     _after = re.sub(r"\s+", " ", cart_text.split("Всього", 1)[-1])[:160] if "Всього" in cart_text else ""
-                    raise OrderError(f"сума кошика {res['cart_total']} ≠ очікувана за оптом {expected:.2f} — зупинка (ціна на сайті постачальника змінилась?); текст після «Всього»: {_after!r}")
+                    raise OrderError(f"сума кошика {res['cart_total']} ДОРОЖЧА за очікувану за оптом {expected:.2f} — зупинка (ціна на сайті постачальника зросла?); текст після «Всього»: {_after!r}")
+                if verdict == "below":
+                    # 02.12.2026: eva_8-085834599 (2 × rt-60657): кошик RoyalToys 238.28 = реальний підсумок («Всього: 238,28 грн.», підтверджено діагностикою), експорт давав 310.00. Дешевше за очікуване — не загроза грошам
+                    # (позиції й кількості вже звірено вище: got == want); фіксуємо різницю для звіту, оформлення йде далі.
+                    res["cart_below_expected"] = round(expected - res["cart_total"], 2)
                 res["min_order_note"] = [l.strip() for l in cart_text.splitlines() if "Мінімальн" in l][:2]
                 # 3) оформлення «по своїй ТТН»
                 page.goto(ONESTEP_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
@@ -732,7 +771,10 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
                 res["upload_status"] = upload_status
                 if not res["pdf_uploaded"]:
                     res["problems"].append(f"PDF маркування не з'явився в формі після завантаження (orderaddon: {upload_status})")
-                res["total_on_checkout"] = _money(form_text.split("Всього", 1)[-1][:40]) if "Всього" in form_text else None
+                res["total_on_checkout"] = _money(form_text.split("Всього", 1)[-1][:40]) if "Всього" in form_text else None   # формат форми оформлення не підтверджено так, як кошика — лишаємо перевірений legacy-парсер (rt_total співпадав з очікуваною в усіх минулих замовленнях), а хибне читання ловить звірка нижче з кошиком (суворий парсер) і з очікуваною
+                _cv = checkout_total_verdict(expected, res["cart_total"], res["total_on_checkout"])
+                if _cv in ("above_expected", "cart_mismatch"):
+                    raise OrderError(f"сума на оформленні {res['total_on_checkout']} {'дорожча за очікувану' if _cv == 'above_expected' else '≠ суми кошика'} (очікувана {expected:.2f}, кошик {res['cart_total']}) — зупинка до озброєння")
                 res["checkout_warnings"] = [w for w in page.eval_on_selector_all("[class*=error], [class*=warning], .alert", "els => els.filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0,160))") if w][:5]
                 res["balance"] = _balance(form_text) if _balance(form_text) is not None else res.get("balance")
                 # ДІАГНОСТИКА (20.10, перегляд результату — одразу після першого dry-run на VPS: з цього пишу фінальні кнопки «Резерв»/«З балансу»): які саме кнопки/поля є у формі оформлення. Лише читання DOM, без значень полів ПІБ/телефону.

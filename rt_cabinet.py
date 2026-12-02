@@ -462,6 +462,13 @@ def checkout_total_verdict(expected: float, cart_total: float, total_on_checkout
     return "ok"
 
 
+def order_sum_from_block(block: str):
+    """Сума замовлення з блоку списку «Мої замовлення» RoyalToys. Формати: «Сума замовлення 149,22 грн» і (з 02.12.2026, eva_8-085834599) «Сума замовлення: 238,28 грн.» — двокрапка допустима.
+    Число РІВНО після мітки, інакше None → «сума не збігається» і підтвердження НЕ натискається."""
+    m = re.search(r"Сума замовлення\s*:?\s*(\d[\d\s\u00a0]*(?:[.,]\d+)?\s*грн)", block or "")
+    return _money(m.group(1)) if m else None
+
+
 def cart_total_verdict(expected: float, cart_total: float, tol: float = 0.5) -> str:
     """Звірка суми кошика RoyalToys з очікуваною за оптом (supplier_rt.cost × кількість). 'ok' — в межах tol; 'above' — кошик ДОРОЖЧИЙ (зупинка: ціна постачальника зросла);
     'below' — кошик ДЕШЕВШИЙ (оформлення йде далі: платимо менше; позиції й кількості звіряються окремо); 'invalid' — сума ≤ 0 або не прочитана (зупинка)."""
@@ -1125,8 +1132,7 @@ def confirm_from_balance(rt_ref: str, expected_total, apply: bool = False) -> di
             if not _logged_in(page):
                 raise OrderError("сесія не прийнята")
             bal0 = _balance(text)
-            m_sum = re.search(r"Сума замовлення\s*(\d[\d\s\u00a0]*(?:[.,]\d+)?\s*грн)", block)
-            total = _money(m_sum.group(1)) if m_sum else None
+            total = order_sum_from_block(block)
             res.update({"balance_before": bal0, "total": total, "status_block": re.sub(r"\s+", " ", block)[:120] if block else ""})
             if n_refs != 1 or not block:
                 res["problems"].append(f"замовлення {rt_ref} у списку: знайдено {n_refs} (потрібне рівно одне)")

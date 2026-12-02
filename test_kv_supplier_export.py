@@ -200,5 +200,14 @@ chk("товар і на Dnepr, і на NTV → kv-7 (12) та kvu-7 (NTV30: 9)",
 chk("kvu- без залишку NTV → None; kv- без залишку Dnepr (лише NTV) за build_item → stock 0, але select_ids його не бере", ex.build_item("7", P("7"), R("7", rest=[{"WarehouseID": "Dnepr", "Rest": 5}]), CATS, ["u"], True) is None and ex.build_item("7", P("7"), pr_both["7"], CATS, ["u"], True)["warehouse"] == "NTV30")
 chk("id kvu-<число> проходить регекс; kv-abc / kvu- ні", all(ex._ID_RE.fullmatch(x) for x in ("kv-1", "kvu-1")) and not any(ex._ID_RE.fullmatch(x) for x in ("kv-abc", "kvu-", "kvx-1")))
 
+# --- нормалізація назв (SEO 02.12.2026): кириличний «Рор Тор» → «Pop Top», «серии» → «серії»
+CYR_POPTOP = "\u0420\u043e\u0440 \u0422\u043e\u0440"          # «Рор Тор» кирилицею
+MIX_POPTOP = "P\u043ep T\u043ep"                                  # латиниця + кирилична «о»
+chk("назва: кириличний «Рор Тор» → «Pop Top»", ex.normalize_name("Колекційна іграшка " + CYR_POPTOP + " Nanci") == "Колекційна іграшка Pop Top Nanci")
+chk("назва: змішаний «Pоp Tоp» → «Pop Top»", ex.normalize_name("Іграшка " + MIX_POPTOP) == "Іграшка Pop Top")
+chk("назва: вже правильний «Pop Top» не змінюється", ex.normalize_name("Іграшка Pop Top Lucky") == "Іграшка Pop Top Lucky")
+chk("назва: «серии» → «серії», «Серии» → «Серії»", ex.normalize_name("Самокат MICRO серии Sprite LED") == "Самокат MICRO серії Sprite LED" and ex.normalize_name("Серии Hot Wheels") == "Серії Hot Wheels")
+chk("назва: частини слів не чіпаємо («сериинка», «Репертуар Тор»), порожнє/None безпечні", ex.normalize_name("сериинка") == "сериинка" and ex.normalize_name("Репертуар Тор") == "Репертуар Тор" and ex.normalize_name("") == "" and ex.normalize_name(None) == "")
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

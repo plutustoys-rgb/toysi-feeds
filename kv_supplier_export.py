@@ -137,11 +137,22 @@ def _ua_ok(name: str) -> bool:
     return bool(name) and not (rt._RU_LETTERS_RE.search(name) or rt._RU_WORDS_RE.search(name) or (rt._RU_LANG_MARK_RE.search(name) and not rt._UA_LANG_MARK_RE.search(name)))
 
 
+_POP_TOP_RX = re.compile(r"(?<!\w)[рp][оo][рp]\s+[тt][оo][рp](?!\w)", re.I)        # «Рор Тор» кирилицею / змішані кирилиця+латиниця (будь-який регістр) → «Pop Top» (kv-755240/41/42, SEO 02.12.2026: за кирилицею не знаходиться запит «Pop Top»)
+_SERII_RX = re.compile(r"(?<!\w)([Сс])ерии(?!\w)")                                    # «серии» (російська орфографія) → «серії» (kv-727687 «Самокат MICRO серии Sprite LED»)
+
+
+def normalize_name(name: str) -> str:
+    """Виправлення відомих дефектів назви КІДДІСВІТ (лише шаблони, ключ товару kv-<id> не змінюється): кириличний/змішаний «Рор Тор» → «Pop Top», «серии» → «серії»."""
+    out = _POP_TOP_RX.sub("Pop Top", name or "")
+    return _SERII_RX.sub(lambda m: m.group(1) + "ерії", out)
+
+
 def build_item(pid: str, prod: dict, price_row: dict, cats: dict, images: list, markdown: bool = False) -> dict | None:
     """Елемент supplier_kv.json або None. Чиста функція (без мережі). markdown=True — картка `kvu-<id>` зі складів NTV («Уцінка»)."""
     name = str(prod.get("name") or "").strip()
     if not _ua_ok(name) or not images:
         return None
+    name = normalize_name(name)          # після перевірки мови: ворота _ua_ok не змінюються
     cost = _num((price_row or {}).get("clientPrice"))
     if cost is None:
         return None

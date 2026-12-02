@@ -19,7 +19,7 @@
      не створює: денний ліміт / фід не відпрацьовує на VPS / стійкий відбір не активний).
   3. СЕСІЯ — CMS-фетч впав (сесія протухла) → треба `prom_notifications_scraper.py --login`.
 
-ЛОКАЛЬНИЙ (кабінетна сесія живе лише тут, не на VPS). Запуск раз на день по таймеру
+З 02.12.2026 працює на VPS (юніт prom-convergence-monitor; сесія — /opt/plutustoys/.secrets/prom_cabinet_state.json, PROM_CABINET_STATE_FILE); раніше був ЛОКАЛЬНИЙ (ноутбук). Запуск раз на день по таймеру
 Windows (прихований, run_hidden.vbs). Історія — .local_secrets/prom_convergence_history.json
 (не в git: account-specific, перебудовується; жодних фінданих — лише лічильники каталогу).
 """

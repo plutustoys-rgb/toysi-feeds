@@ -1,0 +1,13 @@
+[Unit]
+Description=PlutusToys: Prom — денний знімок каталогу через кабінет (prom_cabinet_catalog.py --summary, сесія на VPS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/plutustoys
+Environment=PROM_CABINET_STATE_FILE=/opt/plutustoys/.secrets/prom_cabinet_state.json
+ExecStart=/opt/plutustoys/venv/bin/python3 /opt/plutustoys/prom_cabinet_catalog.py --summary
+TimeoutStartSec=1500
+Nice=10

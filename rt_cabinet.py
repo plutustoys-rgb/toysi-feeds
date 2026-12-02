@@ -440,6 +440,16 @@ def _money(txt: str):
     return float(re.sub(r"[\s\u00a0]", "", m.group(1)).replace(",", ".")) if m else None
 
 
+def cart_total_verdict(expected: float, cart_total: float, tol: float = 0.5) -> str:
+    """Звірка суми кошика RoyalToys з очікуваною за оптом (supplier_rt.cost × кількість). 'ok' — в межах tol; 'above' — кошик ДОРОЖЧИЙ (зупинка: ціна постачальника зросла);
+    'below' — кошик ДЕШЕВШИЙ (оформлення йде далі: платимо менше; позиції й кількості звіряються окремо); 'invalid' — сума ≤ 0 або не прочитана (зупинка)."""
+    if cart_total is None or cart_total <= 0 or expected <= 0:
+        return "invalid"          # нульова/відсутня сума — не «дешевше», а збій читання кошика: зупинка
+    if abs(expected - cart_total) <= tol:
+        return "ok"
+    return "above" if cart_total > expected else "below"
+
+
 def confirm_new_reserve(after_text: str, refs_before: set, total, qty=None):
     """Підтвердження створеного резерву за списком замовлень: РІВНО ОДИН новий номер RT (його не було до кліку), чия «Сума замовлення» збігається з сумою оформлення. Інакше (None, "")."""
     flat = re.sub(r"\s+", " ", after_text or "")
@@ -688,10 +698,17 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
                 expected = sum(it["cost"] * it["qty"] for it in order["items"])
                 if res["cart_total"] is None:
                     raise OrderError("не вдалося прочитати суму кошика — зупинка")
-                if abs(expected - res["cart_total"]) > 0.5:
-                    # діагностика (01.12.2026, замовлення eva_8-085834599: кошик 238.28 проти очікуваних 310.00): без фрагмента тексту кошика не видно, ЩО саме прочитав _money («Всього» — підсумок чи рядок?)
+                verdict = cart_total_verdict(expected, res["cart_total"])
+                if verdict == "invalid":
+                    raise OrderError(f"сума кошика {res['cart_total']} некоректна (очікувана {expected:.2f}) — зупинка")
+                if verdict == "above":
+                    # діагностика (01.12.2026, замовлення eva_8-085834599): фрагмент тексту після «Всього» — що саме прочитав _money
                     _after = re.sub(r"\s+", " ", cart_text.split("Всього", 1)[-1])[:160] if "Всього" in cart_text else ""
-                    raise OrderError(f"сума кошика {res['cart_total']} ≠ очікувана за оптом {expected:.2f} — зупинка (ціна на сайті постачальника змінилась?); текст після «Всього»: {_after!r}")
+                    raise OrderError(f"сума кошика {res['cart_total']} ДОРОЖЧА за очікувану за оптом {expected:.2f} — зупинка (ціна на сайті постачальника зросла?); текст після «Всього»: {_after!r}")
+                if verdict == "below":
+                    # 02.12.2026: eva_8-085834599 (2 × rt-60657): кошик RoyalToys 238.28 = реальний підсумок («Всього: 238,28 грн.», підтверджено діагностикою), експорт давав 310.00. Дешевше за очікуване — не загроза грошам
+                    # (позиції й кількості вже звірено вище: got == want); фіксуємо різницю для звіту, оформлення йде далі.
+                    res["cart_below_expected"] = round(expected - res["cart_total"], 2)
                 res["min_order_note"] = [l.strip() for l in cart_text.splitlines() if "Мінімальн" in l][:2]
                 # 3) оформлення «по своїй ТТН»
                 page.goto(ONESTEP_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)

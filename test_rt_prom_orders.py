@@ -17,6 +17,8 @@ for _k in ("RT_AUTO_CONFIRM", "RT_PROM_ORDERS_AUTO", "RT_RUNNER_APPLY", "NP_TTN_
 os.environ["ORDERS_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "orders.db")
 sys.path.insert(0, str(Path(__file__).parent))
 import orders_db  # noqa: E402
+import telegram_notify as _tn  # noqa: E402
+_tn.send_telegram_message = lambda *a, **k: True   # 02.12.2026: ow.poll_once() шле «Нове замовлення · prom №777001» у РЕАЛЬНИЙ Telegram власника (AUDIT_NO_TELEGRAM не діє в telegram_notify) — тест не має нічого слати назовні
 import orders_watcher as ow  # noqa: E402
 import rt_order_runner as rr  # noqa: E402
 import order_status_tracker as ost  # noqa: E402

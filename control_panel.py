@@ -411,6 +411,7 @@ button.ghost{background:#222a33;color:var(--tx)}button:disabled{opacity:.5;curso
   <h2>🛒 Замовлення (сайт, Prom, Rozetka, EVA) — читається з VPS за кліком</h2>
   <div class=row style="margin:0 0 8px"><select id=odays class=tinp style="width:auto"><option value=1>1 день</option><option value=7 selected>7 днів</option><option value=30>30 днів</option><option value=90>90 днів</option></select>
     <select id=oplat class=tinp style="width:auto" onchange=renderOrders()><option value="">усі площадки</option><option>site</option><option>prom</option><option>rozetka</option><option>eva</option></select>
+    <select id=ostage class=tinp style="width:auto" onchange=renderOrders()><option value="">усі статуси</option></select>
     <input id=oq class=tinp style="width:220px" placeholder="пошук: №, ім'я, телефон, ТТН" oninput=renderOrders()>
     <button onclick=loadOrders(true)>↻ завантажити замовлення</button><span class="small mut" id=ogen></span></div>
   <div id=oalert></div>
@@ -457,6 +458,14 @@ function unknownOrders(){   // аудит #1242: порожній банер п�
 }
 function renderOrders(){
   if(!ORD)return;const S=ORD.summary,pl=$('#oplat').value,q=($('#oq').value||'').toLowerCase();
+  // фільтр за статусом (запит власника 03.12.2026): варіанти беруться з реальних даних (код стану + кількість), «потребують уваги» окремо
+  const SN={unpaid:'чекає оплати',accepted:'прийнято',forwarded:'передано в Toysi',stuck:'зупинено конвеєром',stalled:'застрягло',error:'помилка',rt_wait_pay:'RT: чекає оплати з балансу',delivered:'доставлено',cancelled:'скасовано',returned:'повернення',expired:'статус не віддається (40 дн.)',test:'тест'};
+  const stSel=$('#ostage'),stPrev=stSel.value,stCnt={};let attN=0;
+  ORD.rows.filter(r=>!pl||r.platform===pl).forEach(r=>{stCnt[r.stage]=(stCnt[r.stage]||0)+1;if(r.attention)attN++});
+  stSel.innerHTML='<option value="">усі статуси</option>'+(attN?'<option value="__att">⚠ потребують уваги ('+attN+')</option>':'')
+    +Object.entries(stCnt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(SN[k]||k)+' ('+v+')</option>').join('');
+  stSel.value=[...stSel.options].some(o=>o.value===stPrev)?stPrev:'';
+  const st=stSel.value;
   const pn=Object.entries(S.by_platform).map(([k,v])=>k+': '+v).join(' · ');
   const td=Object.entries(S.today).map(([k,v])=>k+': '+v).join(' · ')||'0';
   const AT=(S.attention_rows||[]).map(a=>'<div>🔴 '+esc(a.platform)+' '+esc(String(a.id))+' — '+esc(a.label)+'</div>').join('');
@@ -464,7 +473,7 @@ function renderOrders(){
   $('#oalert').innerHTML=NPW+(S.attention?'<div style="border:2px solid var(--err);border-radius:8px;padding:8px 10px;margin:6px 0;color:var(--err)"><b>⚠ Замовлення, що потребують уваги: '+S.attention+'</b>'+AT+'</div>':'');
   $('#osum').innerHTML='<b>Усього за період: '+S.total+'</b> ('+esc(pn)+') · <b>сьогодні:</b> '+esc(td)
     +' · сайт: <b>чекають оплати '+S.site_unpaid+'</b>'+(S.site_unpaid_stale?' (<span style="color:var(--err)">зависли: '+S.site_unpaid_stale+'</span>)':'');
-  const rows=ORD.rows.filter(r=>(!pl||r.platform===pl)&&(!q||JSON.stringify([r.public_number,r.order_id,r.customer_name,r.phone,r.toysi_ttn,r.toysi_order_id]).toLowerCase().includes(q)));
+  const rows=ORD.rows.filter(r=>(!pl||r.platform===pl)&&(!st||(st==='__att'?r.attention:r.stage===st))&&(!q||JSON.stringify([r.public_number,r.order_id,r.customer_name,r.phone,r.toysi_ttn,r.toysi_order_id]).toLowerCase().includes(q)));
   const col={unpaid:'var(--warn)',test:'var(--mut)',cancelled:'var(--mut)',returned:'var(--err)',delivered:'var(--ok)'};
   $('#otab').innerHTML='<tr class=mut style="text-align:left"><th>Час</th><th>Пл.</th><th>Постачальник</th><th>№</th><th>Сума</th><th>Оплата</th><th>Стан</th><th>Покупець</th><th>Товари</th></tr>'
    +rows.map(r=>{const its=(r.items||[]).map(i=>esc(i.name||i.code)+' ×'+esc(String(i.qty||'?'))).join('; ');

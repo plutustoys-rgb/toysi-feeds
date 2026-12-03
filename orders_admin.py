@@ -79,7 +79,7 @@ if want_np:
                 got = nova_poshta._call("TrackingDocument", "getStatusDocuments", {"Documents": [{"DocumentNumber": t, "Phone": ""} for t in ttns[i:i + 50]]}) or []
             except Exception as e:
                 np_meta["ok"] = False
-                np_meta["error"] = type(e).__name__ + ": " + str(e)[:80].encode("ascii", "replace").decode()
+                np_meta["error"] = type(e).__name__ + ": " + str(e)[:200]      # json.dumps(ensure_ascii=True) below escapes non-ASCII as \uXXXX, the panel decodes it (was "?" - hid the real NP error, 02.12.2026)
                 break          # the chunks already received are kept (partial data is better than none, but np_meta says it is partial)
             for x in got:
                 info[str(x.get("Number") or "")] = {"np_status": str(x.get("Status") or "")[:80], "np_code": str(x.get("StatusCode") or ""), "np_arrived": str(x.get("ActualDeliveryDate") or "")[:19], "np_scheduled": str(x.get("ScheduledDeliveryDate") or "")[:19]}

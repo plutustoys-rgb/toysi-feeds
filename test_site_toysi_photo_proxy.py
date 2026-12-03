@@ -13,6 +13,8 @@ import os
 import re
 import sys
 import tempfile
+import atexit
+import shutil
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -76,6 +78,7 @@ site_photo_probe.run = lambda idx: None
 
 def build(gate):
     out = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, str(out), True)   # побудова сайту ~18 МБ: не лишати в %TEMP%
     bs.OUT = str(out)
     bs.TOYSI_PHOTO_PROXY = gate
     try:

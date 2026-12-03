@@ -10,6 +10,8 @@ import os
 import re
 import sys
 import tempfile
+import atexit
+import shutil
 import time
 from pathlib import Path
 
@@ -44,6 +46,7 @@ catalog = {str(i): item(i, f"Товар номер {i}", f"Кат{i % 5}", 250 +
 bs.tp.fetch_toysi_catalog = lambda: dict(catalog)
 bs.tp.assert_catalog_size_sane = lambda c, *a, **k: None
 out = Path(tempfile.mkdtemp())
+atexit.register(shutil.rmtree, str(out), True)   # побудова сайту ~18 МБ: не лишати в %TEMP% (03.12.2026: 525 папок = 9 ГБ)
 bs.OUT = str(out)
 PRI_IDS = {"10", "11", "14"}   # 14 = 14 % 7 == 0 → без залишку, але в priority
 bs._sitemap_priority = lambda: (set(PRI_IDS), {"category-kat1.html"})

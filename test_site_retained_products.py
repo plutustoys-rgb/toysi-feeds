@@ -140,6 +140,30 @@ for label, content in (("битий JSON", "{ не json"), ("корінь — с
     out, err = build_with(content)
     chk(f"е: {label} — збірка не впала, жодної retained-картки, є гучне попередження", not (out / "product-9001.html").exists() and "retained_products.json" in err)
 
+# ═══ ж) відсів фільтрами збірки, валідація images, шиплений файл ═══
+ru = dict(GOOD, name="Игрушка детская набор")                  # російська назва — фільтр циклу збірки відсіює; збірка має ГОЛОСНО це назвати
+out, err = build_with({"items": {"9001": GOOD, "9020": ru}})
+chk("ж: російськомовна retained-позиція відсіяна фільтром (сторінки нема)", not (out / "product-9020.html").exists())
+chk("ж: відсіяну називає stderr (9020), звіт «опубліковано 1 із 2»", "9020" in err and "НЕ опубліковано" in err)
+out, err = build_with({"items": {"9001": GOOD}})
+chk("ж: усі опубліковано — без рядка «НЕ опубліковано»", "НЕ опубліковано" not in err and (out / "product-9001.html").exists())
+out, err = build_with({"items": {"9021": dict(GOOD, images=["https://"]), "9022": dict(GOOD, images=["https://x"]), "9023": dict(GOOD, images=["https://host.ua/a b.jpg"]),
+                                  "9024": dict(GOOD, images=['https://host.ua/a"><script>.jpg'])}})
+chk("ж: images лише https://хост/шлях без пробілів/лапок/тегів — усі чотири відкинуті", not any((out / f"product-902{i}.html").exists() for i in (1, 2, 3, 4)))
+chk("ж: у шиплений site/retained_products.json нема імен постачальників і службових приміток",
+    not any(w in (HERE / "site" / "retained_products.json").read_text(encoding="utf-8-sig").lower() for w in ("toysi", "royaltoys", "kiddisvit", "vps", "код,")))
+shipped = HERE / "site" / "retained_products.json"
+if shipped.exists():
+    bs.RETAINED_PRODUCTS_FILE = str(shipped)
+    e2 = io.StringIO()
+    with contextlib.redirect_stderr(e2), contextlib.redirect_stdout(io.StringIO()):
+        got = bs._load_retained_products()
+    chk("ж: шиплений файл проходить без попереджень і дає записи з валідною ціною/фото/категорією",
+        not e2.getvalue() and got and all(v["site_price"] > 0 and v["pictures"] and v["category_name"] and v["stock"] == "0" for v in got.values()))
+    own = [u for v in got.values() for u in v["pictures"]]
+    chk("ж: фото шипленого файлу — наші власні (https://plutustoys.com.ua/retained_img/<id>.jpg) і файл є в репо (JPEG)",
+        own and all(u.startswith("https://plutustoys.com.ua/retained_img/") and (HERE / "site" / "retained_img" / u.rsplit("/", 1)[1]).read_bytes()[:2] == b"ÿØ" for u in own))
+
 print()
 print("ALL OK" if not F else f"FAIL: {len(F)}")
 sys.exit(1 if F else 0)

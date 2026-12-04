@@ -1,6 +1,6 @@
 {
  "_meta": {
-  "що": "картки без залишку заради опублікованих відгуків (власник 04.12.2026); ціна — з останнього замовлення сайту (Код, VPS 04.12); 308180 чекає фото; фото Toysi — через наш проксі /img/t/ (ім'я постачальника у публічному файлі не світимо)",
+  "що": "картки без залишку, що лишаються на сайті заради опублікованих відгуків",
   "дата": "2026-12-04"
  },
  "items": {
@@ -9,8 +9,7 @@
    "site_price": 23,
    "category": "Уцінка",
    "images": [
-    "https://plutustoys.com.ua/img/t/enl_251827.jpg",
-    "https://plutustoys.com.ua/img/t/2/enl_251827.jpg"
+    "https://plutustoys.com.ua/retained_img/251827.jpg"
    ],
    "description": ""
   },
@@ -19,7 +18,7 @@
    "site_price": 211,
    "category": "Сквіші",
    "images": [
-    "https://images.prom.ua/7733798836_w640_h640_skvish-antistress-kubik.jpg"
+    "https://plutustoys.com.ua/retained_img/305989.jpg"
    ],
    "description": ""
   }

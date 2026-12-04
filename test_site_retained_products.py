@@ -162,7 +162,7 @@ if shipped.exists():
         not e2.getvalue() and got and all(v["site_price"] > 0 and v["pictures"] and v["category_name"] and v["stock"] == "0" for v in got.values()))
     own = [u for v in got.values() for u in v["pictures"]]
     chk("ж: фото шипленого файлу — наші власні (https://plutustoys.com.ua/retained_img/<id>.jpg) і файл є в репо (JPEG)",
-        own and all(u.startswith("https://plutustoys.com.ua/retained_img/") and (HERE / "site" / "retained_img" / u.rsplit("/", 1)[1]).read_bytes()[:2] == b"ÿØ" for u in own))
+        own and all(u.startswith("https://plutustoys.com.ua/retained_img/") and (HERE / "site" / "retained_img" / u.rsplit("/", 1)[1]).read_bytes()[:2] == bytes([0xFF, 0xD8]) for u in own))
 
 print()
 print("ALL OK" if not F else f"FAIL: {len(F)}")

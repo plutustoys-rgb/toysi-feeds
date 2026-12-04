@@ -1192,7 +1192,7 @@ def _load_retained_products():
         except (AttributeError, TypeError):
             bad.append(str(k))
             continue
-        out[k] = {"id": k, "name": name, "supplier": "Toysi", "stock": "0", "category_name": cat_name, "pictures": imgs, "site_price": price, "price": price,
+        out[k] = {"id": k, "name": name, "supplier": "Toysi", "stock": "0", "category_name": cat_name, "pictures": imgs, "site_price": price, "price": price, "retained": True,
                   "description": str(v.get("description") or ""), "vendor": str(v.get("vendor") or "")}
     if bad:
         print(f"[build] ⚠ retained_products.json: не опубліковано {len(bad)} позицій (потрібні цифровий id, name, category, site_price>0, images https): {', '.join(bad[:5])}", file=sys.stderr)
@@ -1291,7 +1291,7 @@ def build():
             "photo": toysi_proxy_photo(PHOTO_OVERRIDES.get(str(it.get("id")), public_photo(str(it.get("id")), pics[0]))), "stock": int(it.get("stock") or 0),
             "desc": it.get("description") or "",
             "contribution": contribution,
-            "rt": 1 if str(it.get("id")).startswith(("rt-", "kv-")) else 0, "kv": 1 if str(it.get("id")).startswith("kv-") else 0, "noindex": bool(it.get("rt_noindex")) or NOINDEX_CATEGORIES.get(str(catname or "").strip().casefold()) is True, "dup_of": str(it.get("dup_of") or ""), "kv_dup_of": str(it.get("kv_dup_of") or ""), "src_path": str(it.get("kv_src_path") or ""),
+            "retained": bool(it.get("retained")), "rt": 1 if str(it.get("id")).startswith(("rt-", "kv-")) else 0, "kv": 1 if str(it.get("id")).startswith("kv-") else 0, "noindex": bool(it.get("rt_noindex")) or NOINDEX_CATEGORIES.get(str(catname or "").strip().casefold()) is True, "dup_of": str(it.get("dup_of") or ""), "kv_dup_of": str(it.get("kv_dup_of") or ""), "src_path": str(it.get("kv_src_path") or ""),
             "vendor": (it.get("vendor") or "").strip(), "vendor_code": (it.get("vendor_code") or "").strip(), "barcode": (it.get("barcode") or "").strip(),   # JSON-LD: brand (запасний), gtin (лише валідний штрихкод)
         })
     if _CATEGORY_OVERRIDES:
@@ -6072,6 +6072,10 @@ def write_sitemap(prods, paged, static_urls=None, oos_prods=(), hidden_files=fro
                 seg["k" if p.get("kv") else "rt"].append((f, f, "0.5", "weekly"))   # noindex-картки в sitemap не потрапляють
             continue
         (seg["priority"] if p["id"] in pri_ids else seg["products"]).append((f, f, "0.6", "weekly"))
+    for p in oos_prods:   # ВИНЯТОК (SEO 04.12): лише картки з retained_products.json (без залишку заради опублікованих відгуків) — у sitemap-products, index/follow; інші OOS — нижче, поза sitemap
+        if p.get("retained") and not product_hidden(p):
+            f = product_file(p["id"])
+            seg["products"].append((f, f, "0.6", "weekly"))
     # без залишку (SEO 23.11): сторінка жива (200, OutOfStock), але НЕ в sitemap — карток немає в index.json/каталозі, у GSC 24.10–20.11 вони мали 37 показів і 1 клік, а обхід з'їдають
     # (sitemap-oos.xml 6 537 адрес + 896 адрес priority без залишку). Сегмент "oos" лишається порожнім → файл сегмента видаляється, у sitemap.xml його нема.
     index_items = []

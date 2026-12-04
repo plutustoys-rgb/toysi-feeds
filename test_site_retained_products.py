@@ -4,7 +4,7 @@
 Повний build() на синтетичному каталозі; дані — лише у тимчасових файлах. Перевіряє:
   а) без файлу збірка така сама, як була (позиція не з'являється);
   б) валідна позиція, якої нема у фіді: сторінка product-<id>.html ЖИВА, «Немає в наявності», schema.org/OutOfStock, кнопка вимкнена; блок «Відгуки покупців» і aggregateRating/review з reviews.json;
-  в) така позиція НЕ потрапляє в index.json (каталог/пошук/фіди) і не в sitemap (рішення SEO 23.11 для OOS);
+  в) така позиція НЕ потрапляє в index.json (каталог/пошук/фіди), але Є в sitemap-products (виняток SEO 04.12; звичайні OOS лишаються поза sitemap), без noindex;
   г) якщо id є у фіді — фід головніший (картка в наявності, не retained);
   д) невалідні записи (нема name/category/images/ціни, ціна 0/рядок/bool, нецифровий id) — пропуск з одним зведеним попередженням, збірка не падає;
   е) поламаний JSON / не той корінь — гучне попередження, збірка не падає, жодної retained-картки."""
@@ -46,6 +46,7 @@ CAT = "Сквіші"
 catalog = {}
 for i in range(8):
     catalog[str(101 + i)] = item(101 + i, f"Сквіш {i}", CAT, 100 + i)
+catalog["888"] = item(888, "Звичайний сквіш без залишку", CAT, 160, stock=0)   # звичайний OOS: сторінка жива, але НЕ в sitemap
 catalog["777"] = item(777, "Сквіш у фіді", CAT, 150)           # id є і у фіді, і в retained → фід головніший
 
 bs.tp.fetch_toysi_catalog = lambda: catalog
@@ -113,8 +114,12 @@ chk("б: 9002 — теж жива, відгук ★4", "Все добре." in h
 idx = json.loads(rd(out, "index.json"))
 ids = {str(x["id"]) for x in idx}
 chk("в: 9001 і 9002 НЕ в index.json (каталог/пошук/фіди)", "9001" not in ids and "9002" not in ids)
-sm = "".join(p.read_text(encoding="utf-8") for p in out.glob("sitemap*.xml"))
-chk("в: 9001 і 9002 НЕ в sitemap", "product-9001.html" not in sm and "product-9002.html" not in sm)
+sm_products = (out / "sitemap-products.xml").read_text(encoding="utf-8") if (out / "sitemap-products.xml").exists() else ""
+sm_all = "".join(p.read_text(encoding="utf-8") for p in out.glob("sitemap*.xml"))
+chk("в: 9001 і 9002 — у sitemap-products (виняток SEO 04.12)", "product-9001.html" in sm_products and "product-9002.html" in sm_products)
+chk("в: кожна retained-адреса лише один раз у всіх sitemap", sm_all.count("product-9001.html") == 1 and sm_all.count("product-9002.html") == 1)
+chk("в: звичайний OOS (888) жива сторінка, але НЕ в sitemap", (out / "product-888.html").exists() and "product-888.html" not in sm_all)
+chk("в: retained-сторінка без noindex (index/follow)", 'content="noindex' not in h)
 chk("в: сторінки категорії «Сквіші» не містять 9001", "product-9001.html" not in rd(out, "category-skvishi.html") if (out / "category-skvishi.html").exists() else True)
 h777 = rd(out, "product-777.html")
 chk("г: id є у фіді — фід головніший (у наявності, назва з фіду)", "Сквіш у фіді" in h777 and "schema.org/InStock" in h777 and "Інша назва з retained" not in h777)

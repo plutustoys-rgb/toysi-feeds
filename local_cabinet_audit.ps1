@@ -95,7 +95,8 @@ try {
 #        the external-documents list, downloads any not yet in документи_КОДВ by doc number,
 #        routes by counterparty EDRPOU into the right subfolder. Needs one-time
 #        `python vchasno_cabinet_scraper.py --login` (Google account) before this runs headless.
-& $py vchasno_cabinet_scraper.py
+# 04.12.2026: ВИМКНЕНО. Власник 07.11: автоматизації Вчасно немає (акти перевіряє Код сама в Chrome власника); щоденний headless-вхід давав листи «вхід з нетипової локації».
+# & $py vchasno_cabinet_scraper.py
 
 # 3c-5. Vchasno.EDO act numbers -> KODV book candidates (independent bookkeeping audit
 #       2026-09-17/18: two real gaps - double-counted Prom act, missing 178.97 royalty act -

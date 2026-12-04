@@ -628,6 +628,29 @@ fk = AC([{"confirmed": False, "unknown_status": True, "problems": ["невідо
 with orders_db.get_connection() as c:
     rep7 = rr.process_order(c, get(ac7), SUP, apply=True, deps=fk)
 chk("невідомий статус у кабінеті: НЕ позначено підтвердженим, problems/rt_error, стан rt_ordered", get(ac7)["rt_confirmed_at"] is None and get(ac7)["rt_state"] == "rt_ordered" and rep7["problems"])
+# 03.12.2026: «Новий»/«В обробці» після резерву = очікування менеджера RT, а НЕ збій (юніт не падає, без алерту «звірте вручну»); не підтверджуємо; старше доби або інший невідомий статус — як раніше (проблема)
+import io as _io_w
+import contextlib as _cl_w
+def _wait_case(tag, block, age_h):
+    iid = new_order(tag)
+    with orders_db.get_connection() as c:
+        orders_db.set_rt_state(c, iid, "rt_ordered", rt_order_ref="RT000800" + tag[-3:], toysi_ttn="20451500000" + tag[-3:])
+        c.execute("UPDATE orders SET created_at=? WHERE internal_order_id=?", ((__import__("datetime").datetime.now() - __import__("datetime").timedelta(hours=age_h)).isoformat(timespec="seconds"), iid))
+        c.commit()
+    f = AC([{"confirmed": False, "unknown_status": True, "status_block": block.replace("REF", "RT000800" + tag[-3:]), "problems": ["невідомий"]}])
+    with orders_db.get_connection() as c:
+        r = rr.process_order(c, get(iid), SUP, apply=True, deps=f)
+    return r, get(iid)
+w1, o1 = _wait_case("WT101", "REF 2 шт. Сума замовлення: 169,02 грн Новий", 1)
+chk("статус «Новий» (замовлення 1 год): очікування — problems порожні, rt_error не ставиться, не підтверджено, є запис про очікування", not w1["problems"] and not o1["rt_error"] and o1["rt_confirmed_at"] is None and any("чекаємо" in a for a in w1["actions"]))
+w2, o2 = _wait_case("WT102", "REF 2 шт. Сума замовлення: 169,02 грн В обробці", 2)
+chk("статус «В обробці» (2 год): теж очікування без problems", not w2["problems"] and o2["rt_confirmed_at"] is None)
+w3, o3 = _wait_case("WT103", "REF 2 шт. Сума замовлення: 169,02 грн Новий", 30)
+chk("«Новий» вже 30 год: очікування закінчилось — problems як раніше (збій, не мовчимо)", bool(w3["problems"]) and o3["rt_confirmed_at"] is None)
+w4, o4 = _wait_case("WT104", "REF 2 шт. Сума замовлення: 169,02 грн Повернення", 1)
+chk("інший невідомий статус («Повернення») навіть для свіжого замовлення: problems як раніше", bool(w4["problems"]))
+w5, o5 = _wait_case("WT105", "", 1)
+chk("порожній status_block (нічого не знаємо): problems як раніше", bool(w5["problems"]))
 ac8 = new_order("AC8")
 with orders_db.get_connection() as c:
     orders_db.set_rt_state(c, ac8, "rt_ordered", rt_order_ref="ttn-20451500000008", toysi_ttn="20451500000008")

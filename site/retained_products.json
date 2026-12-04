@@ -1,0 +1,26 @@
+{
+ "_meta": {
+  "що": "картки без залишку, що лишаються на сайті заради опублікованих відгуків",
+  "дата": "2026-12-04"
+ },
+ "items": {
+  "251827": {
+   "name": "Уцінка. Ліхтарик LED на батарейках 90*28*20мм розходить по шву",
+   "site_price": 23,
+   "category": "Уцінка",
+   "images": [
+    "https://plutustoys.com.ua/retained_img/251827.jpg"
+   ],
+   "description": ""
+  },
+  "305989": {
+   "name": "Сквіш антистрес Кубик сира Вазеліновий 5.5cm",
+   "site_price": 211,
+   "category": "Сквіші",
+   "images": [
+    "https://plutustoys.com.ua/retained_img/305989.jpg"
+   ],
+   "description": ""
+  }
+ }
+}

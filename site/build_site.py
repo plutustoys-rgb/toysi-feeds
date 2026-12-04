@@ -1192,7 +1192,7 @@ def _load_retained_products():
         except (AttributeError, TypeError):
             bad.append(str(k))
             continue
-        out[k] = {"id": k, "name": name, "supplier": "Toysi", "stock": "0", "category_name": cat_name, "pictures": imgs, "site_price": price,
+        out[k] = {"id": k, "name": name, "supplier": "Toysi", "stock": "0", "category_name": cat_name, "pictures": imgs, "site_price": price, "price": price,
                   "description": str(v.get("description") or ""), "vendor": str(v.get("vendor") or "")}
     if bad:
         print(f"[build] ⚠ retained_products.json: не опубліковано {len(bad)} позицій (потрібні цифровий id, name, category, site_price>0, images https): {', '.join(bad[:5])}", file=sys.stderr)

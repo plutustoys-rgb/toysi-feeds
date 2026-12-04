@@ -189,7 +189,8 @@ def _rt_waiting_label(status_block, order):
     if lab not in RT_WAIT_LABELS:
         return None
     try:
-        if datetime.fromisoformat(str(order.get("created_at") or "")) < datetime.now() - timedelta(hours=RT_WAIT_MAX_HOURS):
+        _age = datetime.now() - datetime.fromisoformat(str(order.get("created_at") or ""))
+        if _age > timedelta(hours=RT_WAIT_MAX_HOURS) or _age < timedelta(minutes=-10):  # майбутня дата = битий запис → не чекаємо, а сигналізуємо як раніше
             return None
     except Exception:  # noqa: BLE001
         return None

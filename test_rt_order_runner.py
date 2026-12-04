@@ -651,6 +651,12 @@ w4, o4 = _wait_case("WT104", "REF 2 шт. Сума замовлення: 169,02 
 chk("інший невідомий статус («Повернення») навіть для свіжого замовлення: problems як раніше", bool(w4["problems"]))
 w5, o5 = _wait_case("WT105", "", 1)
 chk("порожній status_block (нічого не знаємо): problems як раніше", bool(w5["problems"]))
+w6, o6 = _wait_case("WT106", "REF 2 шт. Сума замовлення: 169,02 грн Новий", 23.9)
+chk("«Новий» 23,9 год: ще очікування", not w6["problems"])
+w7, o7 = _wait_case("WT107", "REF 2 шт. Сума замовлення: 169,02 грн Новий", 24.1)
+chk("«Новий» 24,1 год: очікування закінчилось — problems", bool(w7["problems"]))
+w8, o8 = _wait_case("WT108", "REF 2 шт. Сума замовлення: 169,02 грн Новий", -5)
+chk("created_at у майбутньому (битий запис): не чекаємо вічно — problems як раніше", bool(w8["problems"]))
 ac8 = new_order("AC8")
 with orders_db.get_connection() as c:
     orders_db.set_rt_state(c, ac8, "rt_ordered", rt_order_ref="ttn-20451500000008", toysi_ttn="20451500000008")

@@ -486,5 +486,41 @@ try:
 except ImportError as e:
     print(f"[SKIP] prom_catalog_sync не імпортується в цьому середовищі: {e}")
 
+# --- purge-all (slovo vlasnyka 04.12.2026): bez dokazu "aktyvnykh u fidi", reshta bram diye ---
+os.environ["PROM_RT_CLEANUP"] = "1"
+PL = {f"rt-p{i:02d}": snap(orphan_since=OLD) for i in range(10)}
+setup(dict(PL), feed_kw={"active": []})
+m = Mock({k: card(k) for k in PL})
+chk("PURGE1: без purge_all фід без активних rt- → aborted (як було)", go(m)["status"] == "aborted" and not m.delisted)
+setup(dict(PL), feed_kw={"active": []})
+m = Mock({k: card(k) for k in PL})
+r = go(m, purge_all=True)
+chk("PURGE2: purge_all, усі осиротілі (>50% журналу) → applied, видалено всі 10", r["status"] == "applied" and len(m.delisted) == 10)
+setup({**PL, "rt-young": snap(orphan_since=YOUNG), "rt-nomark": snap()}, feed_kw={"active": []})
+m = Mock({k: card(k) for k in list(PL) + ["rt-young", "rt-nomark"]})
+go(m, purge_all=True)
+chk("PURGE3: молодший за 48 год або без мітки НЕ видаляється навіть у purge_all", "rt-young" not in m.delisted and "rt-nomark" not in m.delisted and len(m.delisted) == 10)
+setup(dict(PL), feed_kw={"active": []})
+m = Mock({k: (card(k, presence="available") if k == "rt-p00" else card(k)) for k in PL})
+go(m, purge_all=True)
+chk("PURGE4: картка, яку Prom показує доступною, НЕ видаляється у purge_all (жива звірка)", "rt-p00" not in m.delisted and len(m.delisted) == 9)
+setup(dict(PL), feed_kw={"active": []})
+m = Mock({k: card(k) for k in PL})
+go(m, orders=lambda: {"rt-p01"}, purge_all=True)
+chk("PURGE5: позиція з не-скасованим замовленням за 60 діб НЕ видаляється у purge_all", "rt-p01" not in m.delisted and len(m.delisted) == 9)
+setup({"100": snap(orphan_since=OLD), **PL}, feed_kw={"active": []})
+m = Mock({k: card(k) for k in PL})
+go(m, purge_all=True)
+chk("PURGE6: Toysi-id (не rt-) недоторкане у purge_all", "100" not in m.delisted and all(i.startswith("rt-") for s in m.lookups for i in s))
+setup(dict(PL), feed_kw={"active": []})
+m = Mock({k: card(k) for k in PL})
+go(m, apply=False, purge_all=True)
+chk("PURGE7: purge_all без apply (dry) нічого не видаляє", not m.delisted)
+os.environ.pop("PROM_RT_CLEANUP", None)
+setup(dict(PL), feed_kw={"active": []})
+m = Mock({k: card(k) for k in PL})
+chk("PURGE8: purge_all з apply без брами PROM_RT_CLEANUP=1 → gate_off, нічого", go(m, purge_all=True)["status"] == "gate_off" and not m.delisted)
+os.environ["PROM_RT_CLEANUP"] = "1"
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

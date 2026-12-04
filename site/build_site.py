@@ -1155,6 +1155,52 @@ def _load_supplier_kv(now=None):
     return out
 
 
+# ── Картки з опублікованими відгуками, яких уже нема у фіді постачальника (власник 04.12.2026: «ми їх робили для просування сайта … залиш товар на сайті з "немає в наявності", але відгук буде») ──
+# Збірка прибирає сторінку товару, щойно його нема у фіді (410) — тоді опублікований відгук (reviews.json) не має де показатися, а aggregateRating/review не потрапляють у розмітку.
+# Файл site/retained_products.json: {"items": {"<id Toysi, лише цифри>": {"name", "site_price" (ціле, грн, >0: остання ціна сайту), "category" (назва категорії сайту), "images": ["https://…", …], "description" (необов'язково)}}}.
+# Кожна така позиція — завжди БЕЗ залишку (stock 0): жива сторінка «Немає в наявності» + schema.org/OutOfStock, у каталог/пошук/фіди/кошик не потрапляє (як усі OOS). Якщо id є у фіді — фід головніший (позицію ігноруємо).
+# Нема файлу — нічого не змінюється. Поламаний файл/запис — ГОЛОСНО в stderr, збірка не падає.
+RETAINED_PRODUCTS_FILE = os.environ.get("RETAINED_PRODUCTS_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "retained_products.json")
+_RETAINED_ID_RX = re.compile(r"[1-9][0-9]{0,11}")
+
+
+def _load_retained_products():
+    """{id: елемент у форматі Toysi (stock 0)} для карток, що лишаються на сайті без залишку заради відгуків. Нема файлу — {}."""
+    try:
+        with open(RETAINED_PRODUCTS_FILE, encoding="utf-8-sig") as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as e:
+        print(f"[build] ⚠ retained_products.json НЕ прочитано ({type(e).__name__}: {e}) — карток без залишку заради відгуків не буде", file=sys.stderr)
+        return {}
+    items = raw.get("items") if isinstance(raw, dict) else None
+    if not isinstance(items, dict):
+        print("[build] ⚠ retained_products.json: очікується {\"items\":{…}} — карток без залишку заради відгуків не буде", file=sys.stderr)
+        return {}
+    out, bad = {}, []
+    for k, v in items.items():
+        try:
+            ok = isinstance(k, str) and _RETAINED_ID_RX.fullmatch(k) and isinstance(v, dict)
+            name = str(v.get("name") or "").strip() if ok else ""
+            cat_name = str(v.get("category") or "").strip() if ok else ""
+            price = v.get("site_price") if ok else None
+            imgs = [u for u in (v.get("images") or []) if isinstance(u, str) and u.startswith("https://")] if ok else []
+            if not (ok and name and cat_name and imgs and isinstance(price, int) and not isinstance(price, bool) and price > 0):
+                bad.append(str(k))
+                continue
+        except (AttributeError, TypeError):
+            bad.append(str(k))
+            continue
+        out[k] = {"id": k, "name": name, "supplier": "Toysi", "stock": "0", "category_name": cat_name, "pictures": imgs, "site_price": price,
+                  "description": str(v.get("description") or ""), "vendor": str(v.get("vendor") or "")}
+    if bad:
+        print(f"[build] ⚠ retained_products.json: не опубліковано {len(bad)} позицій (потрібні цифровий id, name, category, site_price>0, images https): {', '.join(bad[:5])}", file=sys.stderr)
+    if out:
+        print(f"[build] без залишку заради відгуків: {len(out)} карток із retained_products.json")
+    return out
+
+
 def build():
     global SALE_ACTIVE
     _lastmod_reset()
@@ -1188,6 +1234,8 @@ def build():
     _load_rt_name_overrides()   # виправлення назв карток rt- (SEO 20.11)
     cat.update(_load_supplier_kv())   # третій постачальник (KIDDISVIT, Код 17.11): картки «kv-…» за воротами SITE_KV_LIVE=1
     cat.update(_load_supplier_rt())   # другий постачальник (пілот RoyalToys, Код 19.10): картки «rt-…» у ЗАГАЛЬНОМУ каталозі
+    for _rid, _rit in _load_retained_products().items():
+        cat.setdefault(_rid, _rit)   # картки з відгуками, яких уже нема у фіді: лише без залишку; фід головніший (власник 04.12)
     prods = []
     # Товари БЕЗ залишку (рішення Консультанта 11.10.2026, GSC: 7 605 адрес «404» з 8 960 непроіндексованих — це самі зниклі зі складу товари):
     # їхня сторінка НЕ зникає, а лишається живою з «Немає в наявності» + schema.org/OutOfStock. Збираємо окремо: у каталог, категорії, пошук

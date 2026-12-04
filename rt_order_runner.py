@@ -171,6 +171,32 @@ def auto_confirm_enabled() -> bool:
     return os.environ.get("RT_AUTO_CONFIRM") == "1"
 
 
+RT_WAIT_LABELS = ("Новий", "В обробці")      # статуси кабінету до «Очікує оплати»: менеджер RT ще не опрацював резерв
+RT_WAIT_MAX_HOURS = 24                       # довше за добу від створення замовлення — це вже збій, а не очікування (виміряні випадки: 33 хв і ≈4 год)
+
+
+def _rt_waiting_label(status_block, order):
+    """Підпис статусу, якщо це очікування менеджера RT («Новий»/«В обробці») і замовлення молодше RT_WAIT_MAX_HOURS; інакше None (старе поводження: проблема + алерт)."""
+    from datetime import datetime, timedelta
+    import rt_cabinet
+    ref = str(order.get("rt_order_ref") or "")
+    if not status_block or not re.fullmatch(r"RT\d{6,}", ref):
+        return None
+    try:
+        lab = rt_cabinet.parse_order_statuses(status_block, [ref]).get(ref)
+    except Exception:  # noqa: BLE001
+        return None
+    if lab not in RT_WAIT_LABELS:
+        return None
+    try:
+        _age = datetime.now() - datetime.fromisoformat(str(order.get("created_at") or ""))
+        if _age > timedelta(hours=RT_WAIT_MAX_HOURS) or _age < timedelta(minutes=-10):  # майбутня дата = битий запис → не чекаємо, а сигналізуємо як раніше
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    return lab
+
+
 def _confirm_step(conn, d, oid: str, order: dict, rep: dict) -> bool:
     """Резерв → «З балансу». Ідемпотентно: confirm_from_balance діє лише коли статус «Очікує оплати», тож повтор після невідомого результату безпечний (статус уже пішов → already → позначаємо).
     Баланс малий → резерв лишається, 🟠-алерт «поповніть» (раз на 6 год), наступний цикл повторить. Скасовано в кабінеті → manual."""
@@ -210,6 +236,10 @@ def _confirm_step(conn, d, oid: str, order: dict, rep: dict) -> bool:
             pass
         return False
     if res.get("unknown_status"):
+        _wl = _rt_waiting_label(res.get("status_block"), order)
+        if _wl:      # 03.12.2026: «Новий»/«В обробці» одразу після резерву — звичайне очікування менеджера RT (виміряно: 33 хв і ≈4 год до «Очікує оплати»); це НЕ збій: без алерту, без problems (юніт не падає), наступний цикл повторить
+            rep["actions"].append(f"«З балансу»: чекаємо — кабінет RT ще не виставив «Очікує оплати» (статус: {_wl})")
+            return False
         _alert(oid, "rt_unknown_status", f"замовлення RoyalToys {order.get('rt_order_ref')}: статус у кабінеті невідомий для автопідтвердження — звірте й підтвердіть «З балансу» вручну (ТТН {order.get('toysi_ttn')}); автоматика повторить, але не підтвердить мовчки")
     rep["problems"].append(f"підтвердження «З балансу» не вдалось: {res.get('problems')}")
     return False

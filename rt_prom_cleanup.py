@@ -58,6 +58,7 @@ ORDER_PAGE = 100
 ORDER_MAX_PAGES = 200
 MASS_GUARD_FRACTION = 0.5
 MASS_GUARD_MIN_JOURNAL = 4             # журнал <4 записів: «масового» ефекту нема, але кап ≤ половини записів
+PURGE_DAILY_CAP = 2000                 # стеля за добу лише в режимі --purge-all (разове слово власника 04.12.2026)
 DAILY_CAP = 150                        # стеля видалень за добу (мітки часу надгробків)
 STUCK_STATE_FILE = HERE / "rt_prom_cleanup_stuck_state.json"
 STUCK_THRESHOLD = 3                    # N прогонів поспіль, коли Prom відхиляє видалення → виключаємо до наступного дня
@@ -286,7 +287,7 @@ def _product_blocker(rid: str, p: dict, protected: set) -> str | None:
 
 
 # ───────────────────────── головний прогін ─────────────────────────
-def run(apply: bool, lookup, delist_many, now: datetime | None = None, feed_path=None, orders_fetch=None, allow_mass: bool = False) -> dict:
+def run(apply: bool, lookup, delist_many, now: datetime | None = None, feed_path=None, orders_fetch=None, allow_mass: bool = False, purge_all: bool = False) -> dict:
     """lookup(set_of_ids) → (found{id: product}, indeterminate{ids}) — prom_catalog_sync.fetch_prom_products_by_external_ids;
     delist_many(list_of_ids) → (processed[ids], errors{id: msg}) — prom_catalog_sync.deactivate (→ prom_api_client.delist ПО ОДНОМУ з живою GET-звіркою).
     Повертає словник-звіт; status: nothing | dry | applied | aborted | gate_off. Виняток назовні НЕ кидає (збій → aborted + алерт)."""
@@ -305,7 +306,11 @@ def run(apply: bool, lookup, delist_many, now: datetime | None = None, feed_path
         recheck = [i for i, ts in deleted.items() if RT_ID_RE.fullmatch(i) and (_parse_iso(ts) is not None) and (now - _parse_iso(ts)) <= timedelta(days=RECHECK_DAYS)]
         if not listed and not recheck:
             return res
-        active, _all = read_feed_rt(feed_path, now)
+        if purge_all:
+            active, _all = set(), set()                      # слово власника 04.12: усі осиротілі rt- (емісія RT у фіді зупинена → «активних у фіді» нема й не буде); решта брам (48 год, жива звірка, замовлення 60 діб, presence) лишається
+            allow_mass = True
+        else:
+            active, _all = read_feed_rt(feed_path, now)
         cands, why = select_candidates(listed, active, now, min_orphan_hours(), deleted)
         res["candidates"], res["skipped"] = len(cands), why
         J = len(listed)
@@ -358,7 +363,7 @@ def run(apply: bool, lookup, delist_many, now: datetime | None = None, feed_path
             t = _parse_iso(ts)
             return t is not None and (now - t) < timedelta(hours=24)
         deleted_24h = sum(1 for ts in deleted.values() if _age_ok(ts))
-        daily_left = max(0, DAILY_CAP - deleted_24h)
+        daily_left = max(0, (PURGE_DAILY_CAP if purge_all else DAILY_CAP) - deleted_24h)
         cap = min(cap_per_run(), daily_left)
         if J < MASS_GUARD_MIN_JOURNAL:
             cap = min(cap, J // 2)                   # малий журнал: не більше половини записів
@@ -416,6 +421,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Прибирання осиротілих rt-карток у Prom (за замовчуванням --dry: лише перелік, читає Prom API, нічого не пише).")
     ap.add_argument("--apply", action="store_true", help="реально видаляти (потребує PROM_RT_CLEANUP=1)")
     ap.add_argument("--untomb", nargs="+", metavar="ID", help="зняти надгробок(и) rt-id (id знову можна емітувати). Змінює лише файл надгробків, Prom не чіпає, брама не потрібна")
+    ap.add_argument("--purge-all", action="store_true", help="разове прибирання ВСІХ осиротілих rt- без доказу «активних у фіді» (слово власника 04.12.2026; решта брам діє). З --apply потребує PROM_RT_CLEANUP=1; кап за прогін — PROM_RT_CLEANUP_MAX (≤200)")
     ap.add_argument("--allow-mass", action="store_true", help="обійти мас-запобіжник (>50%% журналу) — лише після огляду dry-переліку людиною")
     a = ap.parse_args(argv)
     try:
@@ -435,7 +441,7 @@ def main(argv=None) -> int:
         print("[rt_prom_cleanup] брама PROM_RT_CLEANUP=1 не ввімкнена — --apply відхилено (запускаю лише --dry).", file=sys.stderr)
         return 2
     import prom_catalog_sync as pcs
-    r = run(a.apply, pcs.fetch_prom_products_by_external_ids, pcs.deactivate, allow_mass=a.allow_mass)
+    r = run(a.apply, pcs.fetch_prom_products_by_external_ids, pcs.deactivate, allow_mass=a.allow_mass, purge_all=a.purge_all)
     print(json.dumps({k: v for k, v in r.items() if k != "list"}, ensure_ascii=False))
     return 1 if r["status"] == "aborted" else 0
 

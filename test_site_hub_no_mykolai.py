@@ -113,6 +113,14 @@ for date, season in (("2026-12-02", True), ("2026-12-04", True), ("2026-12-05", 
     desc = re.search(r'<meta name="description" content="([^"]*)"', hub).group(1)
     lead = re.search(r'<p class="gift-hub-lead">Добірки іграшок у наявності: ([^<]*)</p>', hub).group(1)
     chk(f"{tag}: опис і вступ хаба {'з Миколаєм' if season else 'без Миколая, про Новий рік і Різдво'} ({lead!r})", ("Миколая" in lead) == season and ("Миколая" in desc) == season and "Новий рік" in lead and ("Різдво" in lead))
+    # статті-поради: блок «Добірки товарів за темою» (write_porady) — аудит #2545
+    art_slug = "porady-podarunok-na-5-rokiv"
+    pj = {art_slug: {"title": "Подарунок на 5 років", "published": "2026-12-05", "lead": "Вступ.", "sections": [("Питання 1?", "Коротко.", "Текст."), ("Питання 2?", "Коротко 2.", "Абзац."), ("Питання 3?", "Коротко 3.", "Абзац.")], "faq": [("Що?", "Так.")]},
+          ART_MYK: {"title": "Що подарувати на Миколая", "published": "2026-12-05", "lead": "Вступ.", "sections": [("Питання 1?", "Коротко.", "Текст."), ("Питання 2?", "Коротко 2.", "Абзац."), ("Питання 3?", "Коротко 3.", "Абзац.")], "faq": [("Що?", "Так.")]}}
+    bs.GIFT_ARTICLES_BUILT[:] = [(art_slug, "Подарунок на 5 років"), (ART_MYK, "Що подарувати на Миколая")]
+    bs.write_porady(pj, link_ok=None)
+    leaks = [f for f in (art_slug, ART_MYK) for s in MYK if f'href="{s}.html"' in (out / f"{f}.html").read_text(encoding="utf-8")]
+    chk(f"{tag}: у статтях-порадах (write_porady) посилання на Миколая {'є' if season else 'НЕМА'} (знайдено: {leaks})", bool(leaks) == season)
     # чип (вікно «ny» 25.11–31.12; у січні чипа нема взагалі)
     if not date.startswith("2026"):
         continue

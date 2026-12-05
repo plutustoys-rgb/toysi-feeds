@@ -5086,7 +5086,7 @@ def write_porady(porady, link_ok=None):
     """Пише статті-поради; повертає [(файл, пріоритет, частота)] для sitemap. Видимі розділи й FAQ = розмітка (Article, FAQPage, BreadcrumbList); посилання на сторінки подарунків — лише побудовані."""
     GIFT_ARTICLES_BUILT[:] = [(s, porady[s]["title"]) for s in PORADY_SLUGS if s in porady]
     written = []
-    built_gifts = {s: h for s, h, _lb in GIFT_BUILT}
+    built_gifts = {s: h for s, h, _lb in gift_nav_built()}   # «Добірки товарів за темою»: поза сезоном Миколая — без його сторінок (аудит #2545)
     for slug in PORADY_SLUGS:
         if slug not in porady:
             continue

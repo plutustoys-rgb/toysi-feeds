@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Регрес (SEO 25.11, до Миколая 11 днів): сезонні посилання на головній, у шапці й на хабі подарунків — лише ЗБУДОВАНІ сторінки, звичайні <a href>;
-шапка: «Подарунки на Миколая» до 6.12, «Новорічні подарунки» 7.12–31.12; блок 20.11–10.01."""
+шапка: «Подарунки на Миколая» до 4.12, з 5.12 (слово власника 05.12) «Новорічні подарунки» + «Подарунок на Різдво» до 31.12; блок 20.11–10.01."""
 import datetime, re, sys
 from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
@@ -43,12 +43,24 @@ for (y, m, d), want in (((2026, 11, 19), False), ((2026, 11, 20), True), ((2026,
     at(y, m, d)
     chk(f"сезонний блок {d:02d}.{m:02d}: {'є' if want else 'нема'}", (bs.season_strip_html() != "") == want)
 
-for (y, m, d), want in (((2026, 11, 25), "podarunok-na-mykolaia.html"), ((2026, 12, 6), "podarunok-na-mykolaia.html"), ((2026, 12, 7), "novorichnyi-podarunok-dytyni.html"),
+for (y, m, d), want in (((2026, 11, 25), "podarunok-na-mykolaia.html"), ((2026, 12, 4), "podarunok-na-mykolaia.html"), ((2026, 12, 5), "novorichnyi-podarunok-dytyni.html"), ((2026, 12, 7), "novorichnyi-podarunok-dytyni.html"),
                         ((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 1), None), ((2026, 10, 15), None)):
     at(y, m, d)
     h = bs.header_season_html()
     chk(f"шапка {d:02d}.{m:02d}: {want or 'нема посилання'}", (want is None and h == "") or (want is not None and f'href="{want}"' in h and 'class="hseason"' in h))
 
+# слово власника 05.12: з 5.12 Миколай знято з навігації (шапка й блок), натомість Новий рік і Різдво; сторінки Миколая лишаються, повертаємо на наступний сезон
+bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L"), ("podarunok-na-rizdvo", "H", "L")]
+bs.GIFT_ARTICLES_BUILT[:] = [("porady-shcho-podaruvaty-na-mykolaia", "T"), ("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "T")]
+at(2026, 12, 4)
+chk("4.12: у блоці ще Миколай; Різдва в блоці нема", [f for f, _l in bs.season_links()][:2] == ["podarunok-na-mykolaia.html", "novorichnyi-podarunok-dytyni.html"] and "podarunok-na-rizdvo.html" not in [f for f, _l in bs.season_links()])
+at(2026, 12, 5)
+_l5 = [f for f, _l in bs.season_links()]
+chk("5.12: блок без Миколая (ні сторінки, ні порадника), з Новим роком, Різдвом і порадником «Новий рік і Різдво»", "podarunok-na-mykolaia.html" not in _l5 and "porady-shcho-podaruvaty-na-mykolaia.html" not in _l5 and _l5[:2] == ["novorichnyi-podarunok-dytyni.html", "podarunok-na-rizdvo.html"] and "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo.html" in _l5)
+_h5 = bs.header_season_html()
+chk("5.12: шапка — «Новорічні подарунки» і «Подарунок на Різдво», без Миколая", 'href="novorichnyi-podarunok-dytyni.html"' in _h5 and 'href="podarunok-na-rizdvo.html"' in _h5 and "mykolaia" not in _h5 and _h5.count('class="hseason"') == 2)
+bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]
+chk("5.12, а сторінки Різдва не збудовано → лише «Новорічні подарунки» (без 404)", bs.header_season_html().count('class="hseason"') == 1 and "rizdvo" not in bs.header_season_html())
 at(2026, 12, 7)
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L")]
 chk("7.12, а сторінки «Новорічні подарунки» не збудовано → в шапці нічого (не 404)", bs.header_season_html() == "")

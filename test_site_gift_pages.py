@@ -74,7 +74,7 @@ texts = {s: {"intro": f"Вступ для {s}. Другий абзац.\n\nТр�
 tf = Path(tempfile.mkdtemp()) / "gift_pages.json"
 tf.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
 lt = bs._load_gift_texts(str(tf))
-chk("тексти: 19 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 19 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
+chk("тексти: 23 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 23 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
 
 # ── добір ──
 by_slug = {s: r for s, _h, _l, r in bs.GIFT_PAGES}
@@ -403,7 +403,7 @@ kh = (out_sx / "podarunok-na-mykolaia-khlopchyku.html").read_text(encoding="utf-
 chk("хлопчику: H1 «Подарунок на Миколая хлопчику», canonical на себе, не noindex; анкори як на Миколаї", '<h1 class="page">Подарунок на Миколая хлопчику</h1>' in kh and 'rel="canonical" href="https://plutustoys.com.ua/podarunok-na-mykolaia-khlopchyku.html"' in kh and "noindex" not in kh and ("Подарунок на Миколая до 200 грн" in kh or "Подарунок на Миколая дитині 3 роки" in kh))
 chk("вікові 4/6/8/9: anchors на сезонних сторінках", bs.season_anchor("podarunok-na-mykolaia", "Подарунок дитині на 4 роки") == "Подарунок на Миколая дитині 4 роки" and bs.season_anchor("podarunok-na-mykolaia", "Подарунок дитині на 9 років") == "Подарунок на Миколая дитині 9 років")
 chk("вікові 4/6/8/9: сторінки збудовано (товари «від 4/7 років» у діапазонах), вік 8 і 9 не плутаються з 4/6", all(x in sl_sx for x in ("podarunok-na-4-roky", "podarunok-na-6-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv")) and all("від 7 років" in (p_.get("desc") or "") or "від 4 років" in (p_.get("desc") or "") or "від 3 років" in (p_.get("desc") or "") for p_ in _it("podarunok-na-8-rokiv")))
-_SP = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo", "podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
+_SP = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo", "podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci", "novorichnyi-podarunok-khlopchyku", "novorichnyi-podarunok-divchynci", "podarunok-na-rizdvo-khlopchyku", "podarunok-na-rizdvo-divchynci")
 chk("сезонні сторінки (_SEASON_PAGES) і зв'язки статей зі статевими сторінками й новими віковими", set(bs._SEASON_PAGES) == set(_SP) and all("porady-shcho-podaruvaty-na-mykolaia" in bs.PORADY_FOR_GIFT[x] for x in ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci", "podarunok-na-4-roky", "podarunok-na-6-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv")))
 real_t_ = bs._load_gift_texts()
 chk("вікові 4/6/8/9: у FAQ граматично «від N років» (не «від 2 роки»)", all(f"від {n_} років" in str(real_t_[k_]["faq"][1]) for n_, k_ in ((2, "podarunok-na-4-roky"), (4, "podarunok-na-6-rokiv"), (6, "podarunok-na-8-rokiv"), (7, "podarunok-na-9-rokiv"))))

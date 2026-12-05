@@ -323,7 +323,7 @@ def header_socials_html():
 # ── Сезонні посилання (SEO 25.11, до Миколая 11 днів: Миколай/Новий рік мали 0 посилань з головної, позиції 38–67) ──
 # Лише ЗБУДОВАНІ сторінки поточної збірки (немає сторінки → нема посилання, 404 не з'являється). Дати — за Києвом (_today()); збірка щодві години, тож перемикання «Миколай → Новий рік» само.
 SEASON_BLOCK_FROM, SEASON_BLOCK_TO = (11, 20), (1, 10)   # сезонний блок на головній і хабі подарунків: 20.11–10.01 (проміжок через Новий рік)
-SEASON_HEADER_MYKOLAI_TO = (12, 6)                        # шапка: «Подарунки на Миколая» до 6.12 включно
+SEASON_HEADER_MYKOLAI_TO = (12, 4)                        # шапка: «Подарунки на Миколая» до 4.12 включно (слово власника 05.12: «миколай вже ви спізнились, упор на різдво та новий рік» — з 5.12 шапка/блоки ведуть на Новий рік і Різдво; сторінки Миколая лишаються, повернемо на наступний сезон)
 SEASON_HEADER_NY_TO = (12, 31)                            # далі «Новорічні подарунки» до 31.12 включно
 
 
@@ -337,12 +337,18 @@ def season_links():
     """[(файл, підпис)] збудованих сезонних сторінок: подарунки на Миколая / новорічні подарунки / порадник / адвент-календарі / новорічні розмальовки."""
     gifts = {s for s, _h, _lb in GIFT_BUILT}
     out = []
-    if "podarunok-na-mykolaia" in gifts:
+    md = (_today().month, _today().day)
+    myk = not (SEASON_HEADER_MYKOLAI_TO < md <= SEASON_HEADER_NY_TO)   # слово власника 05.12: після 4.12 Миколай із навігації знято (сторінки лишаються)
+    if myk and "podarunok-na-mykolaia" in gifts:
         out.append(("podarunok-na-mykolaia.html", "Подарунки на Миколая"))
     if "novorichnyi-podarunok-dytyni" in gifts:
         out.append(("novorichnyi-podarunok-dytyni.html", "Новорічні подарунки"))
-    if any(s == "porady-shcho-podaruvaty-na-mykolaia" for s, _t in GIFT_ARTICLES_BUILT):
+    if not myk and "podarunok-na-rizdvo" in gifts:
+        out.append(("podarunok-na-rizdvo.html", "Подарунок на Різдво"))
+    if myk and any(s == "porady-shcho-podaruvaty-na-mykolaia" for s, _t in GIFT_ARTICLES_BUILT):
         out.append(("porady-shcho-podaruvaty-na-mykolaia.html", "Що подарувати на Миколая"))
+    if any(s == "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo" for s, _t in GIFT_ARTICLES_BUILT):
+        out.append(("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo.html", "Що подарувати на Новий рік і Різдво"))
     if any(s == "advent-kalendari" for s, _h, _p in SELECTION_BUILT):
         out.append(("advent-kalendari.html", "Адвент-календарі"))
     if any(s == "rozmalovky-novorichni" for s, _h in COLORING_BUILT):
@@ -361,14 +367,15 @@ def season_strip_html():
 
 
 def header_season_html():
-    """Посилання в шапці: «Подарунки на Миколая» до 6.12, потім «Новорічні подарунки» до 31.12 (SEO 25.11). Лише на широких екранах (див. CSS .hseason)."""
+    """Посилання в шапці: «Подарунки на Миколая» до 4.12, потім «Новорічні подарунки» до 31.12 (SEO 25.11). Лише на широких екранах (див. CSS .hseason)."""
     t = _today()
     md = (t.month, t.day)
     gifts = {s for s, _h, _lb in GIFT_BUILT}
     if (11, 1) <= md <= SEASON_HEADER_MYKOLAI_TO and "podarunok-na-mykolaia" in gifts:
         return '<a class="hseason" href="podarunok-na-mykolaia.html">Подарунки на Миколая</a>'
     if SEASON_HEADER_MYKOLAI_TO < md <= SEASON_HEADER_NY_TO and "novorichnyi-podarunok-dytyni" in gifts:
-        return '<a class="hseason" href="novorichnyi-podarunok-dytyni.html">Новорічні подарунки</a>'
+        return ('<a class="hseason" href="novorichnyi-podarunok-dytyni.html">Новорічні подарунки</a>'
+                + ('<a class="hseason" href="podarunok-na-rizdvo.html">Подарунок на Різдво</a>' if "podarunok-na-rizdvo" in gifts else ""))
     return ""
 
 
@@ -4437,6 +4444,10 @@ GIFT_PAGES = (
     ("podarunok-na-rizdvo", "Подарунок на Різдво дитині", "На Різдво", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni")}),   # SEO 01.12: попит «подарунок на різдво дитині»; добірка НЕ повторює товари сторінок Миколая й Нового року
     ("podarunok-na-mykolaia-khlopchyku", "Подарунок на Миколая хлопчику", "Хлопчику", {"pmin": 50, "pmax": 700, "cats": "myk_boy", "not_sex": "f", "not_name": "myk_not_f"}),   # слово власника 05.12 (SEO): добірка ІДЕЙ за категоріями (не твердження «товар для хлопчиків»); виключено пряму вказівку «для дівчат» і жіночі образи в назві
     ("podarunok-na-mykolaia-divchynci", "Подарунок на Миколая дівчинці", "Дівчинці", {"pmin": 50, "pmax": 700, "cats": "myk_girl", "not_sex": "m"}),   # те саме за категоріями дівчат; виключено пряму вказівку «для хлопчиків»
+    ("novorichnyi-podarunok-khlopchyku", "Новорічний подарунок хлопчику", "Хлопчику", {"curated": "novorichnyi-podarunok-khlopchyku"}),   # слово власника 05.12 («миколай вже ви спізнились, упор на різдво та новий рік»): ручна добірка SEO/Копірайтера за id (site/gift_curated.json)
+    ("novorichnyi-podarunok-divchynci", "Новорічний подарунок дівчинці", "Дівчинці", {"curated": "novorichnyi-podarunok-divchynci"}),
+    ("podarunok-na-rizdvo-khlopchyku", "Подарунок на Різдво хлопчику", "Хлопчику", {"curated": "podarunok-na-rizdvo-khlopchyku"}),
+    ("podarunok-na-rizdvo-divchynci", "Подарунок на Різдво дівчинці", "Дівчинці", {"curated": "podarunok-na-rizdvo-divchynci"}),
     ("podarunok-do-100-hrn", "Подарунок дитині до 100 грн", "До 100 грн", {"pmin": 0, "pmax": 100}),
     ("podarunok-do-200-hrn", "Подарунок дитині до 200 грн", "До 200 грн", {"pmin": 0, "pmax": 200}),
     ("podarunok-do-300-hrn", "Подарунок дитині до 300 грн", "До 300 грн", {"pmin": 0, "pmax": 300}),
@@ -4564,8 +4575,60 @@ def _gift_spread(items, n):
     return [items[i] for i in idx]
 
 
+GIFT_CURATED_FILE = os.path.join(OUT, "gift_curated.json")
+
+
+def _load_curated(path=None):
+    """site/gift_curated.json → {slug: {"blocks": [{"h2", "text", "ids": [str]}]}}: ручні добірки за id (SEO/Копірайтер 05.12). Кривий запис пропускаємо ГОЛОСНО."""
+    path = path or GIFT_CURATED_FILE
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as e:
+        print(f"[build] ⚠ gift_curated.json не читається ({e}) — ручні добірки не будуються", file=sys.stderr)
+        return {}
+    out = {}
+    for slug, v in (raw.items() if isinstance(raw, dict) else ()):
+        blocks = []
+        for b in (v.get("blocks") if isinstance(v, dict) and isinstance(v.get("blocks"), list) else []):
+            if isinstance(b, dict) and isinstance(b.get("h2"), str) and isinstance(b.get("text"), str) and isinstance(b.get("ids"), list) and b["h2"].strip() and b["text"].strip():
+                blocks.append({"h2": b["h2"].strip(), "text": b["text"].strip(), "ids": [str(i) for i in b["ids"]]})
+        if blocks:
+            out[slug] = {"blocks": blocks}
+        else:
+            print(f"[build] ⚠ gift_curated.json[{slug}]: нема коректних блоків — запис пропущено", file=sys.stderr)
+    return out
+
+
+def _curated_blocks(prods, slug, curated=None):
+    """[(h2, text, [товари])] ручної добірки slug: лише ЖИВІ товари (у наявності, є фото, ціна > 0, не уцінка); дублі між блоками прибираємо; порожній блок пропускаємо."""
+    cur = (_load_curated() if curated is None else curated).get(slug)
+    if not cur:
+        return []
+    byid = {str(p["id"]): p for p in prods}
+    seen, out = set(), []
+    for b in cur["blocks"]:
+        items = []
+        for i in b["ids"]:
+            p = byid.get(i)
+            if p is None or i in seen:
+                continue
+            if (p.get("stock") or 0) <= 0 or not p.get("photo") or (p.get("price") or 0) <= 0 or _is_markdown_item(p) or p.get("noindex") or product_hidden(p):
+                print(f"[build] ⚠ gift_curated[{slug}]: {i} не придатний (нема в наявності/фото/ціни, уцінка або noindex) — пропущено", file=sys.stderr)
+                continue
+            seen.add(i)
+            items.append(p)
+        if items:
+            out.append((b["h2"], b["text"], items))
+    return out
+
+
 def gift_pick(prods, rule, pool=None):
     """Добірка сторінки подарунків за правилом: з пулу найвигідніших (≤GIFT_POOL_MAX; ≤GIFT_PER_CAT з категорії, без дублів «основи назви») беремо ≤GIFT_SHOW_MAX РІВНОМІРНО за ціною (щоб були і дешеві, і дорожчі); новорічна — спершу «ny»-назви. Правило з bands (Миколай, новорічна) — по цінових смугах (_gift_pick_bands). pool — gift_pool(prods), якщо вже пораховано."""
+    if rule.get("curated"):   # ручна добірка за id (без цінових смуг/виключень пулу)
+        return [p for _h, _t, its in _curated_blocks(prods, rule["curated"]) for p in its]
     ny_rx = None
     if rule.get("ny"):
         ny_rx = next((re.compile(rx, re.I) for k, _l, _s, rx, _f, _la, _eb in HOME_SEASONAL if k == "ny"), None)
@@ -4721,6 +4784,8 @@ def gift_plan(prods, texts=None):
             print(f"[build] ⚠ gift: {slug} — лише {len(items)} товарів за правилом (< {GIFT_MIN_ITEMS}) — сторінку не будуємо", file=sys.stderr)
             continue
         _picked[slug] = [str(p["id"]) for p in items]
+        if rule.get("curated"):
+            _CURATED_CACHE[slug] = _curated_blocks(prods, rule["curated"])
         plan.append((slug, h1, label, rule, items))
     return plan
 
@@ -4734,9 +4799,14 @@ _SEASON_ANCH = {
     "podarunok-na-rizdvo": ("Подарунок на Різдво {p}", "Подарунок на Різдво дитині {a}"),
     "podarunok-na-mykolaia-khlopchyku": ("Подарунок на Миколая {p}", "Подарунок на Миколая дитині {a}"),
     "podarunok-na-mykolaia-divchynci": ("Подарунок на Миколая {p}", "Подарунок на Миколая дитині {a}"),
+    "novorichnyi-podarunok-khlopchyku": ("Новорічний подарунок {p}", "Новорічний подарунок дитині {a}"),
+    "novorichnyi-podarunok-divchynci": ("Новорічний подарунок {p}", "Новорічний подарунок дитині {a}"),
+    "podarunok-na-rizdvo-khlopchyku": ("Подарунок на Різдво {p}", "Подарунок на Різдво дитині {a}"),
+    "podarunok-na-rizdvo-divchynci": ("Подарунок на Різдво {p}", "Подарунок на Різдво дитині {a}"),
 }
 _MYK_SEX_SLUGS = ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
-_SEASON_PAGES = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo") + _MYK_SEX_SLUGS
+_NY_SEX_SLUGS = ("novorichnyi-podarunok-khlopchyku", "novorichnyi-podarunok-divchynci", "podarunok-na-rizdvo-khlopchyku", "podarunok-na-rizdvo-divchynci")
+_SEASON_PAGES = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo") + _MYK_SEX_SLUGS + _NY_SEX_SLUGS
 
 
 def _myk_sex_note(slug):
@@ -4774,6 +4844,28 @@ def mykolai_anchor(h):
     return season_anchor("podarunok-na-mykolaia", h)
 
 
+def _gift_list_inner(slug, rule, items):
+    """Сітка(и) товарів сторінки: звичайна — одна сітка; ручна (rule["curated"]) — блоки <h2> + абзац + сітка в порядку gift_curated.json (items уже відібрано _curated_blocks)."""
+    if not rule.get("curated"):
+        return grid(items, eager_n=min(3, len(items)), badge=True)
+    ids = {str(p["id"]) for p in items}
+    out, first = [], True
+    for h2, text, its in _curated_blocks_cached(slug):
+        its = [p for p in its if str(p["id"]) in ids]
+        if not its:
+            continue
+        out.append(f"<h2>{esc(h2)}</h2><p>{esc(text)}</p>" + grid(its, eager_n=(min(3, len(its)) if first else 0), badge=True))
+        first = False
+    return "".join(out)
+
+
+_CURATED_CACHE = {}   # slug → [(h2, text, [товари])] останнього gift_plan (щоб write_gift_pages не добирав удруге)
+
+
+def _curated_blocks_cached(slug):
+    return _CURATED_CACHE.get(slug, [])
+
+
 def write_gift_pages(prods, texts=None, plan=None):
     """Пише сторінки подарунків і хаб; повертає [(файл, пріоритет, частота)] для sitemap. H1 = запит; вступ і питання-відповіді — з gift_pages.json (видимі, збігаються з FAQPage)."""
     texts = _load_gift_texts() if texts is None else texts
@@ -4798,7 +4890,7 @@ def write_gift_pages(prods, texts=None, plan=None):
             crumbs_html(trail) +
             f'<h1 class="page">{esc(h1)}</h1>'
             f'<div class="gift-intro">{_gift_paras(t["intro"])}</div>'
-            f'<div class="gift-list" id="gift-list" data-list="{GIFT_LIST_NAME}">' + grid(items, eager_n=min(3, len(items)), badge=True) + '</div>'
+            f'<div class="gift-list" id="gift-list" data-list="{GIFT_LIST_NAME}">' + _gift_list_inner(slug, rule, items) + '</div>'
             f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>' + art_html +
             f'<nav class="gift-links" aria-label="Інші добірки подарунків"><h2>Інші добірки подарунків</h2>{_kg_note}<ul>{links}</ul>'
             f'<p><a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a> · <a href="catalog.html">Увесь каталог</a></p></nav>'

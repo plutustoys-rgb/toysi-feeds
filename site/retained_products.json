@@ -76,15 +76,6 @@
    ],
    "description": ""
   },
-  "279941": {
-   "name": "М'яка іграшка \"Стіч\" (24 см) червоний",
-   "site_price": 585,
-   "category": "Персонажі ігор та мультфільмів",
-   "images": [
-    "https://plutustoys.com.ua/retained_img/279941.jpg"
-   ],
-   "description": ""
-  },
   "280705": {
    "name": "Книжка \"Снігові історії : Історія сумної ялинки\" (укр)",
    "site_price": 279,
@@ -115,7 +106,7 @@
   "299133": {
    "name": "Колонка, висота 4 см, магнітна поверхня, підсвічування, Bluetooth, вбудований акумулятор, в коробці (Білий)",
    "site_price": 210,
-   "category": "Гаджети та аксесуари",
+   "category": "Дитячі гаджети",
    "images": [
     "https://plutustoys.com.ua/retained_img/299133.jpg"
    ],
@@ -158,20 +149,11 @@
    "description": ""
   },
   "263385": {
-   "name": "Конструктор Garden Building квіти 144 (детали)",
+   "name": "Конструктор Garden Building квіти 144 (деталі)",
    "site_price": 373,
    "category": "Незвичайні конструктори",
    "images": [
     "https://plutustoys.com.ua/retained_img/263385.jpg"
-   ],
-   "description": ""
-  },
-  "294010": {
-   "name": "Іграшка дитяча \"Газонокосарка\" (ЧОРНА)",
-   "site_price": 497,
-   "category": "Пластикові машинки",
-   "images": [
-    "https://plutustoys.com.ua/retained_img/294010.jpg"
    ],
    "description": ""
   },
@@ -205,7 +187,7 @@
   "299131": {
    "name": "Колонка, висота 4 см, магнітна поверхня, підсвічування, Bluetooth, вбудований акумулятор, в коробці (ФІОЛЕТОВИЙ)",
    "site_price": 210,
-   "category": "Гаджети та аксесуари",
+   "category": "Дитячі гаджети",
    "images": [
     "https://plutustoys.com.ua/retained_img/299131.jpg"
    ],
@@ -427,15 +409,6 @@
    ],
    "description": ""
   },
-  "229509": {
-   "name": "Ксилофон деревʼяний \"Wooden Xylophone\"",
-   "site_price": 522,
-   "category": "Музичні інструменти",
-   "images": [
-    "https://plutustoys.com.ua/retained_img/229509.jpg"
-   ],
-   "description": ""
-  },
   "300841": {
    "name": "Повітряні кульки фольговані набір \"Тачки Блискавка МакВін / McQueen\" 5 шт.=1 шт. * 66 см + 4 шт. * 45 см",
    "site_price": 120,
@@ -538,7 +511,7 @@
   "293932": {
    "name": "Лялька русалка \"Mermaid\" 30см (БЛАКИТНА)",
    "site_price": 148,
-   "category": "Ляльки",
+   "category": "Ляльки + лялькові набори",
    "images": [
     "https://plutustoys.com.ua/retained_img/293932.jpg"
    ],
@@ -550,15 +523,6 @@
    "category": "Незвичайні конструктори",
    "images": [
     "https://plutustoys.com.ua/retained_img/302711.jpg"
-   ],
-   "description": ""
-  },
-  "303933": {
-   "name": "Фігурка \"K-POP Demon Hunters: JINU\"",
-   "site_price": 172,
-   "category": "Інші герої",
-   "images": [
-    "https://plutustoys.com.ua/retained_img/303933.jpg"
    ],
    "description": ""
   },
@@ -736,7 +700,7 @@
   "249138": {
    "name": "Лялька з аксесуарами (14 см), декоративні елементи, фігурки",
    "site_price": 414,
-   "category": "Ляльки",
+   "category": "Ляльки + лялькові набори",
    "images": [
     "https://plutustoys.com.ua/retained_img/249138.jpg"
    ],
@@ -973,15 +937,6 @@
    "category": "Пластикові машинки",
    "images": [
     "https://plutustoys.com.ua/retained_img/283988.jpg"
-   ],
-   "description": ""
-  },
-  "280032": {
-   "name": "Слинявчик силіконовий \"Діно\", МАЛИНОВИЙ",
-   "site_price": 236,
-   "category": "Нагрудники та слинявчики",
-   "images": [
-    "https://plutustoys.com.ua/retained_img/280032.jpg"
    ],
    "description": ""
   },

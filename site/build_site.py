@@ -1508,7 +1508,10 @@ def build():
     has_nabory = write_nabory(toysi_prods)
     WINTER_LINKS[:] = [(f"category-{cat_slug[c]}.html", (_CATEGORY_SEO.get(cat_slug[c]) or {}).get("h1") or c) for c in WINTER_CATEGORIES if c in cat_list and cats.get(c) and not category_hidden(c)]   # SEO 18.11: блок «Новорічне для дому» (лише існуючі непорожні категорії)
     _porady_ok = {product_file(p["id"]) for p in prods} | set(paged) | {f"{s_}.html" for s_, _h, _lb in GIFT_BUILT} | {f"{s_}.html" for s_ in _porady} | {"catalog.html", GIFT_HUB_FILE}   # куди стаття може вести (ця збірка їх записала)
+    PORADY_LINKS_DROPPED[:] = []
     gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan)
+    if PORADY_LINKS_DROPPED:
+        print(f"⚠️ статті-поради: посилання на відсутні сторінки (лишено лише анкор): {sorted(set(PORADY_LINKS_DROPPED))}", file=sys.stderr)
     # 5) кошик + checkout + сторінка подяки
     _pop_picks = _demand_ok(toysi_prods)[:6]   # «Популярне зараз» для порожнього кошика й сторінки помилки (один розрахунок)
     write_cart(_cart_addons(toysi_prods), picks=_pop_picks)

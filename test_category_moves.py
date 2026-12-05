@@ -481,7 +481,7 @@ if os.environ.get("CATMOVES_LIVE") == "1":
         if _orph:
             live.append(f"живий index.json: {len(_orph)} товарів у наявності в старих категоріях БЕЗ перенесення: {_orph[:12]}")
         if _rt:
-            live.append(f"живий index.json: {len(_rt)} rt-карток у старих категоріях (перенесення за id на rt- не діє — потрібен rt_category_map.json): {_rt[:12]}")
+            live.append(f"живий index.json: {len(_rt)} rt-карток у старих категоріях (категорію rt- задає rt_category_map.json; перенесення за id через category_overrides.json діє і для rt-/kv- з 05.12 — додай запис і сюди): {_rt[:12]}")
         print(f"[{'OK ' if not live else 'FAIL'}] живий index.json ({len(_idx)} записів, у старих категоріях {len(_in_old)}): "
               f"{'усі товари старих категорій мають перенесення' if not live else '; '.join(live)}")
     except Exception as _e:  # noqa: BLE001 — увімкнена жива перевірка без даних = провал, а не тиша

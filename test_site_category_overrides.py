@@ -4,7 +4,7 @@
 Інваріанти:
 (1) запис {id: назва існуючої категорії} переносить картку: index.json (c), сторінка нової категорії містить товар, стара — ні, крихти/категорія на сторінці товару нові;
 (2) відкидаються ГОЛОСНО (товар лишається у своїй категорії): id не з цифр, цілі нема серед категорій сайту (нових категорій не створюємо), ціль прихована (NOINDEX_CATEGORIES), значення не рядок; службові ключі «_…» ігноруються;
-(3) rt-картки не чіпаємо; перенесення в ту саму категорію — не рахується застосованим;
+(3) з 05.12 (SEO) перенесення діє і для карток RoyalToys («rt-…») та KIDDISVIT («kv-<цифри>»); некоректні ключі («rt-» з великих/спецсимволів, «kv-abc») відкидаються; перенесення в ту саму категорію — не рахується застосованим;
 (4) без файла/порожній файл — поведінка як раніше (жодних змін)."""
 import contextlib
 import io
@@ -135,9 +135,38 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err3)
     bs.build()
 chk("зіпсований JSON: збірка не падає, товари на місці, у stderr є причина", (out3 / "product-60.html").exists() and "category_overrides.json" in err3.getvalue())
 
+# SEO 05.12: category_overrides діють і для карток RoyalToys (rt-…) та KIDDISVIT (kv-…) — раніше їх свідомо пропускали
+def _sup(pid, name, cat, supplier):
+    return {"id": pid, "name": name, "description": "Опис товару достатньої довжини для картки сайту, понад сорок символів.", "vendor": "T", "vendor_code": "", "category_name": cat,
+            "pictures": [f"https://sup.example/{pid}.jpg"], "stock": 5, "site_price": 300, "rt_cost": 100, "supplier": supplier, "price": 300, "rt_noindex": False, "dup_of": "", "kv_dup_of": ""}
+
+
+_rt_items = {"rt-9001": _sup("rt-9001", "Автомодель Тестова", "Розмальовки", "royaltoys"), "rt-9003": _sup("rt-9003", "Автомодель Друга", "Розмальовки", "royaltoys")}
+_kv_items = {"kv-9002": _sup("kv-9002", "Іграшка Тестова", "Металеві моделі", "kiddisvit")}
+_old_rt, _old_kv = bs._load_supplier_rt, bs._load_supplier_kv
+bs._load_supplier_rt = lambda now=None: dict(_rt_items)
+bs._load_supplier_kv = lambda now=None: dict(_kv_items)
+try:
+    _o0, _ = build_with(None, "rtkv_none")
+    _i0 = {x["id"]: x for x in json.loads((_o0 / "index.json").read_text(encoding="utf-8"))}
+    chk("rt/kv без файла перекриттів: картки у своїх категоріях (фікстура працює)", _i0.get("rt-9001", {}).get("c") == "Розмальовки" and _i0.get("kv-9002", {}).get("c") == "Металеві моделі")
+    _ov = {"rt-9001": "Металеві моделі", "kv-9002": "Розмальовки", "rt-9003": "Розмальовки", "RT-9001": "Розмальовки", "rt-9 1": "Розмальовки", "kv-abc": "Розмальовки", "kv-": "Розмальовки"}
+    _o1, _e1 = build_with(_ov, "rtkv")
+    _i1 = {x["id"]: x for x in json.loads((_o1 / "index.json").read_text(encoding="utf-8"))}
+    chk("rt-9001 → «Металеві моделі», kv-9002 → «Розмальовки» (index.json c)", _i1["rt-9001"]["c"] == "Металеві моделі" and _i1["kv-9002"]["c"] == "Розмальовки")
+    chk("rt-9003 (та сама категорія) лишається, нічого не ламається", _i1["rt-9003"]["c"] == "Розмальовки")
+    _met, _roz = cat_file(_o1, "metalevi-modeli"), cat_file(_o1, "rozmalovky")
+    chk("сторінки категорій: rt-9001 нема в «Розмальовки»; kv-9002 є в «Розмальовки» і нема в «Металеві моделі»",
+        bs.product_file("rt-9001") not in _roz and bs.product_file("kv-9002") in _roz and bs.product_file("kv-9002") not in _met)
+    _pp = (_o1 / bs.product_file("rt-9001")).read_text(encoding="utf-8")
+    chk("сторінка rt-картки: категорія «Металеві моделі» (блок і крихти)", 'class="cat">Металеві моделі<' in _pp and "Розмальовки" not in _pp.split("<h1")[0].split('aria-label="Хлібні крихти"')[-1])
+    chk("некоректні ключі («RT-9001», «rt-9 1», «kv-abc», «kv-») відкинуто голосно, збірка не впала", "category_overrides.json" in _e1 and "відкинуто" in _e1 and len(_i1) >= len(_i0))
+finally:
+    bs._load_supplier_rt, bs._load_supplier_kv = _old_rt, _old_kv
+
 # файл у репо
 repo = json.loads((HERE / "site" / "category_overrides.json").read_text(encoding="utf-8-sig"))
-chk("site/category_overrides.json у репо: об'єкт, усі ключі або службові, або цифрові id, значення — рядки", isinstance(repo, dict) and all(k.startswith("_") or (re.fullmatch(r"[0-9]{1,12}", k) and isinstance(v, str) and v.strip()) for k, v in repo.items()))
+chk("site/category_overrides.json у репо: об'єкт, усі ключі або службові, або цифрові id Toysi / rt-… / kv-<цифри>, значення — рядки", isinstance(repo, dict) and all(k.startswith("_") or (bs._CATEGORY_OVERRIDE_ID_RX.fullmatch(k) and isinstance(v, str) and v.strip()) for k, v in repo.items()))
 
 print()
 if F:

@@ -1274,7 +1274,7 @@ def build():
         name = apply_rt_name_override(it.get("id"), name)   # rt_name_overrides.json: rt-… і числові id Toysi (SEO 28.11); застосовується лише при збігу from
         catname = it.get("category_name") or "Інше"
         _cat_ov = _CATEGORY_OVERRIDES.get(str(it.get("id")))
-        if _cat_ov and not str(it.get("id")).startswith(("rt-", "kv-")) and _cat_ov != catname:
+        if _cat_ov and _cat_ov != catname:
             catname = _cat_ov   # перенесення в іншу категорію сайту (category_overrides.json)
             _cat_ov_applied += 1
         # Каталог ПОВНИЙ відповідно до Toysi (рішення власника 2026-10-05): без відсікань за ціною чи категорією
@@ -2628,13 +2628,14 @@ def _reviews_html(rv):
 
 
 # ── Перекриття категорії окремого Toysi-товару (SEO 23.10): у категоріях є чужі товари (аудит: «Металеві моделі» — чашки, шахи), а категорія береться з поля постачальника (`category_name`), тож перенесення робимо ДАНИМИ ──
-# site/category_overrides.json {"<id Toysi, лише цифри>": "<ТОЧНА назва категорії, що вже є на сайті>"}; ключі з «_» службові. Застосовується під час збору картки: index.json, сторінки категорій, крихти, sitemap, noindex.
-# Не довіряємо даним: id лише цифри (rt-картки не чіпаємо); ціль мусить бути назвою категорії, що вже має сторінку в ЦІЙ збірці (є хоч один товар у наявності: категорія лише з OOS нової сторінки не створює), і не з NOINDEX_CATEGORIES; інакше запис пропускається ГОЛОСНО, товар лишається у своїй категорії.
+# site/category_overrides.json {"<id Toysi (цифри) | rt-<id> RoyalToys | kv-<цифри> KIDDISVIT>": "<ТОЧНА назва категорії, що вже є на сайті>"}; ключі з «_» службові. Застосовується під час збору картки: index.json, сторінки категорій, крихти, sitemap, noindex.
+# Не довіряємо даним: id лише цифри Toysi, «rt-…» або «kv-<цифри>» (з 05.12, SEO); ціль мусить бути назвою категорії, що вже має сторінку в ЦІЙ збірці (є хоч один товар у наявності: категорія лише з OOS нової сторінки не створює), і не з NOINDEX_CATEGORIES; інакше запис пропускається ГОЛОСНО, товар лишається у своїй категорії.
 # Нових категорій цим файлом не створюємо (нова категорія = нова сторінка). Фіди Google/Meta/Bing і маркетплейси беруть категорію іншим шляхом і не змінюються.
 # ВИНЯТОК із «нових категорій не створюємо» (рішення власника 28.10: ігри 18+ і 16+ — в ОКРЕМУ категорію): перелік назв, які ДОЗВОЛЕНО створити цим файлом (категорія з'являється, коли хоч один товар у наявності на неї вказує). Нова назва = рішення власника + рядок тут.
 NEW_CATEGORIES_ALLOWED = ("Ігри 16+ та 18+",)
 _CATEGORY_OVERRIDES_FILE = os.path.join(_HERE, "category_overrides.json")
 _CATEGORY_OVERRIDES = {}
+_CATEGORY_OVERRIDE_ID_RX = re.compile(r"[0-9]{1,12}|rt-[0-9A-Za-z_]{1,40}|kv-[0-9]{1,12}")   # SEO 05.12: крім числових id Toysi — і RoyalToys (rt-…), і KIDDISVIT (kv-…); виняток «rt-/kv- не чіпаємо» був випадковим (#1694 лише дописав kv-)
 
 # Точкові виправлення назв карток RoyalToys (SEO 20.11): site/rt_name_overrides.json {"rt-<id>": {"from": назва постачальника, "to": назва для сайту}}.
 # Застосовується лише коли назва постачальника (після нормалізації) дорівнює from: постачальник виправив/змінив назву — WARN у збірці, лишається його назва. id «rt-…» і (з 28.11, SEO) числові id Toysi.
@@ -2693,7 +2694,7 @@ def _load_category_overrides(known_categories):
     for k, v in data.items():
         if isinstance(k, str) and k.startswith("_"):
             continue
-        if isinstance(k, str) and re.fullmatch(r"[0-9]{1,12}", k) and isinstance(v, str) and (v.strip() in known_categories or v.strip() in NEW_CATEGORIES_ALLOWED) and not category_hidden(v):
+        if isinstance(k, str) and _CATEGORY_OVERRIDE_ID_RX.fullmatch(k) and isinstance(v, str) and (v.strip() in known_categories or v.strip() in NEW_CATEGORIES_ALLOWED) and not category_hidden(v):
             _CATEGORY_OVERRIDES[k] = v.strip()
         else:
             bad.append(str(k)[:20])

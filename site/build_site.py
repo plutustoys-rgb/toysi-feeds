@@ -3782,10 +3782,13 @@ def write_product(p, related=None, cat_slug=None, related_title="Додайте 
     # тож перший екран мобільного (фото, ціна, бейджі, закріплена панель «У кошик») не зміщується. Нема тексту — розмітка рівно як була.
     prod_text_html = _product_text_html(p["id"])
     _rv = _REVIEWS.get(str(p["id"])) or []   # ≤REVIEWS_SHOW_MAX уже відібраних; ті самі записи — і блок, і JSON-LD
+    # SEO 05.12: наш (перевірений) текст — ПЕРШИМ у блоці «Опис», далі опис постачальника; нічого не видаляємо. Характеристики — окремим блоком нижче.
     if prod_text_html and specs_html:
-        desc_block = (f'<div class="desc"><h2>Опис</h2>{desc_html}</div>' + prod_text_html + f'<div class="desc specs">{specs_html}</div>')
+        desc_block = (f'<div class="desc"><h2>Опис</h2>{prod_text_html}{desc_html}</div>' + f'<div class="desc specs">{specs_html}</div>')
+    elif prod_text_html:
+        desc_block = f'<div class="desc"><h2>Опис</h2>{prod_text_html}{desc_html}</div>'
     else:
-        desc_block = f'<div class="desc"><h2>Опис</h2>{desc_html}{specs_html}</div>' + prod_text_html
+        desc_block = f'<div class="desc"><h2>Опис</h2>{desc_html}{specs_html}</div>'
     # Головне фото = LCP картки: fetchpriority=high каже браузеру тягнути його першим (решта фото сторінки — loading=lazy).
     # width/height не ставимо: розмір оригіналу toysi.ua невідомий, а місце під кадр вже резервує `.photo img{aspect-ratio:1/1}` у styles.css.
     photo = (f'<img src="{esc(p["photo"])}" alt="{esc(p["name"])}" width="800" height="800" fetchpriority="high" decoding="async">'

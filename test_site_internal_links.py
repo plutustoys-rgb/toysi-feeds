@@ -161,6 +161,9 @@ h40 = rd("product-40.html")
 chk("А: довгий текст (901 символ) усе одно показано", "prod-text" in h40)
 h600 = rd("product-600.html")
 chk("А: OOS-сторінка теж показує текст (SEO-цінність) і лишається OutOfStock", "prod-text" in h600 and "Текст для сторінки без залишку." in h600 and "schema.org/OutOfStock" in h600)
+i_sup = h500.index("<p>Опис товару достатньої довжини")
+chk("SEO 05.12: у блоці «Опис» наш текст ПЕРШИМ, далі опис постачальника (нічого не видалено), потім характеристики; без нашого тексту порядок як був",
+    i_desc < i_text < i_sup < i_specs and "Опис товару достатньої довжини" in h500 and rd("product-13.html").index("<h2>Опис</h2>") < rd("product-13.html").index("<p>Опис товару достатньої довжини"))
 h14 = rd("product-14.html")
 chk("А: без характеристик Toysi: текст просто під описом (один блок desc, без desc specs), перед «Схожими»",
     h14.index('<div class="desc">') < h14.index('<div class="prod-text">') < h14.index('<section class="related">') and 'class="desc specs"' not in h14)

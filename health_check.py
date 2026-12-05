@@ -486,8 +486,26 @@ def check_temp(ctx):
     return []
 
 
+LOCAL_DISK_FULL_PCT = DISK_FULL_PCT   # той самий поріг, що для VPS (95 %): 05.12.2026 C: ноутбука був 98 % (вільно 3,6 ГБ), 0 байт о 14:03 — падали тести й збірки, перевірки диска ноутбука не було
 
-CHECKS = (("vps", check_vps), ("artifacts", check_artifacts), ("tasks", check_tasks), ("local_journal", check_local_journal), ("critical", check_critical), ("seo_metrics", check_seo_metrics), ("temp", check_temp))
+
+def check_local_disk(ctx):
+    """Вільне місце на системному диску ноутбука (shutil.disk_usage). Лише читає."""
+    import shutil
+    root = os.environ.get("SystemDrive", "C:") + "\\"
+    try:
+        u = shutil.disk_usage(root)
+    except OSError as e:
+        return [issue("local:disk_unreadable", "warn", f"диск ноутбука не прочитано: {e}", "", "перевірити диск вручну")]
+    pct = round(u.used * 100 / u.total, 1) if u.total else 0
+    if pct >= LOCAL_DISK_FULL_PCT:
+        return [issue("local:disk", "crit", f"диск {root} ноутбука заповнений на {pct}% (вільно {u.free / 1024**3:.1f} ГБ з {u.total / 1024**3:.0f})",
+                      "на повному диску падають тести, збірки й запис файлів агентів",
+                      "python temp_janitor.py --apply; великі файли користувача (Завантаження, інсталятори) — лише зі словом власника", owner=False)]
+    return []
+
+
+CHECKS = (("vps", check_vps), ("artifacts", check_artifacts), ("tasks", check_tasks), ("local_journal", check_local_journal), ("critical", check_critical), ("seo_metrics", check_seo_metrics), ("temp", check_temp), ("local_disk", check_local_disk))
 
 
 def _run_one(ctx, name, fn):

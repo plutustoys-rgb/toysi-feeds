@@ -385,7 +385,9 @@ chk("дівчинці: лише категорії дівчачого списк
     and max(__import__("collections").Counter(p_["category"] for p_ in _it("podarunok-na-mykolaia-divchynci")).values()) <= 2
     and "Пупс для хлопчиків «Х»" not in _gn and "Рюкзак шкільний" not in _gn)
 chk("_cat_key: регістр і апострофи (М'які / Мʼякі / М’які) не мають значення", bs._cat_key("М'які іграшки") == bs._cat_key("Мʼякі іграшки") == bs._cat_key("М’які ІГРАШКИ"))
-chk("картка: сторінки Миколая «хлопчику/дівчинці» не трапляють у budget-колекції (правило 50–700 раніше хибно підходило)", all(slug not in [x[2] for x in bs.COLLECTION_RULES["budget"]] for slug in ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")))
+bs._set_collection_rules(pl_sx, [], [])
+chk("картка: сторінки Миколая «хлопчику/дівчинці» не потрапляють у budget-колекції (правило 50–700 раніше хибно підходило); бюджетні сторінки там є",
+    bool(bs.COLLECTION_RULES["budget"]) and all(slug not in [x[2] for x in bs.COLLECTION_RULES["budget"]] for slug in ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")))
 bs.write_gift_pages(sx, lt)
 mk2 = (out_sx / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
 chk("Миколай: речення «Окремі добірки» з посиланнями на обидві сторінки (є в побудованих)", "Окремі добірки:" in mk2 and 'href="podarunok-na-mykolaia-khlopchyku.html">подарунок на Миколая хлопчику</a>' in mk2 and 'href="podarunok-na-mykolaia-divchynci.html">подарунок на Миколая дівчинці</a>' in mk2)

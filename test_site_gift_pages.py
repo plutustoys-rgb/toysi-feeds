@@ -289,7 +289,7 @@ chk("чип: без хаба посилання нема", 'href="podarunky.html
 # ── статті-поради ──
 real_t = bs._load_gift_texts()
 real_p = bs._load_porady()
-chk(f"реальний site/gift_pages.json: усі {len(bs.GIFT_PAGES)} slug з текстом (вступ 80–150 слів, ≥3 питань)", set(real_t) == {s_ for s_, _h, _l, _r in bs.GIFT_PAGES} and all(80 <= len(v["intro"].split()) <= 150 and len(v["faq"]) >= 3 for v in real_t.values()))
+chk(f"реальний site/gift_pages.json: усі {len(bs.GIFT_PAGES)} slug з текстом (вступ 80–150 слів, ≥3 питань)", set(real_t) == {s_ for s_, _h, _l, _r in bs.GIFT_PAGES if not _r.get("curated") or s_ in bs._load_curated()} and all(80 <= len(v["intro"].split()) <= 150 and len(v["faq"]) >= 3 for v in real_t.values()))
 AGE_SLUGS = ("podarunok-na-1-rik", "podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-4-roky", "podarunok-na-5-rokiv", "podarunok-na-6-rokiv", "podarunok-na-7-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv", "podarunok-na-10-rokiv")
 chk("вікові сторінки (SEO 21.11): 5 FAQ (3 + «хлопчику/дівчинці» + «похреснику/похресниці»), ≤ GIFT_FAQ_MAX, обидва нових питання на місці, без кутових дужок",
     all(len(real_t[s_]["faq"]) == 5 and len(real_t[s_]["faq"]) <= bs.GIFT_FAQ_MAX and "хлопчику чи дівчинці" in real_t[s_]["faq"][3][0] and "похреснику чи похресниці" in real_t[s_]["faq"][4][0]

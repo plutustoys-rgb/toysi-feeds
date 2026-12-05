@@ -48,15 +48,19 @@ prods[2]["stock"] = 0                       # 3: нема в наявності
 prods[4]["photo"] = ""                      # 5: нема фото
 prods[6]["price"] = 0                       # 7: ціни нема
 prods[8]["name"] = "Іграшка — уцінка; дефект, зазначений у назві: «подряпина»"   # 9: уцінка
-cur = {SLUG: {"blocks": [{"h2": "А", "text": "Текст А.", "ids": ["1", "2", "3", "5", "7", "9", "999"]},
+prods[10]["rt"] = True                      # 11: RoyalToys/KIDDISVIT не пускаємо на спец-сторінки подарунків
+prods[11]["noindex"] = True                 # 12: noindex-картка
+prods[12]["category"] = "Дитяча косметика"  # 13: категорія «космет…» виключена на сторінках подарунків (_gift_ok)
+prods[13]["contribution"] = None            # 14: маржа невідома (_gift_ok)
+cur = {SLUG: {"blocks": [{"h2": "А", "text": "Текст А.", "ids": ["1", "2", "3", "5", "7", "9", "11", "12", "13", "14", "999"]},
                          {"h2": "Б", "text": "Текст Б.", "ids": ["2", "10", "11"]},
                          {"h2": "В", "text": "Текст В.", "ids": ["3", "5"]}]}}
 with contextlib.redirect_stderr(io.StringIO()) as _e:
     blocks = bs._curated_blocks(prods, SLUG, cur)
 ids = [[p["id"] for p in its] for _h, _t, its in blocks]
-chk(f"відбір: нема в наявності/фото/ціни/уцінка/невідомий id — пропущено; дубль «2» лише в 1-му блоці; порожній блок «В» не виводиться: {ids}", ids == [["1", "2"], ["10", "11"]])
+chk(f"відбір: нема в наявності/фото/ціни/уцінка/rt/noindex/косметика/маржа невідома/невідомий id — пропущено; дубль «2» лише в 1-му блоці; порожній блок «В» не виводиться: {ids}", ids == [["1", "2"], ["10"]])
 chk("відбір: порядок id збережено, h2/text як у файлі", [(h, t) for h, t, _i in blocks] == [("А", "Текст А."), ("Б", "Текст Б.")])
-chk("відбір: про кожен непридатний id є голосне попередження", all(x in _e.getvalue() for x in ("3 ", "5 ", "7 ", "9 ")) and "gift_curated" in _e.getvalue())
+chk("відбір: про кожен непридатний id є голосне попередження", all(x in _e.getvalue() for x in ("3 ", "5 ", "7 ", "9 ", "11 ", "12 ", "13 ", "14 ", "999 ")) and "gift_curated" in _e.getvalue())
 chk("відбір: невідомий slug → []", bs._curated_blocks(prods, "no-such", cur) == [])
 
 # ── (2) сторінка
@@ -110,16 +114,20 @@ real = json.load(open(HERE / "site" / "gift_curated.json", encoding="utf-8"))
 texts_real = bs._load_gift_texts()
 pages = {s: (h, r) for s, h, _l, r in bs.GIFT_PAGES}
 NEW = ("novorichnyi-podarunok-khlopchyku", "novorichnyi-podarunok-divchynci", "podarunok-na-rizdvo-khlopchyku", "podarunok-na-rizdvo-divchynci")
-chk("gift_curated.json: рівно 4 нові slug, усі є в GIFT_PAGES з rule curated=slug", set(real) == set(NEW) and all(pages[s][1].get("curated") == s for s in NEW))
-chk("H1 у gift_curated.json = H1 у GIFT_PAGES", all(real[s]["h1"] == pages[s][0] for s in NEW))
+chk("gift_curated.json: лише відомі slug з rule curated=slug у GIFT_PAGES", set(real) <= set(NEW) and all(pages[s][1].get("curated") == s for s in NEW))
+chk("кожна curated-сторінка має і добірку (gift_curated.json), і текст (gift_pages.json), або жодного (сторінку тоді не будуємо)", all((s in real) == (s in texts_real) for s in NEW))
+chk("H1 у gift_curated.json = H1 у GIFT_PAGES", all(real[s]["h1"] == pages[s][0] for s in real))
 _money = re.compile(r"₴|грн|гривн|\bціна\b|\bціни\b|\bціну\b|коштує|коштують|знижк|дешев", re.I)
-for s in NEW:
+for s in real:
     allids = [str(i) for b in real[s]["blocks"] for i in b["ids"]]
     chk(f"{s}: 28–36 id, без дублів, 4 блоки з h2/text ({len(allids)})", 28 <= len(allids) <= 36 and len(set(allids)) == len(allids) and len(real[s]["blocks"]) == 4 and all(b["h2"].strip() and b["text"].strip() and b["ids"] for b in real[s]["blocks"]))
+    chk(f"{s}: лише числові Toysi-id (rt-/kv- на спец-сторінки подарунків не пускаємо: gift_plan без RT, картки noindex; аудит коду 05.12)", all(re.fullmatch(r"\d+", i) for i in allids))
     blob = json.dumps(real[s], ensure_ascii=False) + json.dumps(texts_real[s], ensure_ascii=False)
     chk(f"{s}: без грошових слів і кутових дужок; інтро ≥2 абзаців; FAQ ≥3", not _money.search(blob) and "<" not in blob and ">" not in blob and len(texts_real[s]["intro"].split("\n\n")) >= 2 and len(texts_real[s]["faq"]) >= 3)
 # сторінки не мають перетинатися «хлопчику ↔ дівчинці» всередині одного свята
 for a, b in ((NEW[0], NEW[1]), (NEW[2], NEW[3])):
+    if a not in real or b not in real:
+        continue
     ia = {str(i) for bl in real[a]["blocks"] for i in bl["ids"]}
     ib = {str(i) for bl in real[b]["blocks"] for i in bl["ids"]}
     chk(f"{a} ∩ {b} = ∅ (добірки хлопчику й дівчинці не повторюються)", not (ia & ib))

@@ -338,7 +338,7 @@ def season_links():
     gifts = {s for s, _h, _lb in GIFT_BUILT}
     out = []
     md = (_today().month, _today().day)
-    myk = not (SEASON_HEADER_MYKOLAI_TO < md <= SEASON_HEADER_NY_TO)   # слово власника 05.12: після 4.12 Миколай із навігації знято (сторінки лишаються)
+    myk = (11, 1) <= md <= SEASON_HEADER_MYKOLAI_TO   # слово власника 05.12: після 4.12 (і в січні) Миколай із навігації знято, сторінки лишаються
     if myk and "podarunok-na-mykolaia" in gifts:
         out.append(("podarunok-na-mykolaia.html", "Подарунки на Миколая"))
     if "novorichnyi-podarunok-dytyni" in gifts:
@@ -4612,11 +4612,14 @@ def _curated_blocks(prods, slug, curated=None):
     for b in cur["blocks"]:
         items = []
         for i in b["ids"]:
-            p = byid.get(i)
-            if p is None or i in seen:
+            if i in seen:
                 continue
-            if (p.get("stock") or 0) <= 0 or not p.get("photo") or (p.get("price") or 0) <= 0 or _is_markdown_item(p) or p.get("noindex") or product_hidden(p):
-                print(f"[build] ⚠ gift_curated[{slug}]: {i} не придатний (нема в наявності/фото/ціни, уцінка або noindex) — пропущено", file=sys.stderr)
+            p = byid.get(i)
+            if p is None:
+                print(f"[build] ⚠ gift_curated[{slug}]: {i} нема серед товарів збірки (rt/kv на спец-сторінки подарунків не пускаємо; або товар зник) — пропущено", file=sys.stderr)
+                continue
+            if (p.get("stock") or 0) <= 0 or not p.get("photo") or (p.get("price") or 0) <= 0 or _is_markdown_item(p) or p.get("noindex") or product_hidden(p) or p.get("rt") or not _gift_ok(p):
+                print(f"[build] ⚠ gift_curated[{slug}]: {i} не придатний (нема в наявності/фото/ціни, уцінка, noindex, rt/kv або виключення сторінок подарунків: маржа, зброя, не-іграшка, косметика) — пропущено", file=sys.stderr)
                 continue
             seen.add(i)
             items.append(p)
@@ -4773,19 +4776,22 @@ def gift_plan(prods, texts=None):
     """[(slug, h1, label, rule, items)] сторінок, які МОЖНА побудувати (є текст і ≥GIFT_MIN_ITEMS товарів); решту — голосне попередження в журнал збірки."""
     texts = _load_gift_texts() if texts is None else texts
     plan, pool = [], gift_pool(prods)
+    _CURATED_CACHE.clear()
     _picked = {}   # slug → [id], щоб сторінка з rule["distinct_from"] не повторювала товари інших добірок
     for slug, h1, label, rule in GIFT_PAGES:
         if slug not in texts:
             print(f"[build] ⚠ gift: для {slug} нема тексту в gift_pages.json — сторінку не будуємо", file=sys.stderr)
             continue
         _excl = {i for s_ in rule.get("distinct_from", ()) for i in _picked.get(s_, ())}
-        items = gift_pick(prods, rule, [(p, a) for p, a in pool if str(p["id"]) not in _excl] if _excl else pool)
+        if rule.get("curated"):   # ручна добірка за id: блоки рахуємо один раз (кеш читає write_gift_pages)
+            _CURATED_CACHE[slug] = _curated_blocks(prods, rule["curated"])
+            items = [p for _h, _t, its in _CURATED_CACHE[slug] for p in its]
+        else:
+            items = gift_pick(prods, rule, [(p, a) for p, a in pool if str(p["id"]) not in _excl] if _excl else pool)
         if len(items) < GIFT_MIN_ITEMS:
             print(f"[build] ⚠ gift: {slug} — лише {len(items)} товарів за правилом (< {GIFT_MIN_ITEMS}) — сторінку не будуємо", file=sys.stderr)
             continue
         _picked[slug] = [str(p["id"]) for p in items]
-        if rule.get("curated"):
-            _CURATED_CACHE[slug] = _curated_blocks(prods, rule["curated"])
         plan.append((slug, h1, label, rule, items))
     return plan
 
@@ -4951,6 +4957,10 @@ PORADY_FOR_GIFT = {
     "podarunok-na-9-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-mykolaia-khlopchyku": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-mykolaia-divchynci": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "novorichnyi-podarunok-khlopchyku": ("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo",),
+    "novorichnyi-podarunok-divchynci": ("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo",),
+    "podarunok-na-rizdvo-khlopchyku": ("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
+    "podarunok-na-rizdvo-divchynci": ("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-na-7-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-10-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),

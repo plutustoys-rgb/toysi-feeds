@@ -61,6 +61,10 @@ _h5 = bs.header_season_html()
 chk("5.12: шапка — «Новорічні подарунки» і «Подарунок на Різдво», без Миколая", 'href="novorichnyi-podarunok-dytyni.html"' in _h5 and 'href="podarunok-na-rizdvo.html"' in _h5 and "mykolaia" not in _h5 and _h5.count('class="hseason"') == 2)
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]
 chk("5.12, а сторінки Різдва не збудовано → лише «Новорічні подарунки» (без 404)", bs.header_season_html().count('class="hseason"') == 1 and "rizdvo" not in bs.header_season_html())
+bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L"), ("podarunok-na-rizdvo", "H", "L")]
+at(2027, 1, 5)
+_l1 = [f for f, _l in bs.season_links()]
+chk("5.01 (блок триває до 10.01): без Миколая, з Новим роком і Різдвом", "podarunok-na-mykolaia.html" not in _l1 and "porady-shcho-podaruvaty-na-mykolaia.html" not in _l1 and _l1[:2] == ["novorichnyi-podarunok-dytyni.html", "podarunok-na-rizdvo.html"])
 at(2026, 12, 7)
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L")]
 chk("7.12, а сторінки «Новорічні подарунки» не збудовано → в шапці нічого (не 404)", bs.header_season_html() == "")

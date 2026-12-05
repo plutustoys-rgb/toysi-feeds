@@ -302,7 +302,8 @@ chk("Миколай (SEO 01.12): хаб — 5 FAQ із садочком/«Тає
 chk("реальний site/porady.json: 3 статті, ≥3 розділів, дата РРРР-ММ-ДД", set(real_p) == set(bs.PORADY_SLUGS) and all(len(v["sections"]) >= 3 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v["published"]) for v in real_p.values()))
 _sec = re.compile(r"\b[а-яіїєґ'ʼ]{1,}(?:єш|еш|иш|їш)(?:ся)?\b", re.I)
 _bad = re.compile(r"безпечн|ліценз|оригінал|офіційн|найкращ|гарн|приємн|чудов", re.I)
-chk("тексти Копірайтера: без 2-ї особи й заборонених слів (STOP-скан)", not any(_sec.search(str(v)) or _bad.search(str(v)) for v in list(real_t.values()) + list(real_p.values())))
+_nm = lambda v: re.sub(r"вкладиш\w*", "", str(v))   # «вкладиш» (дерев'яний пазл-вкладиш) — назва типу товару, не 2-га особа
+chk("тексти Копірайтера: без 2-ї особи й заборонених слів (STOP-скан)", not any(_sec.search(_nm(v)) or _bad.search(str(v)) for v in list(real_t.values()) + list(real_p.values())))
 bs.GIFT_BUILT[:] = [(s_, h, lb) for s_, h, lb, _r, _i in plan]
 out2 = Path(tempfile.mkdtemp())
 bs.OUT = str(out2)

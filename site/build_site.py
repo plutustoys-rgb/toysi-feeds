@@ -4792,7 +4792,8 @@ def write_gift_pages(prods, texts=None, plan=None):
 # Тексти пише Копірайтер у site/porady.json: {"porady-<slug>": {"title", "published": "РРРР-ММ-ДД", "lead", "sections": [{"h", "short", "text"}], "faq": [{"q", "a"}]}}.
 # Дозволені лише slug-и з PORADY_SLUGS (хвиля 1); решта — голосне попередження. Дата публікації — з файлу (dateModified = datePublished: не вигадуємо «свіжість»); автор — PlutusToys.
 PORADY_SLUGS = ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv", "porady-yak-vybraty-nastilnu-hru", "porady-funko-pop-bitty-pop-klipsa", "porady-baby-born-za-vikom",
-                 "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo")
+                 "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo",
+                 "porady-shcho-podaruvaty-khlopchyku-i-divchynci-na-2-3-roky", "porady-podarunok-khreshcheniku-na-rizdvo")
 PORADY_FILE = os.path.join(OUT, "porady.json")
 PORADY_FILES = frozenset(f"{s}.html" for s in PORADY_SLUGS)
 PORADY_MIN_SECTIONS = 3
@@ -4801,21 +4802,21 @@ GIFT_ARTICLES_BUILT = []    # [(slug, title)] статей, які побудо�
 PORADY_FOR_GIFT = {
     "podarunok-na-mykolaia": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv"),
     "novorichnyi-podarunok-dytyni": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
-    "podarunok-na-rizdvo": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-rizdvo": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-do-100-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-200-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-300-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-500-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-1-rik": ("porady-shcho-podaruvaty-na-mykolaia", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
-    "podarunok-na-2-roky": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-3-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-2-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-shcho-podaruvaty-khlopchyku-i-divchynci-na-2-3-roky"),
+    "podarunok-na-3-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-shcho-podaruvaty-khlopchyku-i-divchynci-na-2-3-roky", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-na-4-roky": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-6-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-8-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-6-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-khreshcheniku-na-rizdvo"),
+    "podarunok-na-8-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-na-9-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-mykolaia-khlopchyku": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-mykolaia-divchynci": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-na-7-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-10-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
 }   # зворотно: на які сторінки подарунків веде стаття (лише побудовані); статті лінкують і одна одну («Інші поради»)

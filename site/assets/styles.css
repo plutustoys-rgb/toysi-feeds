@@ -440,8 +440,8 @@ body:has(.buybar) footer.foot{margin-bottom:84px}                               
 .gift-intro{margin:0 16px 14px;color:var(--muted);font-size:15px;line-height:1.5;max-width:none}   /* текст на всю ширину контенту (.wrap), як сітка карток (власник 19.11: «текст не по ширині») */
 .gift-intro p{margin:0 0 8px}
 .gift-hub-lead{margin:-6px 16px 12px;color:var(--muted);font-size:14px}
-.gift-hub-lead a,.sale-lead a,.gift-intro a{color:#8a3b00;text-decoration:underline;font-weight:600}   /* посилання в сірому тексті не мають зливатися з описом (власник 19.11) */
-.gift-hub-lead a:hover,.sale-lead a:hover,.gift-intro a:hover{color:#6b2d00}
+.gift-hub-lead a,.sale-lead a,.gift-intro a,.porady-sec a,.gift-faq a{color:#8a3b00;text-decoration:underline;font-weight:600}   /* посилання в сірому тексті не мають зливатися з описом (власник 19.11) */
+.gift-hub-lead a:hover,.sale-lead a:hover,.gift-intro a:hover,.porady-sec a:hover,.gift-faq a:hover{color:#6b2d00}
 .gift-faq{margin:22px 16px 8px;max-width:none}
 .gift-faq h2,.gift-links h2{font-size:18px;margin:0 0 8px}
 .gift-faq h3{font-size:15px;margin:14px 0 4px}
@@ -453,6 +453,8 @@ body:has(.buybar) footer.foot{margin-bottom:84px}                               
 .porady-sec{margin:18px 16px 0;max-width:none}
 .porady-sec h2{font-size:18px;margin:0 0 6px}
 .porady-sec p{margin:0 0 8px;font-size:15px;line-height:1.5}
+.porady-sec ul{margin:0 0 10px;padding-left:20px;font-size:15px;line-height:1.5}
+.porady-sec li{margin:0 0 6px}
 .porady-short{font-size:15px}
 .pay[hidden]{display:none}
 /* чипи над каруселлю головної (SMM 12.10): місце зарезервовано до JS (без CLS); без JS ховає <noscript> */

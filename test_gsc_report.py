@@ -15,6 +15,7 @@ if hasattr(sys.stdout, "reconfigure"):
 os.environ["AUDIT_NO_TELEGRAM"] = "1"
 sys.path.insert(0, str(Path(__file__).parent))
 import gsc_report as g  # noqa: E402
+g.LINKS_CACHE = Path(tempfile.mkdtemp()) / "нема_кешу.json"      # keep_ids тут не предмет тесту: ізоляція від реального own_product_links_cache.json (test_gsc_keep_ids.py)
 
 F = []
 
@@ -48,6 +49,8 @@ class Sess:
         if "searchAnalytics" in url:
             if self.mode == "qp_fail" and json["dimensions"] == ["query", "page"]:
                 return R({"error": {"code": 500, "message": "boom"}}, 500)
+            if json["dimensions"] == ["page"]:
+                return R({"rows": [{"keys": ["https://plutustoys.com.ua/p4444-old.html"], "clicks": 0, "impressions": 7, "ctr": 0.0, "position": 30.5}]})
             if json["dimensions"] == ["date"]:
                 return R({"rows": [{"keys": ["2026-10-02"], "clicks": 2, "impressions": 50, "ctr": 0.04, "position": 12.3}, {"keys": ["2026-10-01"], "clicks": 1, "impressions": 40, "ctr": 0.025, "position": 14.1}]})
             return R({"rows": [{"keys": ["лялька", "https://plutustoys.com.ua/product-1.html"], "clicks": 1, "impressions": 10, "ctr": 0.1, "position": 5.123}]})
@@ -70,7 +73,7 @@ d = Path(tempfile.mkdtemp())
 s = Sess()
 rc = g.run(s, d, NOW)
 rows = list(csv.DictReader(open(d / "gsc_query_page_2026-10-15.csv", encoding="utf-8-sig")))
-chk("run: код 0, 6 csv (query_page, daily, sitemaps, inspect, inspect_history, weekly_summary) + підсумок індексації + verification, без .tmp", rc == 0 and len(list(d.glob("*.csv"))) == 8 and (d / "gsc_inspect_summary_2026-10-15.txt").exists() and (d / "gsc_verification_2026-10-15.txt").exists() and not list(d.glob("*.tmp")))
+chk("run: код 0, 9 csv (query_page, daily, sitemaps, 90d×3 (з by_page), inspect, inspect_history, weekly_summary) + підсумок індексації + verification, без .tmp", rc == 0 and len(list(d.glob("*.csv"))) == 9 and (d / "gsc_inspect_summary_2026-10-15.txt").exists() and (d / "gsc_verification_2026-10-15.txt").exists() and not list(d.glob("*.tmp")))
 chk("query_page: доба = сьогодні−3 (12.10), запит dimensions query,page, startRow 0", rows and rows[0]["date"] == "2026-10-12" and any(c[1] and c[1].get("dimensions") == ["query", "page"] and c[1]["startDate"] == c[1]["endDate"] == "2026-10-12" and c[1]["startRow"] == 0 for c in s.calls))
 chk("query_page: кирилиця в запиті збережена, position округлено до 2 знаків", rows[0]["query"] == "лялька" and rows[0]["position"] == "5.12")
 daily = list(csv.DictReader(open(d / "gsc_daily_2026-10-15.csv", encoding="utf-8-sig")))
@@ -116,7 +119,7 @@ g.priority_urls = lambda n=100, sitemap_url="": []
 alerts.clear()
 d6 = Path(tempfile.mkdtemp())
 rc = g.run(Sess(), d6, NOW)
-chk("порожній priority-sitemap: inspect збій+алерт, інші частини (query_page, daily, sitemaps, weekly_summary) записані", rc == 0 and not (d6 / "gsc_inspect_2026-10-15.csv").exists() and len(list(d6.glob("*.csv"))) == 6 and "gsc_report_part" in alerts)
+chk("порожній priority-sitemap: inspect збій+алерт, інші частини (query_page, daily, sitemaps, weekly_summary) записані", rc == 0 and not (d6 / "gsc_inspect_2026-10-15.csv").exists() and len(list(d6.glob("*.csv"))) == 7 and "gsc_report_part" in alerts)
 chk("--check: властивість є → 0; API вимкнено → 2", g.check(Sess()) == 0 and g.check(Sess("disabled")) == 2)
 
 # ── 15.11: порожня остання доба (GSC ще не фінальна) → відкат на попередню; 90-добовий витяг щотижня

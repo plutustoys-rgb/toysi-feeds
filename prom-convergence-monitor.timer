@@ -1,8 +1,8 @@
 [Unit]
-Description=PlutusToys: Prom монітор конвергенції щодня 09:00 (на VPS)
+Description=PlutusToys: Prom монітор конвергенції щодня 09:30 Київ (на VPS; бере знімок 09:00)
 
 [Timer]
-OnCalendar=*-*-* 09:00:00
+OnCalendar=*-*-* 09:30:00 Europe/Kyiv
 Persistent=true
 
 [Install]

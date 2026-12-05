@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""test_gsc_keep_ids.py — gsc_report.part_keep_ids (запит Shopify-code/SEO 05.12.2026): gsc_keep_ids.json для збірки сайту.
+Інваріанти: (1) береться НАЙНОВІШИЙ gsc_90d_query_page_*.csv, без запитів до API; (2) лише старі адреси Prom /p<id>-, /ua/p<id>- (інші сторінки ігноруються);
+(3) у items лише toysi_id з impressions>0, суми по всіх адресах/запитах, prom_ids відсортовані, ключі за зростанням (рядок); (4) prom_id без запису в кеші — не в items, а числом unmapped_prom_ids;
+(5) нема 90d-файлу / нема кешу → 0 рядків, нічого не пишемо і не падаємо; непарсовний кеш → виняток; (6) формат: generated, window_days 90, source, UTF-8, LF, без .tmp."""
+import csv
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.path.insert(0, str(Path(__file__).parent))
+import gsc_report as g  # noqa: E402
+
+F = []
+
+
+def chk(n, c):
+    print(f"[{'OK ' if c else 'FAIL'}] {n}")
+    if not c:
+        F.append(n)
+
+
+def write90(d, stamp, rows):
+    with open(Path(d) / f"gsc_90d_query_page_{stamp}.csv", "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(g.QP90_FIELDS)
+        for page, imp, clk in rows:
+            w.writerow(["2026-09-01", "2026-11-29", "запит", page, clk, imp, 0, 5.0])
+
+
+tmp = Path(tempfile.mkdtemp())
+cache = tmp / "links.json"
+cache.write_text(json.dumps({"200": {"prom_id": "1111", "url_text": "a"}, "100": {"prom_id": "2222", "url_text": "b"},
+                             "300": {"prom_id": "3333", "url_text": "c"}, "301": {"prom_id": "3333", "url_text": "c2"},
+                             "400": {"prom_id": "", "url_text": "d"}}), encoding="utf-8")
+g.LINKS_CACHE = cache
+NOW = datetime(2026, 12, 7)
+
+d0 = tmp / "none"
+d0.mkdir()
+p, n = g.part_keep_ids(None, NOW, d0)
+chk("нема 90d-файлу → 0 рядків, нічого не записано, без винятку", n == 0 and not list(d0.glob("*.json")))
+
+d1 = tmp / "a"
+d1.mkdir()
+write90(d1, "2026-11-23", [("https://plutustoys.com.ua/p9999-old.html", 999, 99)])         # старіший файл — не береться
+write90(d1, "2026-11-30", [
+    ("https://plutustoys.com.ua/p1111-lyalka.html", 10, 1),
+    ("https://plutustoys.com.ua/ua/p1111-lyalka.html", 5, 0),                               # та сама prom_id через /ua/
+    ("https://plutustoys.com.ua/ua/p2222-mashynka.html", 3, 2),
+    ("https://plutustoys.com.ua/p3333-set.html", 4, 0),                                      # prom_id у двох toysi_id
+    ("https://plutustoys.com.ua/p5555-nema-v-keshi.html", 7, 0),                             # unmapped
+    ("https://plutustoys.com.ua/p6666-nulі.html", 0, 0),                                     # impressions=0 — не рахується
+    ("https://plutustoys.com.ua/product-12345.html", 100, 10),                               # не старі Prom-адреси
+    ("https://plutustoys.com.ua/g777-category.html", 100, 10),
+    ("https://plutustoys.com.ua/", 100, 10),
+])
+p, n = g.part_keep_ids(None, NOW, d1)
+doc = json.loads(p.read_text(encoding="utf-8"))
+chk("береться найновіший 90d-файл (source), generated = дата запуску, window_days 90", doc["source"] == "gsc_90d_query_page_2026-11-30.csv" and doc["generated"] == "2026-12-07" and doc["window_days"] == 90)
+chk("items: 4 toysi_id (100, 200, 300, 301), ключі за зростанням як рядки", list(doc["items"]) == ["100", "200", "300", "301"] and n == 4)
+chk("суми по адресах /p і /ua/p однієї prom_id: 200 → 15 показів, 1 клік, prom_ids ['1111']", doc["items"]["200"] == {"prom_ids": ["1111"], "impressions": 15, "clicks": 1})
+chk("100 → 3 покази, 2 кліки; prom_id в двох toysi_id → обидва в items з тими самими показами", doc["items"]["100"]["impressions"] == 3 and doc["items"]["100"]["clicks"] == 2 and doc["items"]["300"] == doc["items"]["301"] == {"prom_ids": ["3333"], "impressions": 4, "clicks": 0})
+chk("prom_id без запису в кеші — не в items, лічиться в unmapped_prom_ids (1); impressions=0 не рахується ніде", doc["unmapped_prom_ids"] == 1 and "6666" not in json.dumps(doc) and "5555" not in json.dumps(doc["items"]))
+raw = p.read_bytes()
+chk("файл UTF-8, LF (без CR), закінчується переносом, без .tmp", b"\r" not in raw and raw.endswith(b"\n") and not list(d1.glob("*.tmp")))
+
+g.LINKS_CACHE = tmp / "absent.json"
+d2 = tmp / "b"
+d2.mkdir()
+write90(d2, "2026-11-30", [("https://plutustoys.com.ua/p1111-x.html", 1, 0)])
+p2, n2 = g.part_keep_ids(None, NOW, d2)
+chk("нема кешу посилань → 0 рядків, файл не створено, без винятку", n2 == 0 and not (d2 / "gsc_keep_ids.json").exists())
+
+bad = tmp / "bad.json"
+bad.write_text("{не json", encoding="utf-8")
+g.LINKS_CACHE = bad
+try:
+    g.part_keep_ids(None, NOW, d2)
+    raised = False
+except ValueError:
+    raised = True
+chk("непарсовний кеш → виняток (run() позначить частину збійною й алертує), наявний файл не затирається", raised and not (d2 / "gsc_keep_ids.json").exists())
+
+chk("частина зареєстрована в PARTS одразу після 90d (щопонеділка свіжий файл, далі щодоби перераховується з нього)", [x[0] for x in g.PARTS][3:5] == ["90d", "keep_ids"])
+
+print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
+sys.exit(1 if F else 0)

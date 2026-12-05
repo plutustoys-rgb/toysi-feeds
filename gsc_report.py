@@ -14,6 +14,7 @@
 CLI: python gsc_report.py [--check]    # --check: один запит sites.list, нічого не пише
 """
 import csv
+import json
 import os
 import re
 import sys
@@ -275,7 +276,70 @@ def part_90d(session, today: datetime, out_dir: Path):
     return p, len(qp)
 
 
-PARTS = [("query_page", part_query_page), ("daily", part_daily), ("sitemaps", part_sitemaps), ("90d", part_90d), ("inspect", part_inspect),
+KEEP_IDS_FILE = "gsc_keep_ids.json"
+LINKS_CACHE = Path(os.environ.get("GSC_LINKS_CACHE", str(HERE / "own_product_links_cache.json")))      # {toysi_id: {prom_id, url_text}}
+_PROM_PAGE_RE = re.compile(r"^https?://[^/]+/(?:ua/)?p(\d+)-", re.IGNORECASE)                           # старі адреси Prom: /p<id>-… і /ua/p<id>-…
+
+
+def part_keep_ids(session, today: datetime, out_dir: Path):
+    """gsc_keep_ids.json (запит Shopify-code/SEO 05.12.2026): toysi_id, у яких старі адреси Prom /p<id>-, /ua/p<id>- мали покази за 90-добове вікно — збірка сайту
+    за цим списком утримує картки знятих товарів (retained). Нових запитів до API НЕ робить: береться НАЙНОВІШИЙ gsc_90d_query_page_*.csv (його пише part_90d, щопонеділка).
+    Формат: {"generated","window_days":90,"source","unmapped_prom_ids":N,"items":{"<toysi_id>":{"prom_ids":[…],"impressions":N,"clicks":N}}}, items за toysi_id (рядок) зростанням;
+    лише impressions>0; prom_id без запису в own_product_links_cache.json пропускається й лічиться в unmapped_prom_ids. Нема 90d-файлу або кешу посилань — нічого не пишемо
+    (повертаємо 0 рядків; наявний файл лишається — збірка сама ігнорує його старше за 14 діб). Непарсовний кеш → виняток (алерт gsc_report_part)."""
+    files = sorted(out_dir.glob("gsc_90d_query_page_*.csv"))
+    if not files:
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: нема gsc_90d_query_page)"), 0
+    if not LINKS_CACHE.exists():
+        print(f"[gsc_report] keep_ids: нема {LINKS_CACHE} — файл не оновлено", file=sys.stderr)
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: нема own_product_links_cache.json)"), 0
+    src = files[-1]
+    cache = json.loads(LINKS_CACHE.read_text(encoding="utf-8"))
+    by_prom = {}
+    for tid, rec in cache.items():
+        pid = str((rec or {}).get("prom_id") or "").strip()
+        if pid.isdigit():
+            by_prom.setdefault(pid, []).append(str(tid))
+    per_prom = {}                                                     # prom_id → [impressions, clicks]
+    with open(src, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            m = _PROM_PAGE_RE.match((r.get("page") or "").strip())
+            if not m:
+                continue
+            try:
+                imp, clk = int(float(r.get("impressions") or 0)), int(float(r.get("clicks") or 0))
+            except ValueError:
+                continue
+            a = per_prom.setdefault(m.group(1), [0, 0])
+            a[0] += imp
+            a[1] += clk
+    items, unmapped = {}, 0
+    for pid, (imp, clk) in per_prom.items():
+        if imp <= 0:
+            continue
+        tids = by_prom.get(pid)
+        if not tids:
+            unmapped += 1
+            continue
+        for tid in tids:
+            it = items.setdefault(tid, {"prom_ids": [], "impressions": 0, "clicks": 0})
+            it["prom_ids"].append(pid)
+            it["impressions"] += imp
+            it["clicks"] += clk
+    for it in items.values():
+        it["prom_ids"].sort()
+    doc = {"generated": f"{today:%Y-%m-%d}", "window_days": 90, "source": src.name, "unmapped_prom_ids": unmapped,
+           "items": {k: items[k] for k in sorted(items)}}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / KEEP_IDS_FILE
+    tmp = p.with_name(p.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+    os.replace(tmp, p)
+    return p, len(items)
+
+
+PARTS = [("query_page", part_query_page), ("daily", part_daily), ("sitemaps", part_sitemaps), ("90d", part_90d), ("keep_ids", part_keep_ids), ("inspect", part_inspect),
          ("weekly_summary", part_weekly_summary), ("verification", part_verification)]
 
 

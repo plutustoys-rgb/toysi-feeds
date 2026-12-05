@@ -28,8 +28,11 @@ chk("27.11: під ним «Безкоштовні розмальовки» з U
 chk("без цін і знижок у блоці", not re.search(r"₴|грн|знижк|ціна", h))
 chk("подарунок — акцентна кнопка (клас is-gift), розмальовки — без", h.count("is-gift") == 1)
 
-bs._today = lambda: D(2026, 12, 6)
-chk("6.12: ще «Подарунок на Миколая»", "podarunok-na-mykolaia.html?" in bs._ig_top_blocks_html())
+bs._today = lambda: D(2026, 12, 4)
+chk("4.12: ще «Подарунок на Миколая»", "podarunok-na-mykolaia.html?" in bs._ig_top_blocks_html())
+bs._today = lambda: D(2026, 12, 5)
+_h5 = bs._ig_top_blocks_html()
+chk("5.12 (слово власника): Миколая вже нема, «Новорічний подарунок»", "podarunok-na-mykolaia" not in _h5 and "novorichnyi-podarunok-dytyni.html?" in _h5)
 bs._today = lambda: D(2026, 12, 7)
 h = bs._ig_top_blocks_html()
 chk("7.12: «Новорічний подарунок» → novorichnyi-podarunok-dytyni.html з UTM, Миколая вже нема", f'href="novorichnyi-podarunok-dytyni.html?{UTM}"' in h and "podarunok-na-mykolaia" not in h and "Новорічний подарунок" in h)

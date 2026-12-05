@@ -2,6 +2,8 @@
 Description=PlutusToys: Prom — тримати сесію кабінету теплою (prom_notifications_scraper.py --keepalive, сесія на VPS)
 After=network-online.target
 Wants=network-online.target
+# 05.12.2026: без файлу сесії юніт ПРОПУСКАЄТЬСЯ (не падає): міграція кабінетних задач на VPS вмикається, лише коли власник кладе сесію
+ConditionPathExists=/opt/plutustoys/.secrets/prom_cabinet_state.json
 
 [Service]
 Type=oneshot

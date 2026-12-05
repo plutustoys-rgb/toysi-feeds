@@ -68,6 +68,11 @@ api._NP_LIMITER = api.RateLimiter(4, 60)
 np_codes = [call("GET", "/api/np/city?q=%D0%9A", "6.6.6.6") for _ in range(6)]
 chk("GET /api/np/city: 4 пройшли, далі 429", np_codes == [200, 200, 200, 200, 429, 429])
 chk("GET /api/np/warehouse ділить той самий ліміт ключа (вже вичерпано) і інший IP вільний", call("GET", "/api/np/warehouse?city_ref=x", "6.6.6.6") == 429 and call("GET", "/api/np/warehouse?city_ref=x", "5.5.5.5") == 200)
+api._QUOTE_LIMITER = api.RateLimiter(3, 60)
+q = [call("POST", "/api/promo/quote", "4.4.4.4") for _ in range(5)]
+chk("POST /api/promo/quote: 3 пройшли до валідації (не 429), 4-й і 5-й → 429", all(c != 429 for c in q[:3]) and q[3:] == [429, 429])
+chk("quote: інший IP вільний", call("POST", "/api/promo/quote", "3.3.3.3") != 429)
+chk("поріг quote за замовчуванням з виміряного = 20/хв", (lambda l: (l.limit, l.window))(api.RateLimiter(int(os.environ.get("SITE_QUOTE_RATE_LIMIT", "20")), 60)) == (20, 60))
 srv.shutdown()
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")

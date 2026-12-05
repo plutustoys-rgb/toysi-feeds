@@ -1398,7 +1398,7 @@ def _gsc_keep_sticky(keep, today=None, path=None):
             raise ValueError("очікується словник id → дата")
     except FileNotFoundError:
         seen = {}
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         print(f"[build] ⚠ gsc_keep: липкий список НЕ прочитано ({type(e).__name__}: {e}) — вважаю порожнім; вже опубліковані картки можуть зникнути", file=sys.stderr)
         seen = {}
     orig = dict(seen)
@@ -1563,7 +1563,7 @@ def _auto_retained_from_gsc(known_ids, live_cats, today=None, fetch=None, img_di
             _n_files = len([x for x in os.listdir(_idir) if not x.startswith(".")]) if os.path.isdir(_idir) else 0
         except OSError:
             _n_files = GSC_KEEP_PREFETCH_MAX_FILES
-        for pid in sorted((i for i in keep if i in store and i in known_ids and isinstance(feed.get(i), dict) and not feed[i].get("retained")), key=lambda i: (-keep[i], i)):
+        for pid in sorted((i for i in keep if i in store and i in known_ids and isinstance(feed.get(i), dict) and not feed[i].get("retained")), key=lambda i: (store[i].get("photo_fail", 0), -keep[i], i)):   # з мертвим фото — у кінець, як у кандидатів
             if budget[0] <= 0 or _n_files >= GSC_KEEP_PREFETCH_MAX_FILES or time.monotonic() > deadline:
                 break
             if _keep_photo_have(pid, _idir):

@@ -251,6 +251,25 @@ calls.clear()
 aq, eq = A(set(), fake_fetch, "p", records=TMP / "rec_p.json", sticky=TMP / "st_p.json")
 chk("в3: після зняття з фіду картка публікується без жодного завантаження (фото й дані вже наші)", "9001" in aq and calls == [] and aq["9001"]["name"] == "Сквіш «Ще живий»")
 
+# передзавантаження: id з мертвим фото йде в кінець і не годується бюджетом щозбірки
+feed_dead = {"9001": rec("9001", name="Мертве фото"), "9002": rec("9002", name="Живе фото")}
+dead_calls2 = []
+
+
+def dead_9001(url):
+    dead_calls2.append(url)
+    if url.endswith("enl_9001.jpg"):
+        raise OSError("404")
+    return JPEG
+
+
+bs.GSC_KEEP_MAX_NEW_PHOTOS = 1
+rp = TMP / "rec_pf.json"
+for _ in range(2):
+    A({"9001", "9002"}, dead_9001, "pf", feed=feed_dead, records=rp, sticky=TMP / "st_pf.json")
+bs.GSC_KEEP_MAX_NEW_PHOTOS = old_budget
+chk(f"в3: передзавантаження (бюджет 1): 1-й запуск пробує 9001 (мертве), 2-й — уже 9002 і фото є ({dead_calls2})", dead_calls2 == ["https://toysi.ua/p/enl_9001.jpg", "https://toysi.ua/p/enl_9002.jpg"] and (TMP / "img_pf" / "9002.jpg").is_file())
+
 # ═══ в2) збій генератора keep: уже опубліковані не зникають ═══
 sticky_p = TMP / "st_k.json"
 rec_k = TMP / "rec_k.json"

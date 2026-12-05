@@ -3717,7 +3717,7 @@ def _set_collection_rules(gift_plan_, brand_plan_, sel_plan_):
     for slug, h1, _lb, rule, _items in gift_plan_:
         if "age" in rule:
             r["age"].append((rule["age"][0], rule["age"][1], slug, h1))
-        elif "pmax" in rule and not rule.get("bands") and not rule.get("ny"):
+        elif "pmax" in rule and not rule.get("bands") and not rule.get("ny") and not rule.get("sex") and not rule.get("cats"):
             r["budget"].append((rule.get("pmin", 0), rule["pmax"], slug, h1))
     r["budget"].sort(key=lambda x: x[1])
     r["age"].sort(key=lambda x: (x[1] - x[0], x[0]))   # вужчий віковий діапазон першим
@@ -4431,8 +4431,8 @@ GIFT_PAGES = (
     ("podarunok-na-mykolaia", "Подарунок на Миколая дитині", "На Миколая", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS}),
     ("novorichnyi-podarunok-dytyni", "Новорічний подарунок дитині", "На Новий рік", {"pmin": 100, "pmax": 700, "ny": True, "bands": GIFT_BANDS}),
     ("podarunok-na-rizdvo", "Подарунок на Різдво дитині", "На Різдво", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni")}),   # SEO 01.12: попит «подарунок на різдво дитині»; добірка НЕ повторює товари сторінок Миколая й Нового року
-    ("podarunok-na-mykolaia-khlopchyku", "Подарунок на Миколая хлопчику", "Хлопчику", {"pmin": 50, "pmax": 700, "sex": "m"}),   # SEO 01.12: лише товари, у назві/категорії/описі яких прямо вказано «для хлопчиків»; менше GIFT_MIN_ITEMS — сторінку не будуємо
-    ("podarunok-na-mykolaia-divchynci", "Подарунок на Миколая дівчинці", "Дівчинці", {"pmin": 50, "pmax": 700, "sex": "f"}),
+    ("podarunok-na-mykolaia-khlopchyku", "Подарунок на Миколая хлопчику", "Хлопчику", {"pmin": 50, "pmax": 700, "cats": "myk_boy", "not_sex": "f", "not_name": "myk_not_f"}),   # слово власника 05.12 (SEO): добірка ІДЕЙ за категоріями (не твердження «товар для хлопчиків»); виключено пряму вказівку «для дівчат» і жіночі образи в назві
+    ("podarunok-na-mykolaia-divchynci", "Подарунок на Миколая дівчинці", "Дівчинці", {"pmin": 50, "pmax": 700, "cats": "myk_girl", "not_sex": "m"}),   # те саме за категоріями дівчат; виключено пряму вказівку «для хлопчиків»
     ("podarunok-do-100-hrn", "Подарунок дитині до 100 грн", "До 100 грн", {"pmin": 0, "pmax": 100}),
     ("podarunok-do-200-hrn", "Подарунок дитині до 200 грн", "До 200 грн", {"pmin": 0, "pmax": 200}),
     ("podarunok-do-300-hrn", "Подарунок дитині до 300 грн", "До 300 грн", {"pmin": 0, "pmax": 300}),
@@ -4454,7 +4454,7 @@ GIFT_BUILT = []    # [(slug, h1, label)] побудованих сторінок
 # Шаблон SEO (перевірений 15.11) + виправлення за аудитом #1505: «год»/«г.» без закінчення не беремо (це години: «від 5 год»), лише «года»; «N+» — плюс упритул до цифри (не «3 + 1 в подарунок»); «Вік: 3 роки» без «від».
 _GIFT_AGE_RXS = (
     re.compile(r"(?:від|от|з|с)\s*(\d{1,2})\s*(?:-х\s*)?(рок|років|р\.|лет|года|міс|мес)", re.I),
-    re.compile(r"(?<![\d,.xх×])(1[0-8]|[0-9])\+(?!\s*(?:[0-9]|дет|елем|кольор|см|мм|шт|предм|фігур|варіант|ігор|рівн|слів|карт|аркуш|сторін|гр))", re.I),   # позначка «3+»: впритул, ≤18, далі не кількість («5+ кольорів», «20+ елементів», «3x3+ см» — не вік)
+    re.compile(r"(?<![\d,.xх×])(1[0-8]|[0-9])\+(?!\s*(?:[0-9]|дет|елем|кольор|см|мм|шт|предм|фігур|варіант|ігор|рівн|слів|карт|аркуш|сторін|гр\b))", re.I),   # позначка «3+»: впритул, ≤18, далі не кількість («5+ кольорів», «20+ елементів», «3x3+ см» — не вік)
     re.compile(r"(\d{1,2})\s*[-–]\s*\d{1,2}\s*(?:рок|років|лет)", re.I),
     re.compile(r"(?:вік|возраст)\s*:?\s*(\d{1,2})\s*(?:-х\s*)?(рок|років|роки|лет|года|міс|мес)", re.I),
 )
@@ -4493,6 +4493,25 @@ _SEX_M_RX = re.compile(r"(?<!не )(?:\bдля\s+хлопч\w*|\bдля\s+хло
 _SEX_F_RX = re.compile(r"(?<!не )(?:\bдля\s+дівчат\w*|\bдля\s+дівчинк\w*|\bдля\s+дівчинц\w*|\bдівчаткам\b|\bдівчинкам\b)", re.I)
 _ANY_M_RX = re.compile(r"хлопч\w*|хлопц\w*|хлопців|хлопець|хлопця", re.I)   # будь-яка згадка (унісекс: «для хлопчиків і дівчаток», «хлопцям та дівчатам», «для хлопчика чи дівчинки»)
 _ANY_F_RX = re.compile(r"дівчат\w*|дівчин\w*|дівчатк\w*", re.I)
+
+
+def _cat_key(c):
+    """Назва категорії для порівняння: регістр і різновиди апострофа не мають значення."""
+    return re.sub(r"[ʼ’`´]", "'", str(c or "")).strip().casefold()
+
+
+# Добірки Миколая «хлопчику/дівчинці» (слово власника 05.12, SEO): за КАТЕГОРІЯМИ каталогу, які добирають як ідеї; це не твердження «товар для хлопчиків/дівчаток».
+GIFT_SEX_CATS = {
+    "myk_boy": frozenset(_cat_key(c) for c in (
+        "Пластикові машинки", "Металеві моделі", "Машинки на батарейках", "Машинки РУ", "Спецтехніка", "Пластикові конструктори", "Конструктори типу Лего", "Металеві конструктори",
+        "Конструктори", "Залізниці і треки", "Динозаври та дракони", "Автомати і пістолети", "Герої Marvel і DC", "Роботи", "Трансформери", "Наукові ігри", "Солдатики")),
+    "myk_girl": frozenset(_cat_key(c) for c in (
+        "Ляльки + лялькові набори", "Пупси", "Ляльки м'які", "LOL", "Кухні і посуд", "М'які іграшки", "Косметика")),
+}
+# жіночі образи в назві → не в добірку «хлопчику» (разом із прямою вказівкою «для дівчат»)
+GIFT_SEX_NAME_NOT = {
+    "myk_not_f": re.compile(r"барбі|barbie|принцес|єдиноріг|\bфе[яї]|русалк|\blol\b|l\.\s?o\.\s?l|my little pony|поні|hello kitty|холодне серце|ельз|рапунцел|monster high|мінні|леді|для\s+дівч|дівчат|дівчин", re.I),
+}
 
 
 def _gift_sex(p):
@@ -4608,6 +4627,12 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
         elif a is not None and a > GIFT_MAX_AGE:
             continue
         if rule.get("sex") and _gift_sex(p) != rule["sex"]:
+            continue
+        if rule.get("cats") and _cat_key(p.get("category")) not in GIFT_SEX_CATS[rule["cats"]]:
+            continue
+        if rule.get("not_sex") and _gift_sex(p) == rule["not_sex"]:
+            continue
+        if rule.get("not_name") and GIFT_SEX_NAME_NOT[rule["not_name"]].search(p.get("name") or ""):
             continue
         cand.append(p)
     cand.sort(key=lambda p: (0 if (ny_rx and ny_rx.search(p.get("name") or "")) else 1, -(p.get("contribution") or 0), str(p["id"])))

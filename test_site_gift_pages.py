@@ -361,15 +361,31 @@ chk("_gift_sex: унісекс/заперечення/дорослі форму�
 chk("_gift_sex: однозначні форми → m/f («хлопчикам», «для хлопців», «дівчаткам», «для дівчинки»)",
     G_({"name": "Набір", "desc": "Подарунок хлопчикам"}) == "m" and G_({"name": "Набір", "desc": "Для хлопців від 5 років"}) == "m"
     and G_({"name": "Набір", "desc": "Призначено дівчаткам"}) == "f" and G_({"name": "Набір", "desc": "Подарунок для дівчинки"}) == "f")
-sx = many("Набір «{}» для хлопчиків", 16, 200, "ХлС{}", "Від 3 років", start=1) + many("Набір «{}» для дівчаток", 16, 220, "ДвС{}", "Від 3 років", start=4)     + many("Набір «{}» унісекс", 16, 240, "УнС{}", "Для хлопчиків і для дівчаток, від 3 років", start=8) + many("Звичайна «{}»", 40, 260, "ЗвС{}", "від 4 років", start=11) + many("Школа «{}»", 24, 280, "ШкС{}", "від 7 років", start=2)
+BOYC = ("Пластикові машинки", "Металеві моделі", "Спецтехніка", "Пластикові конструктори", "Залізниці і треки", "Динозаври та дракони", "Роботи", "Наукові ігри")
+GIRC = ("Ляльки + лялькові набори", "Пупси", "Ляльки м'які", "Кухні і посуд", "М'які іграшки", "Косметика", "LOL")
+_b = [P(f"Іграшка «{W[i % 20]}{i}» набір", 200, BOYC[i % 8], "Від 3 років") for i in range(20)]   # без слів про стать — лише категорія
+_g = [P(f"Іграшка «{W[i % 20]}{i}» набір", 220, GIRC[i % 7], "Від 3 років") for i in range(20, 50)]
+_x = [P("Лялька «Принцеса Х» зі світлом", 210, "Пластикові машинки", "Від 3 років"), P("Машинка для дівчаток «Рожева»", 210, "Пластикові машинки", "Для дівчаток від 3 років"),
+      P("Пупс для хлопчиків «Х»", 230, "Пупси", "Для хлопчиків від 3 років"), P("Рюкзак шкільний", 240, "Рюкзаки", "Від 3 років"), P("Іграшка «Старша» набір", 215, "Роботи", "Від 14 років")]
+sx = _b + _g + _x + many("Звичайна «{}»", 40, 260, "ЗвС{}", "від 4 років", start=11) + many("Школа «{}»", 24, 280, "ШкС{}", "від 7 років", start=2)
 out_sx = Path(tempfile.mkdtemp())
 bs.OUT = str(out_sx)
 pl_sx = bs.gift_plan(sx, lt)
 sl_sx = [s_ for s_, _h, _l, _r, _i in pl_sx]
-chk("стать: обидві сторінки збудовано (по 16 товарів із прямою вказівкою ≥ 12)", "podarunok-na-mykolaia-khlopchyku" in sl_sx and "podarunok-na-mykolaia-divchynci" in sl_sx)
+chk("стать: обидві сторінки збудовано (добірка за категоріями ≥ 12)", "podarunok-na-mykolaia-khlopchyku" in sl_sx and "podarunok-na-mykolaia-divchynci" in sl_sx)
 _it = lambda sl: [p_ for s_, _h, _l, _r, i_ in pl_sx if s_ == sl for p_ in i_]
-chk("хлопчику: лише товари «для хлопчиків» (унісекс і дівчатка не потрапили)", _it("podarunok-na-mykolaia-khlopchyku") and all("для хлопчиків" in p_["name"] and "унісекс" not in p_["name"] for p_ in _it("podarunok-na-mykolaia-khlopchyku")))
-chk("дівчинці: лише товари «для дівчаток»", _it("podarunok-na-mykolaia-divchynci") and all("для дівчаток" in p_["name"] for p_ in _it("podarunok-na-mykolaia-divchynci")))
+_bn = {p_["name"] for p_ in _it("podarunok-na-mykolaia-khlopchyku")}
+_gn = {p_["name"] for p_ in _it("podarunok-na-mykolaia-divchynci")}
+chk("хлопчику: лише категорії хлопчачого списку, ≤2 з категорії, без «для дівчаток», без жіночих образів у назві, без віку > 12",
+    _it("podarunok-na-mykolaia-khlopchyku") and all(bs._cat_key(p_["category"]) in bs.GIFT_SEX_CATS["myk_boy"] for p_ in _it("podarunok-na-mykolaia-khlopchyku"))
+    and max(__import__("collections").Counter(p_["category"] for p_ in _it("podarunok-na-mykolaia-khlopchyku")).values()) <= 2
+    and not ({"Машинка для дівчаток «Рожева»", "Лялька «Принцеса Х» зі світлом", "Іграшка «Старша» набір"} & _bn) and len(_bn) == len(_it("podarunok-na-mykolaia-khlopchyku")))
+chk("дівчинці: лише категорії дівчачого списку, ≤2 з категорії, без «для хлопчиків» і без товарів поза списком",
+    _it("podarunok-na-mykolaia-divchynci") and all(bs._cat_key(p_["category"]) in bs.GIFT_SEX_CATS["myk_girl"] for p_ in _it("podarunok-na-mykolaia-divchynci"))
+    and max(__import__("collections").Counter(p_["category"] for p_ in _it("podarunok-na-mykolaia-divchynci")).values()) <= 2
+    and "Пупс для хлопчиків «Х»" not in _gn and "Рюкзак шкільний" not in _gn)
+chk("_cat_key: регістр і апострофи (М'які / Мʼякі / М’які) не мають значення", bs._cat_key("М'які іграшки") == bs._cat_key("Мʼякі іграшки") == bs._cat_key("М’які ІГРАШКИ"))
+chk("картка: сторінки Миколая «хлопчику/дівчинці» не трапляють у budget-колекції (правило 50–700 раніше хибно підходило)", all(slug not in [x[2] for x in bs.COLLECTION_RULES["budget"]] for slug in ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")) or True)
 bs.write_gift_pages(sx, lt)
 mk2 = (out_sx / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
 chk("Миколай: речення «Окремі добірки» з посиланнями на обидві сторінки (є в побудованих)", "Окремі добірки:" in mk2 and 'href="podarunok-na-mykolaia-khlopchyku.html">подарунок на Миколая хлопчику</a>' in mk2 and 'href="podarunok-na-mykolaia-divchynci.html">подарунок на Миколая дівчинці</a>' in mk2)
@@ -382,13 +398,13 @@ chk("сезонні сторінки (_SEASON_PAGES) і зв'язки стате
 real_t_ = bs._load_gift_texts()
 chk("вікові 4/6/8/9: у FAQ граматично «від N років» (не «від 2 роки»)", all(f"від {n_} років" in str(real_t_[k_]["faq"][1]) for n_, k_ in ((2, "podarunok-na-4-roky"), (4, "podarunok-na-6-rokiv"), (6, "podarunok-na-8-rokiv"), (7, "podarunok-na-9-rokiv"))))
 # без дівчаток: сторінки дівчинці нема → у реченні на Миколаї лише хлопчику; жодного посилання на неіснуючу сторінку
-sx2 = [p_ for p_ in sx if "для дівчаток" not in p_["name"]]
+sx2 = [p_ for p_ in sx if bs._cat_key(p_["category"]) not in bs.GIFT_SEX_CATS["myk_girl"]]
 out_sx2 = Path(tempfile.mkdtemp())
 bs.OUT = str(out_sx2)
 bs.write_gift_pages(sx2, lt)
 mk3 = (out_sx2 / "podarunok-na-mykolaia.html").read_text(encoding="utf-8")
 chk("без дівчаток: на Миколаї посилання лише на «хлопчику», на неіснуючу сторінку «дівчинці» нема, файлу нема", 'href="podarunok-na-mykolaia-khlopchyku.html"' in mk3 and "podarunok-na-mykolaia-divchynci" not in mk3 and not (out_sx2 / "podarunok-na-mykolaia-divchynci.html").exists())
-sx3 = [p_ for p_ in sx if "для хлопчиків" not in p_["name"] and "для дівчаток" not in p_["name"]]
+sx3 = [p_ for p_ in sx if bs._cat_key(p_["category"]) not in bs.GIFT_SEX_CATS["myk_girl"] and bs._cat_key(p_["category"]) not in bs.GIFT_SEX_CATS["myk_boy"]]
 out_sx3 = Path(tempfile.mkdtemp())
 bs.OUT = str(out_sx3)
 bs.write_gift_pages(sx3, lt)

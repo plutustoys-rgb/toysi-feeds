@@ -4478,7 +4478,11 @@ def gift_min_age(desc):
 # SEO 05.12 (зовнішній аудит): побутове/сезонне/догляд — не подарунок: басейни, надувні матраци й круги, ланчбокси, термосумки, горщики, поїльники, нагрудники, пустушки.
 GIFT_NOT_GIFT_CATS = frozenset({"басейни", "надувні матраси", "круги і жилети", "круги для купання", "ланчбокси", "термосумки", "горщики і ванночки", "поїльники",
                                 "нагрудники та слинявчики", "догляд за дитиною", "каремати і килимки", "аксесуари  для надувки", "аксесуари для надувки"})
-GIFT_NOT_GIFT_NAME = re.compile(r"\bпустушк|\bсоск[аиу]\b|\bпоїльник", re.I)
+GIFT_NOT_GIFT_NAME = re.compile(r"\bпустуш|\bсоск|\bпоїльник|\bпляшечк", re.I)   # лише в категоріях GIFT_NOT_GIFT_NAME_CATS (пупс із пустушкою в «Пупси» лишається)
+GIFT_NOT_GIFT_NAME_CATS = frozenset({"соски і прорізувачі", "дитячий посуд"})
+GIFT_NOT_GIFT_NAME_ANY = re.compile(r"\bслинявч|\bнагрудник|\bтермосумк|\bланч-?бокс|\bсумк\w* для ланчу", re.I)   # у будь-якій категорії
+# сумки/рюкзаки — не подарунок (SEO 05.12), крім м'яких іграшок-рюкзаків («іграшк» у назві)
+GIFT_BAG_CATS = frozenset({"рюкзаки", "сумочки та гаманці"})
 
 
 def _gift_ok(p):
@@ -4489,7 +4493,9 @@ def _gift_ok(p):
         return False
     if _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name) or any(w in name.lower() for w in NABORY_BAD_WORDS):
         return False
-    if cat.strip().lower() in GIFT_NOT_GIFT_CATS or (cat.strip().lower() in ("соски і прорізувачі", "дитячий посуд") and GIFT_NOT_GIFT_NAME.search(name)):
+    if (cat.strip().lower() in GIFT_NOT_GIFT_CATS or GIFT_NOT_GIFT_NAME_ANY.search(name)
+            or (cat.strip().lower() in GIFT_NOT_GIFT_NAME_CATS and GIFT_NOT_GIFT_NAME.search(name))
+            or (cat.strip().lower() in GIFT_BAG_CATS and "іграшк" not in name.lower())):
         return False
     if "космет" in cat.strip().lower() or cat.strip().lower() in HOME_CHIP_EXCLUDED_CATS or HOME_SEASONAL_BAD_NAME.search(name) or HOME_SEASONAL_BAD_CAT.search(cat) or is_home_excluded(p):
         return False

@@ -4475,6 +4475,12 @@ def gift_min_age(desc):
     return n / 12.0 if unit.lower() in ("міс", "мес") else float(n)
 
 
+# SEO 05.12 (зовнішній аудит): побутове/сезонне/догляд — не подарунок: басейни, надувні матраци й круги, ланчбокси, термосумки, горщики, поїльники, нагрудники, пустушки.
+GIFT_NOT_GIFT_CATS = frozenset({"басейни", "надувні матраси", "круги і жилети", "круги для купання", "ланчбокси", "термосумки", "горщики і ванночки", "поїльники",
+                                "нагрудники та слинявчики", "догляд за дитиною", "каремати і килимки", "аксесуари  для надувки", "аксесуари для надувки"})
+GIFT_NOT_GIFT_NAME = re.compile(r"\bпустушк|\bсоск[аиу]\b|\bпоїльник", re.I)
+
+
 def _gift_ok(p):
     """Спільні виключення (як у HOME_SEASONAL): у наявності, фото, внесок відомий, не уцінка/зброя/мілітарі/книжки/манга/не-іграшки."""
     name, cat = p.get("name") or "", p.get("category") or ""
@@ -4482,6 +4488,8 @@ def _gift_ok(p):
     if (p.get("stock") or 0) <= 0 or not p.get("photo") or c is None or c < GIFT_MIN_CONTRIB:
         return False
     if _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name) or any(w in name.lower() for w in NABORY_BAD_WORDS):
+        return False
+    if cat.strip().lower() in GIFT_NOT_GIFT_CATS or (cat.strip().lower() in ("соски і прорізувачі", "дитячий посуд") and GIFT_NOT_GIFT_NAME.search(name)):
         return False
     if "космет" in cat.strip().lower() or cat.strip().lower() in HOME_CHIP_EXCLUDED_CATS or HOME_SEASONAL_BAD_NAME.search(name) or HOME_SEASONAL_BAD_CAT.search(cat) or is_home_excluded(p):
         return False

@@ -1257,6 +1257,7 @@ GSC_KEEP_MAX_ITEMS = 400
 GSC_KEEP_MAX_NEW_PHOTOS = 60      # спроб завантаження за збірку (решта — наступної, збірка кожні 2 год)
 GSC_KEEP_PHOTO_SECONDS = 150      # загальний час на завантаження фото за збірку
 GSC_KEEP_IMG_MAX_BYTES = 6 * 1024 * 1024
+GSC_KEEP_PREFETCH_MAX_FILES = 1500   # скільки фото тримаємо в retained_img_auto: поки товар ще у фіді, дозавантажуємо фото id зі списку (залишок бюджету), щоб після зняття фото вже було наше
 _KEEP_SRC_IMG_RX = re.compile(r"https://toysi\.ua/p/(?:[0-9]{1,2}/)?(?:enl_)?[0-9]{1,12}\.(?:jpg|png|webp)")
 
 
@@ -1394,8 +1395,11 @@ def _gsc_keep_sticky(keep, today=None, path=None):
         with open(path, encoding="utf-8") as f:
             seen = json.load(f)
         if not isinstance(seen, dict):
-            seen = {}
-    except (OSError, ValueError):
+            raise ValueError("очікується словник id → дата")
+    except FileNotFoundError:
+        seen = {}
+    except (OSError, ValueError) as e:
+        print(f"[build] ⚠ gsc_keep: липкий список НЕ прочитано ({type(e).__name__}: {e}) — вважаю порожнім; вже опубліковані картки можуть зникнути", file=sys.stderr)
         seen = {}
     orig = dict(seen)
     for i in keep:
@@ -1448,12 +1452,33 @@ def _keep_rec_from(rec):
 
 
 def _load_keep_records(path):
+    """Сховище записів {id: {name, category_name, site_price>0, src, vendor, photo_fail}}; запис хибної форми відкидаємо з попередженням (збірка не падає)."""
     try:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        if not isinstance(d, dict):
+            raise ValueError("очікується словник id → запис")
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, RecursionError) as e:
+        print(f"[build] ⚠ gsc_keep: сховище записів НЕ прочитано ({type(e).__name__}: {e}) — починаю заново", file=sys.stderr)
+        return {}
+    out, bad = {}, []
+    for k, v in d.items():
+        pf = v.get("photo_fail", 0) if isinstance(v, dict) else None
+        ok = (isinstance(k, str) and _RETAINED_ID_RX.fullmatch(k) and isinstance(v, dict)
+              and all(isinstance(v.get(x), str) and v.get(x).strip() for x in ("name", "category_name", "src"))
+              and isinstance(v.get("site_price"), int) and not isinstance(v.get("site_price"), bool) and v["site_price"] > 0
+              and isinstance(pf, int) and not isinstance(pf, bool) and pf >= 0)
+        if ok:
+            v.setdefault("vendor", "")
+            v["vendor"] = v["vendor"] if isinstance(v["vendor"], str) else ""
+            out[k] = v
+        else:
+            bad.append(str(k))
+    if bad:
+        print(f"[build] ⚠ gsc_keep: у сховищі відкинуто {len(bad)} записів хибної форми ({', '.join(bad[:5])})", file=sys.stderr)
+    return out
 
 
 def _save_keep_records(path, store, orig):
@@ -1491,7 +1516,10 @@ def _auto_retained_from_gsc(known_ids, live_cats, today=None, fetch=None, img_di
     here = os.path.dirname(os.path.abspath(__file__))
     skip = _json_keys(os.path.join(here, "gone_redirects.json"), "redirects") | _json_keys(os.path.join(here, "removed_pages.json"), "products")
     cand = [i for i in keep if i not in known_ids and i not in skip]
-    cand.sort(key=lambda i: ((store.get(i) or {}).get("photo_fail", 0), -keep[i], i))   # з постійно мертвим фото — у кінець: не з'їдають бюджет інших
+    _idir = img_dir or GSC_KEEP_IMG_DIR
+    cand.sort(key=lambda i: (0 if _keep_photo_have(i, _idir) else 1, (store.get(i) or {}).get("photo_fail", 0), -keep[i], i))   # уже опубліковані (фото є) — першими: їх не виштовхне ліміт; з мертвим фото — у кінець
+    if len(cand) > GSC_KEEP_MAX_ITEMS:
+        print(f"[build] ⚠ gsc_keep: кандидатів {len(cand)} > ліміту {GSC_KEEP_MAX_ITEMS} — відсічено {len(cand) - GSC_KEEP_MAX_ITEMS} (найменше показів, без фото)", file=sys.stderr)
     cand = cand[:GSC_KEEP_MAX_ITEMS]
     cache = None
     out, why, budget = {}, {}, [GSC_KEEP_MAX_NEW_PHOTOS]
@@ -1529,6 +1557,22 @@ def _auto_retained_from_gsc(known_ids, live_cats, today=None, fetch=None, img_di
             continue
         out[pid] = {"id": pid, "name": rec["name"], "supplier": "Toysi", "stock": "0", "category_name": rec["category_name"], "pictures": [photo], "site_price": rec["site_price"], "price": rec["site_price"],
                     "retained": True, "auto_keep": True, "description": "", "vendor": rec.get("vendor") or ""}
+    # 3) поки товар у фіді — дозавантажуємо його фото в залишок бюджету (після зняття постачальник міг прибрати фото); найпоказовіші першими
+    if isinstance(feed, dict):
+        try:
+            _n_files = len([x for x in os.listdir(_idir) if not x.startswith(".")]) if os.path.isdir(_idir) else 0
+        except OSError:
+            _n_files = GSC_KEEP_PREFETCH_MAX_FILES
+        for pid in sorted((i for i in keep if i in store and i in known_ids and isinstance(feed.get(i), dict) and not feed[i].get("retained")), key=lambda i: (-keep[i], i)):
+            if budget[0] <= 0 or _n_files >= GSC_KEEP_PREFETCH_MAX_FILES or time.monotonic() > deadline:
+                break
+            if _keep_photo_have(pid, _idir):
+                continue
+            _b0 = budget[0]
+            if _keep_photo(pid, store[pid]["src"], budget, fetch, img_dir, deadline):
+                _n_files += 1
+            elif budget[0] < _b0:
+                store[pid]["photo_fail"] = int(store[pid].get("photo_fail") or 0) + 1
     _save_keep_records(rpath, store, orig)
     print(f"[build] gsc_keep: у списку {len(keep)}, кандидатів {len(cand)}, автоматичних карток без залишку {len(out)}")
     if why:

@@ -3,7 +3,7 @@
 """test_site_retained_auto.py — П.3 (SEO 05.12.2026): автоматичні retained-картки знятих товарів із показами GSC
 (reports/gmc/gsc_keep_ids.json від gsc_report.py + кеш каталогу Toysi → build_site._auto_retained_from_gsc).
 Перевіряє:
-  а) _load_gsc_keep: нема файлу → {}, без шуму; застарілий (>14 діб), поламаний, без generated/items → {} із попередженням; id/покази валідуються;
+  а) _load_gsc_keep: нема файлу → {}, без шуму; застарілий (>21 доби від window_end), поламаний, без generated/items → {} із попередженням; id/покази валідуються;
   б) «липкість»: id лишається 60 діб після останньої появи в keep, далі зникає; файл стану пишеться;
   в) відбір: id із фіду/ручних retained, gone_redirects.json (301 на живий аналог) і removed_pages.json (410) не беруться; немає в кеші / немає категорії на сайті / немає ціни / немає фото — пропуск зі зведеним попередженням;
   г) фото: качається один раз у свою теку, наступна збірка бере файл (мережі не чіпає); не-зображення відхилено; ліміт нових фото за збірку;
@@ -219,6 +219,37 @@ store2 = json.load(open(recp2, encoding="utf-8"))
 chk("в: id ще у фіді → не публікується (фід головніший), але дані записано у сховище", "9001" not in a9 and store2.get("9001", {}).get("name") == "Сквіш «Живий»" and store2["9001"]["site_price"] == 150)
 a10, _ = A(set(), fake_fetch, "j", records=recp2, sticky=TMP / "st_j.json")
 chk("в: після зникнення з фіду (кеш без id) картка береться зі сховища з даними живого товару", a10.get("9001", {}).get("name") == "Сквіш «Живий»" and a10["9001"]["site_price"] == 150)
+
+# ═══ в3) зіпсоване сховище/липкий файл, ліміт кандидатів, передзавантаження фото ═══
+badrec = TMP / "rec_bad.json"
+write(badrec, {"9001": "x", "9002": {"name": "Сквіш", "category_name": CAT, "src": "https://toysi.ua/p/enl_9002.jpg", "site_price": 100, "photo_fail": "x"},
+               "9003": {"name": "Без категорії", "site_price": 50, "src": "https://toysi.ua/p/enl_9003.jpg"}, "abc": {}})
+try:
+    ab, eb = A(set(), fake_fetch, "m", records=badrec)
+    chk("в3: сховище неправильної форми не валить збірку; хибні записи відкинуто з попередженням; дані беруться з кешу", "відкинуто 4 записів" in eb and sorted(ab) == ["9001", "9002"])
+except Exception as ex:  # noqa: BLE001
+    chk(f"в3: сховище неправильної форми не валить збірку ({type(ex).__name__}: {ex})", False)
+badst = TMP / "st_bad.json"
+write(badst, "{ не json")
+_, est = A(set(), fake_fetch, "n", sticky=badst)
+chk("в3: поламаний липкий файл — попередження, збірка не падає", "липкий список НЕ прочитано" in est)
+# ліміт: опублікована (фото є) не виштовхується; відсічення названо
+old_max = bs.GSC_KEEP_MAX_ITEMS
+bs.GSC_KEEP_MAX_ITEMS = 1
+pre = TMP / "img_o"
+pre.mkdir(exist_ok=True)
+(pre / "9002.jpg").write_bytes(JPEG)   # 9002 уже опублікована раніше, хоч показів менше, ніж у 9001
+ao, eo = run(bs._auto_retained_from_gsc, set(), {CAT}, TODAY, fake_fetch, str(pre), str(cp_), kp, str(TMP / "st_o.json"), None, str(TMP / "rec_o.json"))
+bs.GSC_KEEP_MAX_ITEMS = old_max
+chk("в3: ліміт кандидатів: уже опублікована (є фото) лишається, нова відсічена; є попередження «відсічено»", sorted(ao) == ["9002"] and "відсічено" in eo)
+# передзавантаження фото, поки товар у фіді
+calls.clear()
+feed_live = {"9001": rec("9001", name="Сквіш «Ще живий»", price="150")}
+ap, ep = A({"9001"}, fake_fetch, "p", feed=feed_live, records=TMP / "rec_p.json")
+chk("в3: товар ще у фіді → не публікуємо, але фото вже скопійовано (на випадок зняття)", "9001" not in ap and (TMP / "img_p" / "9001.jpg").is_file() and "https://toysi.ua/p/enl_9001.jpg" in calls)
+calls.clear()
+aq, eq = A(set(), fake_fetch, "p", records=TMP / "rec_p.json", sticky=TMP / "st_p.json")
+chk("в3: після зняття з фіду картка публікується без жодного завантаження (фото й дані вже наші)", "9001" in aq and calls == [] and aq["9001"]["name"] == "Сквіш «Ще живий»")
 
 # ═══ в2) збій генератора keep: уже опубліковані не зникають ═══
 sticky_p = TMP / "st_k.json"

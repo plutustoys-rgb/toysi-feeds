@@ -333,6 +333,26 @@ def season_block_active(today=None):
     return md >= SEASON_BLOCK_FROM or md <= SEASON_BLOCK_TO
 
 
+_MYK_GIFT_SLUGS = frozenset(("podarunok-na-mykolaia", "podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci"))   # сторінки Миколая: будуються завжди (є в sitemap), але в списках-навігації лише в сезон Миколая
+MYK_ARTICLE = "porady-shcho-podaruvaty-na-mykolaia"
+
+
+def myk_season():
+    """True лише 1.11–SEASON_HEADER_MYKOLAI_TO (слово власника 05.12, SEO): поза цим вікном Миколая немає в списках-навігації (хаб, «Інші добірки», «Поради», чип); сторінки лишаються живими й у sitemap."""
+    t = _today()
+    return (11, 1) <= (t.month, t.day) <= SEASON_HEADER_MYKOLAI_TO
+
+
+def gift_nav_built():
+    """GIFT_BUILT для списків-навігації: поза сезоном Миколая без його сторінок."""
+    return [x for x in GIFT_BUILT if myk_season() or x[0] not in _MYK_GIFT_SLUGS]
+
+
+def porady_nav_built():
+    """GIFT_ARTICLES_BUILT для списків-навігації: поза сезоном Миколая без статті про Миколая."""
+    return [x for x in GIFT_ARTICLES_BUILT if myk_season() or x[0] != MYK_ARTICLE]
+
+
 def season_links():
     """[(файл, підпис)] збудованих сезонних сторінок: подарунки на Миколая / новорічні подарунки / порадник / адвент-календарі / новорічні розмальовки."""
     gifts = {s for s, _h, _lb in GIFT_BUILT}
@@ -3629,13 +3649,15 @@ def write_chip_pages(prods, cat_list=None, cat_slug=None):
         n = len(items)
         desc = f"{label}: добірка іграшок PlutusToys — {_fmt_int(n)} товар{_plural(n)} у наявності. " + (sub.rstrip(".") + ". " if sub else "") + "Відправляємо Новою Поштою по Україні."
         written |= write_catalog(label, items, cat_list or [], cat_slug or {}, CHIP_PAGE_FILES[k], active=None,
-                                 special={"h1": label, "title": f"{label} — іграшки | PlutusToys", "desc": desc, "notice": (GIFT_CHIP_NOTICE if (k == "ny" and GIFT_BUILT) else ""), "filters": True})
+                                 special={"h1": label, "title": f"{label} — іграшки | PlutusToys", "desc": desc, "notice": (gift_chip_notice() if (k == "ny" and GIFT_BUILT) else ""), "filters": True})
     return written
 
 
 def home_chip_defs(chip_sets):
     """[(key, label, sub)] у порядку показу: активні сезонні (з наборами; «До Різдва» серед них) → «Популярне зараз» → «Набори» → вічнозелені тематичні."""
     seasonal = [(k, lb, sb) for k, lb, sb, _rx, f, l, _eb in HOME_SEASONAL if k in chip_sets]
+    if not myk_season():   # слово власника 05.12: після 4.12 чип без Миколая (адреса сторінки та сама)
+        seasonal = [(k, ("Новий рік" if k == "ny" else lb), ("Подарунки під ялинку" if k == "ny" else sb)) for k, lb, sb in seasonal]
     dated = [(k, lb, sb) for k, lb, sb, _rx, f, l, _p1, _p2, _mc, _ac in HOME_THEMED if f is not None and k in chip_sets]
     evergreen = [(k, lb, sb) for k, lb, sb, _rx, f, l, _p1, _p2, _mc, _ac in HOME_THEMED if f is None and k in chip_sets]
     pop = [("pop", "Популярне зараз", "Те, що зараз шукають найчастіше")] if "pop" in chip_sets else []
@@ -4465,6 +4487,9 @@ GIFT_PAGES = (
 )
 GIFT_PAGE_FILES = frozenset(f"{s}.html" for s, _h, _l, _r in GIFT_PAGES) | {GIFT_HUB_FILE}
 GIFT_CHIP_NOTICE = '<p class="sale-lead">Подарунки до дня святого Миколая і на Новий рік: добірка товарів у наявності, у назві яких є новорічна чи зимова тематика.</p><p class="sale-lead">Подарунки за віком і бюджетом: <a href="podarunky.html">усі добірки</a>.</p>'   # на сторінці чипа «Миколай і Новий рік» (SEO 15.11): посилання на хаб
+GIFT_CHIP_NOTICE_NY = GIFT_CHIP_NOTICE.replace("Подарунки до дня святого Миколая і на Новий рік", "Подарунки на Новий рік і Різдво")   # після 4.12 (слово власника 05.12)
+def gift_chip_notice():
+    return GIFT_CHIP_NOTICE if myk_season() else GIFT_CHIP_NOTICE_NY
 GIFT_BUILT = []    # [(slug, h1, label)] побудованих сторінок поточної збірки; footer() і чип «Миколай і Новий рік» читають
 # Шаблон SEO (перевірений 15.11) + виправлення за аудитом #1505: «год»/«г.» без закінчення не беремо (це години: «від 5 год»), лише «года»; «N+» — плюс упритул до цифри (не «3 + 1 в подарунок»); «Вік: 3 роки» без «від».
 _GIFT_AGE_RXS = (
@@ -4884,13 +4909,13 @@ def write_gift_pages(prods, texts=None, plan=None):
         t = texts[slug]
         fname = f"{slug}.html"
         trail = [("Головна", "index.html"), ("Подарунки", GIFT_HUB_FILE), (h1, None)]
-        links = "".join(f'<li><a href="{s}.html">{esc(season_anchor(slug, h))}</a></li>' for s, h, _lb in GIFT_BUILT if s != slug)
+        links = "".join(f'<li><a href="{s}.html">{esc(season_anchor(slug, h))}</a></li>' for s, h, _lb in gift_nav_built() if s != slug)
         _kg_note = _myk_sex_note(slug) + (f'<p>{_SEASON_KG[slug]} <a href="podarunok-do-200-hrn.html">добірки до 200 грн</a> — це товари в наявності з ціною до цієї суми.</p>'
                     if slug in _SEASON_KG and any(s_ == "podarunok-do-200-hrn" for s_, _h, _lb in GIFT_BUILT) else "")
         if slug in _SEASON_PAGES:   # SEO 18.11: календарі відкривають 1.12 — з новорічних подарунків лінкуємо на сторінку адвент-календарів (лише якщо збудована)
             links += "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h in _selection_gift_links())
         faq_html = "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in t["faq"])
-        arts = [(s_, t_) for s_, t_ in GIFT_ARTICLES_BUILT if s_ in PORADY_FOR_GIFT.get(slug, ())]
+        arts = [(s_, t_) for s_, t_ in porady_nav_built() if s_ in PORADY_FOR_GIFT.get(slug, ())]
         art_html = (_winter_block_html() if slug in _SEASON_PAGES else "") + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in arts) + '</ul></nav>') if arts else "")
         body = (
             crumbs_html(trail) +
@@ -4911,8 +4936,11 @@ def write_gift_pages(prods, texts=None, plan=None):
         _write(fname, page(h1, body, extra_head=head, description=desc, canonical=fname, og_image=OG_IMAGE, title_full=f"{h1} — ідеї та добірка | PlutusToys"))
         written.append((fname, "0.6", "weekly"))
     trail = [("Головна", "index.html"), ("Подарунки", None)]
-    lis = "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h, _lb in GIFT_BUILT)
-    _kinds = ([] if not any(s in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni") for s, _h, _lb in GIFT_BUILT) else (["на Миколая, Різдво та Новий рік"] if any(s == "podarunok-na-rizdvo" for s, _h, _lb in GIFT_BUILT) else ["на Миколая та Новий рік"])) + (["за ціною"] if any("-hrn" in s for s, _h, _lb in GIFT_BUILT) else []) + (["за віком, який рекомендує виробник"] if any(s.startswith("podarunok-na-") and s.endswith(("-rik", "-roky", "-rokiv")) for s, _h, _lb in GIFT_BUILT) else [])
+    _gb = gift_nav_built()   # хаб: поза сезоном Миколая — без його сторінок (SEO 05.12)
+    lis = "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h, _lb in _gb)
+    _ny_on = any(s in ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni") for s, _h, _lb in _gb)
+    _riz_on = any(s == "podarunok-na-rizdvo" for s, _h, _lb in _gb)
+    _kinds = ([] if not _ny_on else ((["на Миколая, Різдво та Новий рік"] if _riz_on else ["на Миколая та Новий рік"]) if myk_season() else (["на Новий рік і Різдво"] if _riz_on else ["на Новий рік"]))) + (["за ціною"] if any("-hrn" in s for s, _h, _lb in _gb) else []) + (["за віком, який рекомендує виробник"] if any(s.startswith("podarunok-na-") and s.endswith(("-rik", "-roky", "-rokiv")) for s, _h, _lb in _gb) else [])
     hub_kinds = ", ".join(_kinds) or "подарунки дитині"
     hub_body = (crumbs_html(trail) + '<h1 class="page">Подарунки дитині: добірки за віком і бюджетом</h1>'
                 + season_strip_html() +   # SEO 25.11: помітні посилання на Миколая / Новий рік / порадник / адвент / новорічні розмальовки
@@ -4920,9 +4948,9 @@ def write_gift_pages(prods, texts=None, plan=None):
                 (f'<p class="gift-hub-lead"><a href="{COLORING_HUB_FILE}">Безкоштовні розмальовки з Плутусом для друку</a></p>' if COLORING_BUILT else "") +
                 "".join(f'<p class="gift-hub-lead"><a href="{s}.html">{esc(h)}</a></p>' for s, h in _selection_gift_links()) +
                 f'<nav class="gift-links" aria-label="Добірки подарунків"><ul>{lis}</ul></nav>'
-                + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in GIFT_ARTICLES_BUILT) + '</ul></nav>') if GIFT_ARTICLES_BUILT else ""))
+                + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in porady_nav_built()) + '</ul></nav>') if porady_nav_built() else ""))
     head = breadcrumb_ld(trail) + _ld_script({"@context": "https://schema.org", "@type": "ItemList", "name": "Подарунки дитині",
-                                              "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": h, "url": f"{SITE_URL}/{s}.html"} for i, (s, h, _lb) in enumerate(GIFT_BUILT)]})
+                                              "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": h, "url": f"{SITE_URL}/{s}.html"} for i, (s, h, _lb) in enumerate(_gb)]})
     _write(GIFT_HUB_FILE, page("Подарунки дитині", hub_body, extra_head=head, description=_cut(f"Добірки подарунків для дітей: {hub_kinds}. Усе в наявності, доставка Новою Поштою.", DESC_MAX),
                                canonical=GIFT_HUB_FILE, og_image=OG_IMAGE, title_full="Подарунки дитині — добірки за віком і бюджетом | PlutusToys"))
     written.append((GIFT_HUB_FILE, "0.7", "weekly"))
@@ -5058,7 +5086,7 @@ def write_porady(porady, link_ok=None):
     """Пише статті-поради; повертає [(файл, пріоритет, частота)] для sitemap. Видимі розділи й FAQ = розмітка (Article, FAQPage, BreadcrumbList); посилання на сторінки подарунків — лише побудовані."""
     GIFT_ARTICLES_BUILT[:] = [(s, porady[s]["title"]) for s in PORADY_SLUGS if s in porady]
     written = []
-    built_gifts = {s: h for s, h, _lb in GIFT_BUILT}
+    built_gifts = {s: h for s, h, _lb in gift_nav_built()}   # «Добірки товарів за темою»: поза сезоном Миколая — без його сторінок (аудит #2545)
     for slug in PORADY_SLUGS:
         if slug not in porady:
             continue
@@ -5073,7 +5101,7 @@ def write_porady(porady, link_ok=None):
         rel_links = "".join(f'<li><a href="{g}.html">{esc(h)}</a></li>' for g, h in rel)
         rel_html = ('<nav class="gift-links" aria-label="Добірки товарів за темою">' + (f'<h2>Добірки товарів за темою</h2><ul>{rel_links}</ul>' if rel else "")
                     + (f'<p><a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a> · <a href="catalog.html">Увесь каталог</a></p>' if GIFT_BUILT else '<p><a href="catalog.html">Увесь каталог</a></p>') + '</nav>')
-        other = [(s_, t_) for s_, t_ in GIFT_ARTICLES_BUILT if s_ != slug]
+        other = [(s_, t_) for s_, t_ in porady_nav_built() if s_ != slug]
         other_html = ('<nav class="gift-links" aria-label="Інші поради"><h2>Інші поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in other) + '</ul></nav>') if other else ""
         body = (crumbs_html(trail) + f'<article class="porady"><h1 class="page">{esc(a["title"])}</h1>'
                 f'<p class="porady-by">PlutusToys · {_porady_date_ua(a["published"])}</p>'

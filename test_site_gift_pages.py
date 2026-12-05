@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 os.environ["AUDIT_NO_TELEGRAM"] = "1"
+os.environ["SITE_PICK_DATE"] = "2026-12-02"   # сезон Миколая (до 4.12): наявні перевірки хабу/списків — з Миколаєм; після 4.12 — test_site_hub_no_mykolai.py (слово власника 05.12)
 HERE = Path(__file__).parent
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -271,7 +272,7 @@ chk("файли подарунків відомі кроку прибиранн�
 src = Path(bs.__file__).read_text(encoding="utf-8")
 chk("крок прибирання: gift-файли, яких збірка не будує, видаляються окремою гілкою; початок оригінального if лишився (тест gsc_verification)", "elif (fn in GIFT_PAGE_FILES or fn in PORADY_FILES or fn in BRAND_PAGE_FILES or fn in COLORING_PAGE_FILES or fn in SELECTION_PAGE_FILES) and fn not in _gift_files:" in src and "        if (fn.startswith((\"product-\"" in src)
 bs.HELOVIN_JSON = str(Path(tempfile.mkdtemp()) / "none.json")
-os.environ["SITE_PICK_DATE"] = "2026-12-10"
+os.environ["SITE_PICK_DATE"] = "2026-12-02"
 ny_prods = [P(f"Новорічна ялинка «{W[i % 20]}{i}»", 250, f"Ялинки{i}", "", contrib=70) for i in range(40)] + [P(f"Звичайна іграшка «{W[i % 20]}{i}»", 300 + i, f"Звич{i}", "", contrib=150) for i in range(14)]
 ny_cats = {}
 for p_ in ny_prods:

@@ -19,8 +19,9 @@
      не створює: денний ліміт / фід не відпрацьовує на VPS / стійкий відбір не активний).
   3. СЕСІЯ — CMS-фетч впав (сесія протухла) → треба `prom_notifications_scraper.py --login`.
 
-ЛОКАЛЬНИЙ (кабінетна сесія живе лише тут, не на VPS). Запуск раз на день по таймеру
-Windows (прихований, run_hidden.vbs). Історія — .local_secrets/prom_convergence_history.json
+З 02.12.2026 працює на VPS (юніт prom-convergence-monitor 09:30 Europe/Kyiv; сесія — /opt/plutustoys/.secrets/prom_cabinet_state.json,
+PROM_CABINET_STATE_FILE); раніше був ЛОКАЛЬНИЙ (ноутбук, таймер Windows). Бере знімок, який о 09:00 записав prom-catalog-history
+(load_recent_catalog), і лише за його відсутності тягне CMS сам. Історія — .local_secrets/prom_convergence_history.json
 (не в git: account-specific, перебудовується; жодних фінданих — лише лічильники каталогу).
 """
 import json
@@ -66,8 +67,9 @@ def _save_history(hist: list) -> None:
 
 def _measure() -> dict:
     """Один вимір каталогу через кабінет. Кидає PromCabinetError при протухлій сесії."""
-    from prom_cabinet_catalog import fetch_full_catalog
-    cat = fetch_full_catalog()
+    from prom_cabinet_catalog import fetch_full_catalog, load_recent_catalog
+    # знімок, який щойно записав prom-catalog-history (09:00), — без другого проходу CMS (менше запитів до Prom)
+    cat = load_recent_catalog() or fetch_full_catalog()
     avail = sum(1 for v in cat.values()
                 if str(v.get("presence")) in ("available", "avail", "True", "1"))
     return {"at": datetime.now().isoformat(timespec="minutes"),

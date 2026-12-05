@@ -1,0 +1,13 @@
+[Unit]
+Description=PlutusToys: Prom — щоденний монітор конвергенції каталогу (prom_convergence_monitor.py, кабінетна сесія на VPS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/plutustoys
+Environment=PROM_CABINET_STATE_FILE=/opt/plutustoys/.secrets/prom_cabinet_state.json
+ExecStart=/opt/plutustoys/venv/bin/python3 /opt/plutustoys/prom_convergence_monitor.py
+TimeoutStartSec=1500
+Nice=10

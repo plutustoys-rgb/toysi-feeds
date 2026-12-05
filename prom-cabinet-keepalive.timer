@@ -1,0 +1,10 @@
+[Unit]
+Description=PlutusToys: Prom keepalive кожні 2 год (сесія кабінету на VPS; з ПК знято 02.12.2026 — IP ноутбука блокував Prom)
+
+[Timer]
+OnBootSec=7min
+OnUnitActiveSec=2h
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

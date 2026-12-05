@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +44,9 @@ HISTORY_DIR = BASE_DIR / "reports" / "prom_catalog_history"
 CMS_URL = "https://my.prom.ua/cms/product/list"
 NAV_TIMEOUT_MS = 45000
 PER_PAGE = 100
+# Пауза між сторінками CMS (02.12.2026, аудит PR 2339: без пауз один прохід = десятки запитів поспіль з одного IP,
+# а Prom уже блокував IP ноутбука 01.12). Перекривається env PROM_CMS_PAGE_PAUSE_S.
+PAGE_PAUSE_S = float(os.environ.get("PROM_CMS_PAGE_PAUSE_S", "2.0"))
 _NO_TELEGRAM = os.environ.get("AUDIT_NO_TELEGRAM") == "1"
 
 # Поля, які тримаємо з кожного товару (діагностика + мапінг + сигнали видимості для SEO). НЕ
@@ -76,6 +80,24 @@ def _notify(msg: str) -> None:
         send_telegram_message(msg)
     except Exception as e:
         print(f"[PromCat] Telegram не надіслано (не критично): {e}", file=sys.stderr)
+
+
+def load_recent_catalog(max_age_h: float = 4.0, path: Path = None):
+    """Свіжий знімок каталогу з OUTPUT_FILE (його щойно записав --summary) або None.
+    Навіщо: один повний прохід CMS на добу замість двох (summary + монітор) — менше запитів до Prom.
+    Повертає {sku: {...}} лише якщо файл читається, поле at не старше max_age_h і count збігається з items."""
+    path = path or OUTPUT_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        at = datetime.fromisoformat(str(data["at"]))
+        items = data["items"]
+        if not isinstance(items, dict) or not items or int(data.get("count", -1)) != len(items):
+            return None
+        if (datetime.now() - at).total_seconds() > max_age_h * 3600:
+            return None
+        return items
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def fetch_full_catalog(per_page: int = PER_PAGE) -> dict:
@@ -112,6 +134,7 @@ def fetch_full_catalog(per_page: int = PER_PAGE) -> dict:
                         continue
                     out[sku] = {k: p.get(k) for k in _KEEP}
                 pg += 1
+                time.sleep(PAGE_PAUSE_S)
         except PlaywrightTimeoutError as e:
             raise PromCabinetError(f"timeout кабінету: {e}")
         finally:

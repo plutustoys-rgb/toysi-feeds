@@ -1,0 +1,9 @@
+[Unit]
+Description=PlutusToys: Prom знімок каталогу щодня 09:00 Київ (на VPS; перший, лишає знімок для монітора)
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Europe/Kyiv
+Persistent=true
+
+[Install]
+WantedBy=timers.target

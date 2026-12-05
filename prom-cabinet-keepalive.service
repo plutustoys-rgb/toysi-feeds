@@ -1,0 +1,14 @@
+[Unit]
+Description=PlutusToys: Prom — тримати сесію кабінету теплою (prom_notifications_scraper.py --keepalive, сесія на VPS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/plutustoys
+# КРИТИЧНО (CLAUDE.md): venv-python. Сесія (storageState) — секрет поза git: /opt/plutustoys/.secrets/prom_cabinet_state.json (600), кладе власник (scp з ПК: prom_session_to_vps.ps1).
+Environment=PROM_CABINET_STATE_FILE=/opt/plutustoys/.secrets/prom_cabinet_state.json
+ExecStart=/opt/plutustoys/venv/bin/python3 /opt/plutustoys/prom_notifications_scraper.py --keepalive
+TimeoutStartSec=300
+Nice=10

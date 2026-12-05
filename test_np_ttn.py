@@ -213,6 +213,8 @@ except t.TtnError as e:
 np_._call = _prev_call
 chk("save збій → TtnError містить текст відмови НП і Ref отримувача", "NovaPoshtaAPIError" in msg2 and "Weight is not specified" in msg2 and "Ref=NEW-R" in msg2)
 chk("текст відмови НП: ключ/довгий hex вирізано (***), довжина обмежена", "0123456789abcdef" not in msg2 and "***" in msg2 and len(t._np_error_detail(Exception("x" * 1000))) <= 302)
+chk("Ref отримувача переживає обрізання [:200] у rt_order_runner (Ref раніше за текст)", "Ref=NEW-R" in ("збій TtnError: " + msg2)[:200] and "Ref=NEW-R" in (msg2 + "x" * 0)[:120])
+chk("телефон у тексті НП маскується", "380501234567" not in t._np_error_detail(Exception("Phone 380501234567 invalid")) and "#" in t._np_error_detail(Exception("Phone 380501234567 invalid")))
 chk("порожній текст винятку → без «: » у повідомленні", t._np_error_detail(Exception("")) == "")
 # маркування: ключ не витікає у винятку
 import requests as _rq  # noqa: E402

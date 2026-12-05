@@ -312,6 +312,7 @@ def _np_error_detail(e: Exception, limit: int = 300) -> str:
     if not txt:
         return ""
     txt = _SECRETISH_RE.sub("***", txt)
+    txt = re.sub(r"[+\d][\d\s()\-]{5,}\d", "#", txt)    # телефони/довгі цифри маскуємо (як у rt_cabinet): ПІБ/телефон не мають потрапити в rt_error/алерт
     return ": " + txt[:limit]
 
 
@@ -345,7 +346,7 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
     except Exception as e:  # noqa: BLE001
         # отримувач уже створений у НП: не губимо його Ref (повтор не має плодити дублі контрагента)
         # 06.12.2026 (eva_8-086102337: у журналі лишилось лише «NovaPoshtaAPIError», причину НП не було видно): додаємо ТЕКСТ відмови НП (errors/збій з'єднання), без ключів
-        raise TtnError(f"ТТН не створено ({type(e).__name__}{_np_error_detail(e)}); отримувач уже створений у НП: Ref={props.get('Recipient')}") from None
+        raise TtnError(f"ТТН не створено; отримувач уже створений у НП: Ref={props.get('Recipient')} ({type(e).__name__}{_np_error_detail(e)})") from None
     rec = data[0] if data else {}
     if not rec.get("IntDocNumber"):
         raise TtnError("НП не повернула номер ТТН")

@@ -1,0 +1,37 @@
+{
+ "bing_feed.xml": {
+  "bytes": 22803498,
+  "generated_at": "2026-12-05T10:54:37+00:00",
+  "offers": 13531
+ },
+ "eva_feed.xml": {
+  "bytes": 27256082,
+  "generated_at": "2026-12-05T14:19:48+00:00",
+  "offers": 18835
+ },
+ "google_merchant_feed.xml": {
+  "bytes": 25357450,
+  "generated_at": "2026-12-05T10:52:16+00:00",
+  "offers": 13531
+ },
+ "google_merchant_feed_ru.xml": {
+  "bytes": 20490589,
+  "generated_at": "2026-12-05T10:52:52+00:00",
+  "offers": 11991
+ },
+ "meta_feed.xml": {
+  "bytes": 22168291,
+  "generated_at": "2026-12-05T10:53:47+00:00",
+  "offers": 13530
+ },
+ "pinterest_feed.xml": {
+  "bytes": 14454108,
+  "generated_at": "2026-12-05T10:54:41+00:00",
+  "offers": 11687
+ },
+ "prom_feed_top.xml": {
+  "bytes": 17366319,
+  "generated_at": "2026-12-05T14:21:02+00:00",
+  "offers": 6006
+ }
+}

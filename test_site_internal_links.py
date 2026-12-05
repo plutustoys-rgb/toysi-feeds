@@ -166,7 +166,8 @@ chk("SEO 05.12: у блоці «Опис» наш текст ПЕРШИМ, да�
     i_desc < i_text < i_sup < i_specs and "Опис товару достатньої довжини" in h500 and rd("product-13.html").index("<h2>Опис</h2>") < rd("product-13.html").index("<p>Опис товару достатньої довжини"))
 h14 = rd("product-14.html")
 chk("А: без характеристик Toysi: текст просто під описом (один блок desc, без desc specs), перед «Схожими»",
-    h14.index('<div class="desc">') < h14.index('<div class="prod-text">') < h14.index('<section class="related">') and 'class="desc specs"' not in h14)
+    h14.index('<div class="desc">') < h14.index('<div class="prod-text">') < h14.index('<section class="related">') and 'class="desc specs"' not in h14
+    and h14.index('<div class="prod-text">') < h14.index('<p>Опис товару'))   # SEO 05.12: і без характеристик наш текст — перед описом постачальника
 chk("А: JSON-LD картки не містить тексту SEO (розмітку не чіпано)", "Другий абзац" not in re.search(r'<script type="application/ld\+json">(.*?)</script>', h500, re.S).group(1))
 chk("А: product_texts: нечисловий id, не-рядок і пробільний — відкинуто голосно/мовчки; id без картки → попередження в build()",
     "abc" in err and "id не з цифр і не rt-id" in err and "значення НЕ рядок" in err and "'20'" in err and "9999" in err and "id без картки" in err)

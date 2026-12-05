@@ -896,6 +896,10 @@ _REVIEW_LIMITER = RateLimiter(int(os.environ.get("SITE_REVIEW_RATE_LIMIT", "20")
 _ORDER_LIMITER = RateLimiter(int(os.environ.get("SITE_ORDER_RATE_LIMIT", "5")), 60)
 _ORDER_HOUR_LIMITER = RateLimiter(int(os.environ.get("SITE_ORDER_RATE_LIMIT_HOUR", "10")), 3600)
 _NP_LIMITER = RateLimiter(int(os.environ.get("SITE_NP_RATE_LIMIT", "30")), 60)
+# 05.12.2026 (слабке місце після тесту на проникнення): POST /api/promo/quote був без ліміту. Виміряно: журнал Apache 08.11–05.12
+# (≈1,39 млн рядків, access_log + тижневі копії) — усього 3 запити до /api/promo/quote, усі з IP атакуючого 91.245.7.9, жодного законного
+# (сторінки сайту цей ендпоінт не викликають). Законний максимум на IP = 0 → 20/хв на IP не зачепить жодного виміряного покупця.
+_QUOTE_LIMITER = RateLimiter(int(os.environ.get("SITE_QUOTE_RATE_LIMIT", "20")), 60)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -979,6 +983,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/promo/quote":
+            if not _QUOTE_LIMITER.allow(self._client_ip()):
+                return self._json(429, {"error": "забагато запитів"}, no_store=True)
             return self._handle_promo_quote()
         if parsed.path == "/api/order":
             _ip = self._client_ip()      # ліміт тут, а не в _handle_order: тести викликають _handle_order напряму без HTTP-заголовків

@@ -303,6 +303,18 @@ def with_supplier_dims(order: dict, supplier_file=None, kv_supplier_file=None) -
     return {**order, "items": items}
 
 
+_SECRETISH_RE = re.compile(r"(?i)(api[_-]?key[\"'=:\s]+)?[0-9a-f]{32,}")
+
+
+def _np_error_detail(e: Exception, limit: int = 300) -> str:
+    """«: <текст відмови НП>» для повідомлення TtnError (порожньо, якщо тексту нема). Ключ НП у текст не потрапляє: довгі hex-рядки (≥32) і «apiKey=…» замінюються на «***»; довжина ≤ limit."""
+    txt = " ".join(str(e).split())
+    if not txt:
+        return ""
+    txt = _SECRETISH_RE.sub("***", txt)
+    return ": " + txt[:limit]
+
+
 def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datetime | None = None, sender_kind: str = "rt", extra_props: dict | None = None) -> dict:
     """dry_run (за замовчуванням): payload із ПЛЕЙСХОЛДЕРАМИ отримувача + вартість доставки з НП (getDocumentPrice); нічого не створює.
     apply=True і NP_TTN_APPLY=1: створює отримувача й накладну; повертає {'dry_run': False, 'number', 'ref', 'cost'}.
@@ -332,7 +344,8 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
         data = np_._call("InternetDocument", "save", props)
     except Exception as e:  # noqa: BLE001
         # отримувач уже створений у НП: не губимо його Ref (повтор не має плодити дублі контрагента)
-        raise TtnError(f"ТТН не створено ({type(e).__name__}); отримувач уже створений у НП: Ref={props.get('Recipient')}") from None
+        # 06.12.2026 (eva_8-086102337: у журналі лишилось лише «NovaPoshtaAPIError», причину НП не було видно): додаємо ТЕКСТ відмови НП (errors/збій з'єднання), без ключів
+        raise TtnError(f"ТТН не створено ({type(e).__name__}{_np_error_detail(e)}); отримувач уже створений у НП: Ref={props.get('Recipient')}") from None
     rec = data[0] if data else {}
     if not rec.get("IntDocNumber"):
         raise TtnError("НП не повернула номер ТТН")

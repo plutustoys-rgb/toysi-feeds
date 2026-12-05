@@ -192,6 +192,28 @@ try:
 except t.TtnError:
     ok = True
 chk("замовлення з існуючою ТТН + apply → TtnError, нічого не створено", ok and not calls)
+# 06.12.2026: збій InternetDocument.save → у TtnError є ТЕКСТ відмови НП (раніше лише ім'я класу), ключ не витікає
+_prev_call = np_._call
+
+
+def _save_fails(model, method, props):
+    if model == "InternetDocument" and method == "save":
+        raise np_.NovaPoshtaAPIError("API повернув помилку: ['Weight is not specified'] apiKey=0123456789abcdef0123456789abcdef0123")
+    return fake_call(model, method, props)
+
+
+np_._call = _save_fails
+os.environ[t.APPLY_ENV] = "1"
+calls.clear()
+try:
+    t.create_ttn(ORDER, apply=True, now=NOW)
+    msg2 = ""
+except t.TtnError as e:
+    msg2 = str(e)
+np_._call = _prev_call
+chk("save збій → TtnError містить текст відмови НП і Ref отримувача", "NovaPoshtaAPIError" in msg2 and "Weight is not specified" in msg2 and "Ref=NEW-R" in msg2)
+chk("текст відмови НП: ключ/довгий hex вирізано (***), довжина обмежена", "0123456789abcdef" not in msg2 and "***" in msg2 and len(t._np_error_detail(Exception("x" * 1000))) <= 302)
+chk("порожній текст винятку → без «: » у повідомленні", t._np_error_detail(Exception("")) == "")
 # маркування: ключ не витікає у винятку
 import requests as _rq  # noqa: E402
 

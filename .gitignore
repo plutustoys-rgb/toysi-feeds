@@ -388,3 +388,6 @@ reel_build.lock
 
 # Знижки Toysi зі скану кабінету (toysi_discount_scan.py): закупівельні ціни — фінтаємниця, лише локально/VPS.
 toysi_discounts*
+
+# Фото знятих товарів із показами GSC (build_site.py П.3, 05.12.2026): генерується збіркою на VPS, не для git
+/site/retained_img_auto/

@@ -1233,9 +1233,351 @@ def _report_retained(retained_ids, oos_prods):
     """ПІСЛЯ фільтрів циклу збірки: скільки retained-карток справді опубліковано, і ГОЛОСНО — які відсіяні (рос. назва/UNO/forbidden/нема фото/ціни або id є у фіді)."""
     got = {p["id"] for p in oos_prods if p.get("retained")}
     lost = sorted(i for i in retained_ids if i not in got)
-    print(f"[build] без залишку заради відгуків: опубліковано {len(got)} із {len(retained_ids)} (retained_products.json)")
+    print(f"[build] без залишку заради відгуків: опубліковано {len(got)} із {len(retained_ids)} (retained_products.json + gsc_keep)")
     if lost:
         print(f"[build] ⚠ retained_products.json: НЕ опубліковано (відсіяні фільтрами збірки або є у фіді): {', '.join(lost[:10])}", file=sys.stderr)
+
+
+# ── П.3 (SEO 05.12.2026): автоматично лишати сторінку знятого товару, за адресою якого є покази в GSC ──
+# gsc_report.py (VPS, Код) щотижня пише reports/gmc/gsc_keep_ids.json: {"generated","window_end","window_days","dimensions","source","items":{"<toysi_id>":{"prom_ids":[…],"impressions":N,"clicks":N}}}.
+# Збірка бере id, яких НЕМА у фіді і НЕМА в retained_products.json, і публікує картку «Немає в наявності» (stock 0, у sitemap-products) так само, як ручні retained.
+# Дані знятого товару (ім'я, категорія, ціна сайту, фото-джерело) збірка сама ЗАПИСУЄ в reports/gmc/gsc_keep_records.json, поки товар ще у фіді (або з кешу toysi_catalog_cache.json — запасний шлях): кеш каталогу
+# оновлюється поза збіркою й може не мати знятих id (аудит #2558), тому власне сховище — головне джерело. Фото копіюється в site/retained_img_auto/ (поза git) при першій публікації: постачальник може зняти своє.
+# Нема файлу keep — нічого не змінюється. Застарілий (>21 доби від window_end) або поламаний — НОВІ id не додаються, але вже опубліковані тримає «липкий» список (60 діб після останньої появи в keep; reports/gmc/gsc_keep_sticky.json), ГОЛОСНО в stderr.
+# Id із gone_redirects.json (301 на живий аналог) і removed_pages.json (410 назавжди) пропускаємо; рос. назва/forbidden/UNO відсіюються ДО завантаження фото; далі ті самі фільтри циклу збірки.
+_SITE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GSC_KEEP_FILE = os.environ.get("GSC_KEEP_IDS_FILE") or os.path.join(_SITE_ROOT, "reports", "gmc", "gsc_keep_ids.json")
+GSC_KEEP_STICKY_FILE = os.environ.get("GSC_KEEP_STICKY_FILE") or os.path.join(_SITE_ROOT, "reports", "gmc", "gsc_keep_sticky.json")
+GSC_KEEP_RECORDS_FILE = os.environ.get("GSC_KEEP_RECORDS_FILE") or os.path.join(_SITE_ROOT, "reports", "gmc", "gsc_keep_records.json")
+TOYSI_CACHE_FILE = os.environ.get("TOYSI_CATALOG_CACHE_FILE") or os.path.join(_SITE_ROOT, "toysi_catalog_cache.json")
+GSC_KEEP_IMG_DIR = os.environ.get("RETAINED_AUTO_IMG_DIR") or os.path.join(OUT, "retained_img_auto")   # поза git (.gitignore), Apache віддає як /retained_img_auto/<id>.<ext>
+GSC_KEEP_MAX_AGE_DAYS = 21        # від window_end (кінець вікна GSC; щотижневий запуск + затримка даних ≈10 діб)
+GSC_KEEP_STICKY_DAYS = 60
+GSC_KEEP_MAX_ITEMS = 400
+GSC_KEEP_MAX_NEW_PHOTOS = 60      # спроб завантаження за збірку (решта — наступної, збірка кожні 2 год)
+GSC_KEEP_PHOTO_SECONDS = 150      # загальний час на завантаження фото за збірку
+GSC_KEEP_IMG_MAX_BYTES = 6 * 1024 * 1024
+GSC_KEEP_PREFETCH_MAX_FILES = 1500   # скільки фото тримаємо в retained_img_auto: поки товар ще у фіді, дозавантажуємо фото id зі списку (залишок бюджету), щоб після зняття фото вже було наше
+_KEEP_SRC_IMG_RX = re.compile(r"https://toysi\.ua/p/(?:[0-9]{1,2}/)?(?:enl_)?[0-9]{1,12}\.(?:jpg|png|webp)")
+
+
+def _img_ext(b):
+    if b[:3] == b"\xff\xd8\xff" and len(b) > 1000:
+        return "jpg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "webp"
+    return ""
+
+
+def _fetch_keep_photo_bytes(url):
+    import urllib.request
+    import urllib.parse
+
+    class _SameHost(urllib.request.HTTPRedirectHandler):   # редірект — лише в межах toysi.ua (https)
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            u = urllib.parse.urlparse(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl) if u.scheme == "https" and u.hostname == "toysi.ua" else None
+
+    op = urllib.request.build_opener(_SameHost)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; PlutusToysSiteBuild)"})
+    with op.open(req, timeout=10) as r:
+        return r.read(GSC_KEEP_IMG_MAX_BYTES + 1)
+
+
+def _keep_photo_url(pid, ext):
+    return f"{SITE_URL}/retained_img_auto/{pid}.{ext}"
+
+
+def _keep_photo_have(pid, img_dir):
+    for ext in ("jpg", "png", "webp"):
+        fp = os.path.join(img_dir, f"{pid}.{ext}")
+        if os.path.isfile(fp):
+            try:
+                with open(fp, "rb") as f:
+                    if _img_ext(f.read(16) + b"\0" * 1100) == ext:
+                        return _keep_photo_url(pid, ext)
+            except OSError:
+                pass
+    return None
+
+
+def _keep_photo(pid, url, budget, fetch=None, img_dir=None, deadline=None):
+    """Публічна адреса власної копії фото знятого товару. Є файл — беремо; нема — качаємо (budget[0] спроб, до deadline); не вийшло — None (картку не публікуємо)."""
+    img_dir = img_dir or GSC_KEEP_IMG_DIR
+    have = _keep_photo_have(pid, img_dir)
+    if have:
+        return have
+    if budget[0] <= 0 or not _KEEP_SRC_IMG_RX.fullmatch(url or "") or (deadline is not None and time.monotonic() > deadline):
+        return None
+    budget[0] -= 1
+    try:
+        data = (fetch or _fetch_keep_photo_bytes)(url)
+    except Exception as e:  # noqa: BLE001 — мережа/HTTP: пропускаємо картку, не валимо збірку
+        print(f"[build] ⚠ gsc_keep: фото {pid} не завантажено ({type(e).__name__}: {e})", file=sys.stderr)
+        return None
+    ext = _img_ext(data) if isinstance(data, (bytes, bytearray)) and len(data) <= GSC_KEEP_IMG_MAX_BYTES else ""
+    if not ext:
+        print(f"[build] ⚠ gsc_keep: фото {pid} — не зображення або завелике, картку не публікуємо", file=sys.stderr)
+        return None
+    try:
+        os.makedirs(img_dir, exist_ok=True)
+        tmp = os.path.join(img_dir, f".{pid}.{os.getpid()}.part")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, os.path.join(img_dir, f"{pid}.{ext}"))
+    except OSError as e:
+        print(f"[build] ⚠ gsc_keep: фото {pid} не збережено ({e})", file=sys.stderr)
+        return None
+    return _keep_photo_url(pid, ext)
+
+
+def _num_pos(v):
+    """Покази: ціле/дробове/рядок-число > 0 → int; решта (null, 0, bool, нечисло) → 0."""
+    if isinstance(v, bool):
+        return 0
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return 0
+    return int(n) if n > 0 and n == n and n != float("inf") else 0
+
+
+def _load_gsc_keep(today=None, path=None):
+    """(keep {id: покази}, статус) із gsc_keep_ids.json. Статус: ok | missing | stale | broken. Нема/застарілий/поламаний → ({}, статус) і (крім missing) попередження.
+    Свіжість — за window_end (кінець вікна джерела), інакше за generated."""
+    path = path or GSC_KEEP_FILE
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        return {}, "missing"
+    except (OSError, ValueError, RecursionError) as e:
+        print(f"[build] ⚠ gsc_keep_ids.json НЕ прочитано ({type(e).__name__}: {e}) — нових автоматичних карток не буде", file=sys.stderr)
+        return {}, "broken"
+    items = raw.get("items") if isinstance(raw, dict) else None
+    gen = None
+    for fld in ("window_end", "generated"):
+        try:
+            gen = datetime.strptime(str(raw.get(fld) or ""), "%Y-%m-%d").date() if isinstance(raw, dict) else None
+        except ValueError:
+            gen = None
+        if gen:
+            break
+    if not isinstance(items, dict) or gen is None:
+        print("[build] ⚠ gsc_keep_ids.json: очікується {\"window_end\"|\"generated\":\"РРРР-ММ-ДД\",\"items\":{…}} — нових автоматичних карток не буде", file=sys.stderr)
+        return {}, "broken"
+    age = ((today or _today()) - gen).days
+    if age > GSC_KEEP_MAX_AGE_DAYS:
+        print(f"[build] ⚠ gsc_keep_ids.json застарів ({age} діб > {GSC_KEEP_MAX_AGE_DAYS}) — нових карток не додаємо; вже опубліковані тримає липкий список; перевірити gsc_report на VPS", file=sys.stderr)
+        return {}, "stale"
+    out, rejected = {}, 0
+    for k, v in items.items():
+        imp = _num_pos(v.get("impressions")) if isinstance(v, dict) else 0
+        if isinstance(k, str) and _RETAINED_ID_RX.fullmatch(k) and imp > 0:
+            out[k] = imp
+        else:
+            rejected += 1
+    if items and not out:
+        print(f"[build] ⚠ gsc_keep_ids.json: у файлі {len(items)} позицій, жодної валідної (потрібні цифровий id і impressions>0) — формат генератора змінився?", file=sys.stderr)
+        return {}, "broken"
+    if rejected:
+        print(f"[build] ⚠ gsc_keep_ids.json: відхилено {rejected} невалідних позицій із {len(items)}", file=sys.stderr)
+    return out, "ok"
+
+
+def _gsc_keep_sticky(keep, today=None, path=None):
+    """keep + id, що були в keep за останні GSC_KEEP_STICKY_DAYS діб. Файл стану оновлюється лише коли keep непорожній (best-effort: нема каталогу/права — попередження)."""
+    path = path or GSC_KEEP_STICKY_FILE
+    today = today or _today()
+    try:
+        with open(path, encoding="utf-8") as f:
+            seen = json.load(f)
+        if not isinstance(seen, dict):
+            raise ValueError("очікується словник id → дата")
+    except FileNotFoundError:
+        seen = {}
+    except (OSError, ValueError, RecursionError) as e:
+        print(f"[build] ⚠ gsc_keep: липкий список НЕ прочитано ({type(e).__name__}: {e}) — вважаю порожнім; вже опубліковані картки можуть зникнути", file=sys.stderr)
+        seen = {}
+    orig = dict(seen)
+    for i in keep:
+        seen[i] = today.isoformat()
+    alive, merged = {}, dict(keep)
+    for i, d in seen.items():
+        try:
+            age = (today - datetime.strptime(str(d), "%Y-%m-%d").date()).days
+        except ValueError:
+            continue
+        if _RETAINED_ID_RX.fullmatch(str(i)) and age <= GSC_KEEP_STICKY_DAYS:
+            alive[i] = d
+            merged.setdefault(i, 1)
+    if keep and (alive != orig or not os.path.isfile(path)):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(alive, f, ensure_ascii=False, sort_keys=True)
+            os.replace(path + ".tmp", path)
+        except OSError as e:
+            print(f"[build] ⚠ gsc_keep: липкий список не записано ({e})", file=sys.stderr)
+    return merged
+
+
+def _json_keys(path, key=None):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        d = d.get(key) if key and isinstance(d, dict) else d
+        return set(map(str, d)) if isinstance(d, dict) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def _keep_rec_from(rec):
+    """Стисла форма запису товару для сховища; None, якщо чогось бракує. Ціна сайту — price_of(rec)."""
+    if not isinstance(rec, dict):
+        return None
+    name = str(rec.get("name") or "").strip()
+    cat_name = str(rec.get("category_name") or "").strip()
+    pics = rec.get("pictures")
+    src = (pics[0] if isinstance(pics, list) and pics else pics) if pics else ""
+    try:
+        price = int(price_of(rec))
+    except (ValueError, TypeError, KeyError):
+        price = 0
+    if not (name and cat_name and price > 0 and isinstance(src, str) and src):
+        return None
+    return {"name": name, "category_name": cat_name, "site_price": price, "src": src, "vendor": str(rec.get("vendor") or ""), "photo_fail": 0}
+
+
+def _load_keep_records(path):
+    """Сховище записів {id: {name, category_name, site_price>0, src, vendor, photo_fail}}; запис хибної форми відкидаємо з попередженням (збірка не падає)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            raise ValueError("очікується словник id → запис")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as e:
+        print(f"[build] ⚠ gsc_keep: сховище записів НЕ прочитано ({type(e).__name__}: {e}) — починаю заново", file=sys.stderr)
+        return {}
+    out, bad = {}, []
+    for k, v in d.items():
+        pf = v.get("photo_fail", 0) if isinstance(v, dict) else None
+        ok = (isinstance(k, str) and _RETAINED_ID_RX.fullmatch(k) and isinstance(v, dict)
+              and all(isinstance(v.get(x), str) and v.get(x).strip() for x in ("name", "category_name", "src"))
+              and isinstance(v.get("site_price"), int) and not isinstance(v.get("site_price"), bool) and v["site_price"] > 0
+              and isinstance(pf, int) and not isinstance(pf, bool) and pf >= 0)
+        if ok:
+            v.setdefault("vendor", "")
+            v["vendor"] = v["vendor"] if isinstance(v["vendor"], str) else ""
+            out[k] = v
+        else:
+            bad.append(str(k))
+    if bad:
+        print(f"[build] ⚠ gsc_keep: у сховищі відкинуто {len(bad)} записів хибної форми ({', '.join(bad[:5])})", file=sys.stderr)
+    return out
+
+
+def _save_keep_records(path, store, orig):
+    if store == orig:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(store, f, ensure_ascii=False, sort_keys=True)
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        print(f"[build] ⚠ gsc_keep: сховище записів не збережено ({e})", file=sys.stderr)
+
+
+def _auto_retained_from_gsc(known_ids, live_cats, today=None, fetch=None, img_dir=None, cache_path=None, keep_path=None, sticky_path=None, feed=None, records_path=None):
+    """{id: елемент} для знятих товарів із показами GSC (див. блок вище). known_ids — id, що вже є в каталозі збірки (фід + ручні retained); feed — записи фіду для поновлення сховища."""
+    keep, status = _load_gsc_keep(today, keep_path)
+    if status == "missing" and not os.path.isfile(sticky_path or GSC_KEEP_STICKY_FILE):
+        return {}   # функцію не ввімкнено (файлу keep ніколи не було) — нічого не змінюється
+    if status == "missing":
+        print("[build] ⚠ gsc_keep_ids.json ВІДСУТНІЙ, хоч липкий список є — тримаємо вже опубліковані; перевірити gsc_report на VPS", file=sys.stderr)
+    keep = _gsc_keep_sticky(keep, today, sticky_path)
+    if not keep:
+        return {}
+    rpath = records_path or GSC_KEEP_RECORDS_FILE
+    store = _load_keep_records(rpath)
+    orig = json.loads(json.dumps(store))
+    # 1) поновлюємо сховище з фіду для id у списку, що ще в каталозі (поки товар живий, його дані точні)
+    for pid in keep:
+        if pid in known_ids and isinstance(feed, dict) and isinstance(feed.get(pid), dict) and not feed[pid].get("retained"):
+            new = _keep_rec_from(feed[pid])
+            if new:
+                new["photo_fail"] = (store.get(pid) or {}).get("photo_fail", 0)
+                store[pid] = new
+    here = os.path.dirname(os.path.abspath(__file__))
+    skip = _json_keys(os.path.join(here, "gone_redirects.json"), "redirects") | _json_keys(os.path.join(here, "removed_pages.json"), "products")
+    cand = [i for i in keep if i not in known_ids and i not in skip]
+    _idir = img_dir or GSC_KEEP_IMG_DIR
+    cand.sort(key=lambda i: (0 if _keep_photo_have(i, _idir) else 1, (store.get(i) or {}).get("photo_fail", 0), -keep[i], i))   # уже опубліковані (фото є) — першими: їх не виштовхне ліміт; з мертвим фото — у кінець
+    if len(cand) > GSC_KEEP_MAX_ITEMS:
+        print(f"[build] ⚠ gsc_keep: кандидатів {len(cand)} > ліміту {GSC_KEEP_MAX_ITEMS} — відсічено {len(cand) - GSC_KEEP_MAX_ITEMS} (найменше показів, без фото)", file=sys.stderr)
+    cand = cand[:GSC_KEEP_MAX_ITEMS]
+    cache = None
+    out, why, budget = {}, {}, [GSC_KEEP_MAX_NEW_PHOTOS]
+    deadline = time.monotonic() + GSC_KEEP_PHOTO_SECONDS
+    for pid in cand:
+        rec = store.get(pid)
+        if not rec:   # запасний шлях: кеш каталогу Toysi (може не мати знятих id)
+            if cache is None:
+                try:
+                    with open(cache_path or TOYSI_CACHE_FILE, encoding="utf-8") as f:
+                        cache = json.load(f)
+                    if not isinstance(cache, dict):
+                        raise ValueError("очікується словник id → запис")
+                except (OSError, ValueError, RecursionError) as e:
+                    print(f"[build] ⚠ gsc_keep: кеш каталогу Toysi НЕ прочитано ({type(e).__name__}: {e})", file=sys.stderr)
+                    cache = {}
+            rec = _keep_rec_from(cache.get(pid))
+            if rec:
+                store[pid] = rec
+        if not rec:
+            why.setdefault("нема даних (ні у сховищі, ні в кеші)", []).append(pid)
+            continue
+        if rec["category_name"] not in live_cats:
+            why.setdefault("категорії нема на сайті", []).append(pid)
+            continue
+        if is_russian_language_item(rec["name"]) or is_forbidden({"id": pid, "category_name": rec["category_name"]}) or is_uno_trademark_blocked(rec["name"], rec.get("vendor") or ""):
+            why.setdefault("відсіяно фільтрами (рос./forbidden/UNO)", []).append(pid)
+            continue
+        _b0 = budget[0]
+        photo = _keep_photo(pid, rec["src"], budget, fetch, img_dir, deadline)
+        if not photo:
+            if budget[0] < _b0:   # спроба завантаження справді була (не вичерпано бюджет/час) і не вдалася
+                rec["photo_fail"] = int(rec.get("photo_fail") or 0) + 1
+            why.setdefault("нема фото (спробуємо наступної збірки)", []).append(pid)
+            continue
+        out[pid] = {"id": pid, "name": rec["name"], "supplier": "Toysi", "stock": "0", "category_name": rec["category_name"], "pictures": [photo], "site_price": rec["site_price"], "price": rec["site_price"],
+                    "retained": True, "auto_keep": True, "description": "", "vendor": rec.get("vendor") or ""}
+    # 3) поки товар у фіді — дозавантажуємо його фото в залишок бюджету (після зняття постачальник міг прибрати фото); найпоказовіші першими
+    if isinstance(feed, dict):
+        try:
+            _n_files = len([x for x in os.listdir(_idir) if not x.startswith(".")]) if os.path.isdir(_idir) else 0
+        except OSError:
+            _n_files = GSC_KEEP_PREFETCH_MAX_FILES
+        for pid in sorted((i for i in keep if i in store and i in known_ids and isinstance(feed.get(i), dict) and not feed[i].get("retained")), key=lambda i: (store[i].get("photo_fail", 0), -keep[i], i)):   # з мертвим фото — у кінець, як у кандидатів
+            if budget[0] <= 0 or _n_files >= GSC_KEEP_PREFETCH_MAX_FILES or time.monotonic() > deadline:
+                break
+            if _keep_photo_have(pid, _idir):
+                continue
+            _b0 = budget[0]
+            if _keep_photo(pid, store[pid]["src"], budget, fetch, img_dir, deadline):
+                _n_files += 1
+            elif budget[0] < _b0:
+                store[pid]["photo_fail"] = int(store[pid].get("photo_fail") or 0) + 1
+    _save_keep_records(rpath, store, orig)
+    print(f"[build] gsc_keep: у списку {len(keep)}, кандидатів {len(cand)}, автоматичних карток без залишку {len(out)}")
+    if why:
+        print("[build] ⚠ gsc_keep: не опубліковано — " + "; ".join(f"{k}: {len(v)} ({', '.join(v[:5])})" for k, v in why.items()), file=sys.stderr)
+    return out
 
 
 def build():
@@ -1275,6 +1617,11 @@ def build():
     _retained_ids = set(_retained)
     for _rid, _rit in _retained.items():
         cat.setdefault(_rid, _rit)   # картки з відгуками, яких уже нема у фіді: лише без залишку; фід головніший (власник 04.12)
+    _live_cats = {str(v.get("category_name") or "").strip() for v in cat.values() if str(v.get("stock") or "0") not in ("0", "")} - {""}
+    _auto = _auto_retained_from_gsc(set(cat), _live_cats, img_dir=GSC_KEEP_IMG_DIR, feed=cat)   # П.3: знятий товар із показами GSC (reports/gmc/gsc_keep_ids.json від gsc_report.py; нема файлу — без змін)
+    for _rid, _rit in _auto.items():
+        cat.setdefault(_rid, _rit)
+    _retained_ids |= set(_auto)
     prods = []
     # Товари БЕЗ залишку (рішення Консультанта 11.10.2026, GSC: 7 605 адрес «404» з 8 960 непроіндексованих — це самі зниклі зі складу товари):
     # їхня сторінка НЕ зникає, а лишається живою з «Немає в наявності» + schema.org/OutOfStock. Збираємо окремо: у каталог, категорії, пошук

@@ -2,8 +2,9 @@
 Description=PlutusToys: Prom keepalive кожні 2 год (сесія кабінету на VPS; з ПК знято 02.12.2026 — IP ноутбука блокував Prom)
 
 [Timer]
-OnBootSec=7min
-OnUnitActiveSec=2h
+# OnCalendar, а не OnUnitActiveSec: юніт має ConditionPathExists (без файлу сесії пропускається), а відлік від «останньої активації» після пропуску не поновився б (аудит PR 2495)
+OnCalendar=*-*-* 00/2:07:00 Europe/Kyiv
+Persistent=true
 RandomizedDelaySec=600
 
 [Install]

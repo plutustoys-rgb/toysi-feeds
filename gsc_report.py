@@ -8,6 +8,7 @@
   • gsc_query_page_YYYY-MM-DD.csv — searchanalytics.query за ОДНУ добу з відставанням 3 дні (дані GSC фінальні з ~2–3 днів): dimensions=query,page; clicks, impressions, ctr, position. До GSC_ROWS_MAX рядків.
   • gsc_daily_YYYY-MM-DD.csv — searchanalytics.query dimensions=date за 90 днів (до «сьогодні−3»): clicks, impressions, ctr, position.
   • gsc_sitemaps_YYYY-MM-DD.csv — sitemaps.list: path, lastSubmitted, lastDownloaded, isPending, errors, warnings, type, submitted (по кожному з 5 sitemap). Поле `indexed` Google позначив deprecated (завжди порожнє/0) — НЕ збираємо: індексацію дивитись у gsc_inspect (coverageState).
+  • gsc_90d_by_page_YYYY-MM-DD.csv (з 05.12.2026: ті самі 90 діб, розріз лише по сторінці — без втрати анонімізованих запитів) і gsc_keep_ids.json (щодоби з найновішого 90d-файлу; див. part_keep_ids).
   • gsc_90d_query_page_YYYY-MM-DD.csv + gsc_90d_queries_YYYY-MM-DD.csv (з 15.11.2026) — 90-добовий витяг запит×сторінка / запит для SEO; щопонеділка або якщо найновіший старший за 7 діб; кінець вікна = остання доба з ФІНАЛЬНИМИ даними. query_page: якщо доба «сьогодні−3» порожня (GSC ще не фінальна) — відкат до 3 діб назад, date = реальна доба.
   • gsc_inspect_YYYY-MM-DD.csv — URL Inspection API (urlInspection.index.inspect) для перших INSPECT_N URL з sitemap-priority.xml: coverageState, indexingState, lastCrawlTime, googleCanonical, pageFetchState, robotsTxtState. Лише читання, без «запитів на індексацію».
 Кожна частина незалежна: збій однієї не скасовує інших. Збій (не «API вимкнено») — Telegram-алерт з throttle. Код виходу: 0, якщо хоч одна частина записана або API вимкнено; 1 — якщо жодна частина не вдалась через помилку.
@@ -245,6 +246,7 @@ def part_verification(session, today: datetime, out_dir: Path):
 
 QP90_FIELDS = ["start", "end", "query", "page", "clicks", "impressions", "ctr", "position"]
 Q90_FIELDS = ["start", "end", "query", "clicks", "impressions", "ctr", "position"]
+PG90_FIELDS = ["start", "end", "page", "clicks", "impressions", "ctr", "position"]
 
 
 def _latest_final_date(session, today: datetime):
@@ -270,7 +272,12 @@ def part_90d(session, today: datetime, out_dir: Path):
           for r in query_rows(session, start_s, end_s, ["query", "page"]) if len(r.get("keys") or []) == 2]
     q = [[start_s, end_s, r["keys"][0], r.get("clicks", 0), r.get("impressions", 0), _fmt(r.get("ctr")), _fmt(r.get("position"), 2)]
          for r in query_rows(session, start_s, end_s, ["query"]) if len(r.get("keys") or []) == 1]
+    # розріз ЛИШЕ по сторінці (05.12.2026, аудит #2557): у запит×сторінка GSC прибирає анонімізовані запити — на вікні 23.09–20.10 бачилось 532 із 2433 старих адрес Prom із показами (22 %);
+    # keep_ids бере цей файл як джерело, query_page лишається запасним до першого понеділка з ним.
+    pg = [[start_s, end_s, r["keys"][0], r.get("clicks", 0), r.get("impressions", 0), _fmt(r.get("ctr")), _fmt(r.get("position"), 2)]
+          for r in query_rows(session, start_s, end_s, ["page"]) if len(r.get("keys") or []) == 1]
     write_csv(out_dir / f"gsc_90d_queries_{today:%Y-%m-%d}.csv", Q90_FIELDS, q)
+    write_csv(out_dir / f"gsc_90d_by_page_{today:%Y-%m-%d}.csv", PG90_FIELDS, pg)
     p = out_dir / f"gsc_90d_query_page_{today:%Y-%m-%d}.csv"
     write_csv(p, QP90_FIELDS, qp)
     return p, len(qp)
@@ -278,22 +285,35 @@ def part_90d(session, today: datetime, out_dir: Path):
 
 KEEP_IDS_FILE = "gsc_keep_ids.json"
 LINKS_CACHE = Path(os.environ.get("GSC_LINKS_CACHE", str(HERE / "own_product_links_cache.json")))      # {toysi_id: {prom_id, url_text}}
-_PROM_PAGE_RE = re.compile(r"^https?://[^/]+/(?:ua/)?p(\d+)-", re.IGNORECASE)                           # старі адреси Prom: /p<id>-… і /ua/p<id>-…
+_PROM_PAGE_RE = re.compile(r"^https?://[^/]+/(?:(?:ua|ru)/)?p(\d+)-")      # старі адреси Prom: /p<id>-…, /ua/p<id>-…, /ru/p<id>-… (як RewriteRule у deploy/activate_site_apache.sh; регістрозалежно, як в Apache)
+
+
+def _newest_90d_source(out_dir: Path):
+    """Найновіший 90d-файл із датою в імені: gsc_90d_by_page_* (усі сторінки, без анонімізації) має перевагу над gsc_90d_query_page_* при однаковій даті й коли новіший."""
+    best = None
+    for pat, rank in (("gsc_90d_query_page_*.csv", 0), ("gsc_90d_by_page_*.csv", 1)):
+        for f in out_dir.glob(pat):
+            m = re.search(r"(\d{4}-\d{2}-\d{2})", f.name)
+            if m and (best is None or (m.group(1), rank) > best[0]):
+                best = ((m.group(1), rank), f)
+    return best[1] if best else None
 
 
 def part_keep_ids(session, today: datetime, out_dir: Path):
-    """gsc_keep_ids.json (запит Shopify-code/SEO 05.12.2026): toysi_id, у яких старі адреси Prom /p<id>-, /ua/p<id>- мали покази за 90-добове вікно — збірка сайту
-    за цим списком утримує картки знятих товарів (retained). Нових запитів до API НЕ робить: береться НАЙНОВІШИЙ gsc_90d_query_page_*.csv (його пише part_90d, щопонеділка).
-    Формат: {"generated","window_days":90,"source","unmapped_prom_ids":N,"items":{"<toysi_id>":{"prom_ids":[…],"impressions":N,"clicks":N}}}, items за toysi_id (рядок) зростанням;
-    лише impressions>0; prom_id без запису в own_product_links_cache.json пропускається й лічиться в unmapped_prom_ids. Нема 90d-файлу або кешу посилань — нічого не пишемо
-    (повертаємо 0 рядків; наявний файл лишається — збірка сама ігнорує його старше за 14 діб). Непарсовний кеш → виняток (алерт gsc_report_part)."""
-    files = sorted(out_dir.glob("gsc_90d_query_page_*.csv"))
-    if not files:
-        return out_dir / (KEEP_IDS_FILE + " (пропущено: нема gsc_90d_query_page)"), 0
+    """gsc_keep_ids.json (запит Shopify-code/SEO 05.12.2026): toysi_id, у яких старі адреси Prom /p<id>-, /ua/p<id>-, /ru/p<id>- мали покази в 90-добовому вікні — збірка сайту
+    ЧИТАТИМЕ цей список (окремий PR Shopify-code), щоб утримувати картки знятих товарів (retained). Нових запитів до API НЕ робить: береться НАЙНОВІШИЙ 90d-файл, який пише part_90d (щопонеділка):
+    gsc_90d_by_page_*.csv (розріз лише по сторінці; у запит×сторінка GSC прибирає анонімізовані запити — на виміряному вікні 28 діб там лише 22 % таких адрес), а до першого такого файлу —
+    запасний gsc_90d_query_page_*.csv (тоді список вужчий; поле "dimensions" це показує).
+    Формат: {"generated","window_days":90,"window_end","source","dimensions","unmapped_prom_ids":N,"items":{"<toysi_id>":{"prom_ids":[…],"impressions":N,"clicks":N}}}, items за toysi_id (рядок) зростанням;
+    лише impressions>0; prom_id без запису в own_product_links_cache.json пропускається й лічиться в unmapped_prom_ids. window_end = кінець вікна джерела (generated — дата запуску, не свіжість даних).
+    Нема 90d-файлу або кешу посилань, або джерело не дало жодної старої адреси — нічого не пишемо (0 рядків; наявний файл НЕ затирається, збірка сама ігнорує його старше за 14 діб).
+    Нема колонок page/impressions у джерелі або непарсовний кеш → виняток (алерт gsc_report_part)."""
+    src = _newest_90d_source(out_dir)
+    if src is None:
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: нема gsc_90d_*)"), 0
     if not LINKS_CACHE.exists():
         print(f"[gsc_report] keep_ids: нема {LINKS_CACHE} — файл не оновлено", file=sys.stderr)
         return out_dir / (KEEP_IDS_FILE + " (пропущено: нема own_product_links_cache.json)"), 0
-    src = files[-1]
     cache = json.loads(LINKS_CACHE.read_text(encoding="utf-8"))
     by_prom = {}
     for tid, rec in cache.items():
@@ -301,18 +321,26 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
         if pid.isdigit():
             by_prom.setdefault(pid, []).append(str(tid))
     per_prom = {}                                                     # prom_id → [impressions, clicks]
+    window_end = ""
     with open(src, encoding="utf-8-sig", newline="") as f:
-        for r in csv.DictReader(f):
+        rd = csv.DictReader(f)
+        if not {"page", "impressions"} <= set(rd.fieldnames or []):
+            raise RuntimeError(f"{src.name}: нема колонок page/impressions (заголовок: {rd.fieldnames}) — формат джерела змінився")
+        for r in rd:
+            window_end = max(window_end, (r.get("end") or "").strip())
             m = _PROM_PAGE_RE.match((r.get("page") or "").strip())
             if not m:
                 continue
             try:
                 imp, clk = int(float(r.get("impressions") or 0)), int(float(r.get("clicks") or 0))
-            except ValueError:
+            except (ValueError, OverflowError):
                 continue
             a = per_prom.setdefault(m.group(1), [0, 0])
             a[0] += imp
             a[1] += clk
+    if not per_prom:
+        print(f"[gsc_report] keep_ids: {src.name} без жодної старої адреси Prom — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: джерело порожнє)"), 0
     items, unmapped = {}, 0
     for pid, (imp, clk) in per_prom.items():
         if imp <= 0:
@@ -326,9 +354,13 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
             it["prom_ids"].append(pid)
             it["impressions"] += imp
             it["clicks"] += clk
+    if not items:
+        print(f"[gsc_report] keep_ids: у {src.name} жодна адреса не зіставилась з кешем (unmapped {unmapped}) — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: нічого не зіставлено)"), 0
     for it in items.values():
         it["prom_ids"].sort()
-    doc = {"generated": f"{today:%Y-%m-%d}", "window_days": 90, "source": src.name, "unmapped_prom_ids": unmapped,
+    doc = {"generated": f"{today:%Y-%m-%d}", "window_days": 90, "window_end": window_end, "source": src.name,
+           "dimensions": ["page"] if "by_page" in src.name else ["query", "page"], "unmapped_prom_ids": unmapped,
            "items": {k: items[k] for k in sorted(items)}}
     out_dir.mkdir(parents=True, exist_ok=True)
     p = out_dir / KEEP_IDS_FILE

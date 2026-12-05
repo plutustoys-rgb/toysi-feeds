@@ -88,6 +88,45 @@ except ValueError:
     raised = True
 chk("непарсовний кеш → виняток (run() позначить частину збійною й алертує), наявний файл не затирається", raised and not (d2 / "gsc_keep_ids.json").exists())
 
+# --- аудит #2557: джерело by_page, захист від порожнього, window_end, /ru/, регістр
+g.LINKS_CACHE = cache
+d3 = tmp / "c"
+d3.mkdir()
+write90(d3, "2026-11-30", [("https://plutustoys.com.ua/p1111-x.html", 10, 1)])
+with open(d3 / "gsc_90d_by_page_2026-11-30.csv", "w", encoding="utf-8-sig", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(g.PG90_FIELDS)
+    w.writerow(["2026-09-01", "2026-11-27", "https://plutustoys.com.ua/p1111-x.html", 1, 10, 0, 5.0])
+    w.writerow(["2026-09-01", "2026-11-27", "https://plutustoys.com.ua/ru/p2222-y.html", 0, 6, 0, 5.0])        # /ru/ як в Apache
+    w.writerow(["2026-09-01", "2026-11-27", "https://plutustoys.com.ua/P3333-upper.html", 0, 9, 0, 5.0])      # регістр: Apache не віддасть — не рахуємо
+    w.writerow(["2026-09-01", "2026-11-27", "https://plutustoys.com.ua/p300-z.html", 0, "inf", 0, 5.0])        # inf не валить частину
+p3, n3 = g.part_keep_ids(None, NOW, d3)
+doc3 = json.loads(p3.read_text(encoding="utf-8"))
+chk("by_page має перевагу над query_page тієї самої дати; dimensions ['page']; window_end з колонки end", doc3["source"] == "gsc_90d_by_page_2026-11-30.csv" and doc3["dimensions"] == ["page"] and doc3["window_end"] == "2026-11-27")
+chk("/ru/p<id>- ловиться, /P<id>- (інший регістр) ні, 'inf' пропускається без винятку", set(doc3["items"]) == {"200", "100"} and "300" not in doc3["items"] and "3333" not in json.dumps(doc3))
+doc1b = json.loads((d1 / "gsc_keep_ids.json").read_text(encoding="utf-8"))
+chk("лише query_page → dimensions ['query','page'] (список вужчий, і це видно)", doc1b["dimensions"] == ["query", "page"])
+
+before = (d3 / "gsc_keep_ids.json").read_text(encoding="utf-8")
+with open(d3 / "gsc_90d_by_page_2026-12-07.csv", "w", encoding="utf-8-sig", newline="") as f:     # GSC повернув 0 рядків: лише заголовок
+    csv.writer(f).writerow(g.PG90_FIELDS)
+p4, n4 = g.part_keep_ids(None, NOW, d3)
+chk("порожнє джерело (лише заголовок) → наявний keep_ids НЕ затирається, 0 рядків", n4 == 0 and (d3 / "gsc_keep_ids.json").read_text(encoding="utf-8") == before)
+with open(d3 / "gsc_90d_by_page_2026-12-08.csv", "w", encoding="utf-8-sig", newline="") as f:     # адреси є, але жодна не зіставилась з кешем
+    w = csv.writer(f)
+    w.writerow(g.PG90_FIELDS)
+    w.writerow(["2026-09-01", "2026-12-04", "https://plutustoys.com.ua/p987654-nope.html", 0, 5, 0, 5.0])
+p5, n5 = g.part_keep_ids(None, NOW, d3)
+chk("жодну адресу не зіставлено з кешем → наявний keep_ids не затирається", n5 == 0 and (d3 / "gsc_keep_ids.json").read_text(encoding="utf-8") == before)
+with open(d3 / "gsc_90d_by_page_2026-12-09.csv", "w", encoding="utf-8-sig", newline="") as f:
+    csv.writer(f).writerow(["url", "shows"])
+try:
+    g.part_keep_ids(None, NOW, d3)
+    raised2 = False
+except RuntimeError:
+    raised2 = True
+chk("змінився заголовок джерела (нема page/impressions) → виняток, а не мовчазне порожнє", raised2)
+
 chk("частина зареєстрована в PARTS одразу після 90d (щопонеділка свіжий файл, далі щодоби перераховується з нього)", [x[0] for x in g.PARTS][3:5] == ["90d", "keep_ids"])
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")

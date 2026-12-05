@@ -61,6 +61,8 @@ api.liqpay_client.verify_callback = lambda data, sig: CB["res"]
 notes = []
 api._notify_new_order = lambda order, total, test=False, note="": notes.append((order.get("order_id"), total, test, note))
 
+api._ORDER_LIMITER = api.RateLimiter(1000, 60)          # 05.12: на /api/order діє ліміт на IP (5/хв); цей тест шле 8 замовлень з 127.0.0.1
+api._ORDER_HOUR_LIMITER = api.RateLimiter(1000, 3600)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), api.Handler)
 port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()

@@ -152,6 +152,15 @@ with open(d5 / "gsc_90d_by_page_2026-12-07.csv", "w", encoding="utf-8-sig", newl
     csv.writer(f).writerow(g.PG90_FIELDS)
 g.part_keep_ids(None, NOW, d5)
 chk("порожнє джерело → алерт gsc_report_keep_ids (не мовчазний пропуск)", alerts == ["gsc_report_keep_ids"])
+(d5 / "gsc_keep_ids.json").write_text("[1]", encoding="utf-8")                                      # валідний JSON не-словник не валить і не блокує
+write90(d5, "2026-12-07", [("https://plutustoys.com.ua/p1111-x.html", 4, 0)])
+(d5 / "gsc_90d_by_page_2026-12-07.csv").unlink()
+with open(d5 / "gsc_90d_by_page_2026-12-07.csv", "w", encoding="utf-8-sig", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(g.PG90_FIELDS)
+    w.writerow(["2026-09-01", "2026-12-04", "https://plutustoys.com.ua/p1111-x.html", 0, 4, 0, 5.0])
+p8, n8 = g.part_keep_ids(None, NOW, d5)
+chk("попередній gsc_keep_ids.json = валідний JSON не-словник → записується новий (без AttributeError)", n8 == 1 and json.loads(p8.read_text(encoding="utf-8"))["items"]["200"]["impressions"] == 4)
 
 class Sess90:
     """Мок GSC: дати є, запит ['page'] падає 500, інші віддають по рядку."""
@@ -172,6 +181,17 @@ d6 = tmp / "f"
 d6.mkdir()
 alerts.clear()
 p7, n7 = g.part_90d(Sess90(), datetime(2026, 11, 30), d6)
+d7 = tmp / "g"
+d7.mkdir()
+class SessOk(Sess90):
+    def post(self, url, json=None, timeout=0):
+        if json["dimensions"] == ["page"]:
+            r = super().post(url, json={"dimensions": ["query"]}, timeout=timeout)
+            return type(r)({"rows": [{"keys": ["https://plutustoys.com.ua/p4444-old.html"], "clicks": 0, "impressions": 7, "ctr": 0.0, "position": 30.5}]})
+        return super().post(url, json=json, timeout=timeout)
+g.part_90d(SessOk(), datetime(2026, 11, 30), d7)
+bp = list(csv.DictReader(open(d7 / "gsc_90d_by_page_2026-11-30.csv", encoding="utf-8-sig")))
+chk("part_90d пише gsc_90d_by_page_<дата>.csv з ВМІСТОМ (сторінка, покази 7, колонки start,end,page,…)", len(bp) == 1 and bp[0]["page"].endswith("/p4444-old.html") and bp[0]["impressions"] == "7" and list(bp[0].keys()) == g.PG90_FIELDS)
 chk("збій запиту ['page']: queries і query_page ЗАПИСАНІ, by_page нема, частина не падає, алерт gsc_report_by_page", n7 == 1 and (d6 / "gsc_90d_queries_2026-11-30.csv").exists() and (d6 / "gsc_90d_query_page_2026-11-30.csv").exists() and not list(d6.glob("gsc_90d_by_page_*")) and alerts == ["gsc_report_by_page"])
 
 chk("частина зареєстрована в PARTS одразу після 90d (щопонеділка свіжий файл, далі щодоби перераховується з нього)", [x[0] for x in g.PARTS][3:5] == ["90d", "keep_ids"])

@@ -376,6 +376,8 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
         old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
     except (OSError, ValueError):
         old = None                                                  # зіпсований попередній — не тримає нового
+    if not isinstance(old, dict):
+        old = None                                                  # валідний JSON не-словник ([1], null) теж не тримає нового
     if old and old.get("dimensions") == ["page"] and doc["dimensions"] != ["page"]:
         print(f"[gsc_report] keep_ids: {src.name} вужчий за наявний by_page-файл — не затираємо", file=sys.stderr)
         _alert("gsc_report_keep_ids", f"⚠️ gsc_report: джерело {src.name} (запит×сторінка, ≈22 % адрес) лишилось замість by_page — {KEEP_IDS_FILE} не затерто вужчим списком (by_page-розріз не зібрано?).")

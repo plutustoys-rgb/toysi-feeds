@@ -272,14 +272,20 @@ def part_90d(session, today: datetime, out_dir: Path):
           for r in query_rows(session, start_s, end_s, ["query", "page"]) if len(r.get("keys") or []) == 2]
     q = [[start_s, end_s, r["keys"][0], r.get("clicks", 0), r.get("impressions", 0), _fmt(r.get("ctr")), _fmt(r.get("position"), 2)]
          for r in query_rows(session, start_s, end_s, ["query"]) if len(r.get("keys") or []) == 1]
-    # розріз ЛИШЕ по сторінці (05.12.2026, аудит #2557): у запит×сторінка GSC прибирає анонімізовані запити — на вікні 23.09–20.10 бачилось 532 із 2433 старих адрес Prom із показами (22 %);
-    # keep_ids бере цей файл як джерело, query_page лишається запасним до першого понеділка з ним.
-    pg = [[start_s, end_s, r["keys"][0], r.get("clicks", 0), r.get("impressions", 0), _fmt(r.get("ctr")), _fmt(r.get("position"), 2)]
-          for r in query_rows(session, start_s, end_s, ["page"]) if len(r.get("keys") or []) == 1]
     write_csv(out_dir / f"gsc_90d_queries_{today:%Y-%m-%d}.csv", Q90_FIELDS, q)
-    write_csv(out_dir / f"gsc_90d_by_page_{today:%Y-%m-%d}.csv", PG90_FIELDS, pg)
     p = out_dir / f"gsc_90d_query_page_{today:%Y-%m-%d}.csv"
-    write_csv(p, QP90_FIELDS, qp)
+    write_csv(p, QP90_FIELDS, qp)                                  # спершу два старі файли (їх читає SEO): збій нового розрізу нижче їх не зачіпає
+    # розріз ЛИШЕ по сторінці (05.12.2026, аудит #2557): у запит×сторінка GSC прибирає анонімізовані запити — на вікні 28 діб (23.09–20.10, SEO_метрики/2026-10-22) там лише 532 із 2433 старих адрес Prom із показами;
+    # keep_ids бере цей файл як джерело, query_page лишається запасним. Збій цього запиту не валить частину: два файли вище вже записані, алерт іде окремо.
+    try:
+        pg = [[start_s, end_s, r["keys"][0], r.get("clicks", 0), r.get("impressions", 0), _fmt(r.get("ctr")), _fmt(r.get("position"), 2)]
+              for r in query_rows(session, start_s, end_s, ["page"]) if len(r.get("keys") or []) == 1]
+        write_csv(out_dir / f"gsc_90d_by_page_{today:%Y-%m-%d}.csv", PG90_FIELDS, pg)
+    except ApiDisabled:
+        raise
+    except Exception as e:  # noqa: BLE001
+        print(f"[gsc_report] 90d by_page: збій {type(e).__name__}: {str(e)[:150]}", file=sys.stderr)
+        _alert("gsc_report_by_page", f"⚠️ gsc_report: 90-добовий розріз по сторінках не зібрано ({type(e).__name__}) — gsc_keep_ids.json лишається на запасному джерелі query_page (вужчий список).")
     return p, len(qp)
 
 
@@ -340,6 +346,7 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
             a[1] += clk
     if not per_prom:
         print(f"[gsc_report] keep_ids: {src.name} без жодної старої адреси Prom — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
+        _alert("gsc_report_keep_ids", f"⚠️ gsc_report: {src.name} без жодної старої адреси Prom — {KEEP_IDS_FILE} не оновлено (збірка ігнорує його старше за 14 діб).")
         return out_dir / (KEEP_IDS_FILE + " (пропущено: джерело порожнє)"), 0
     items, unmapped = {}, 0
     for pid, (imp, clk) in per_prom.items():
@@ -356,6 +363,7 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
             it["clicks"] += clk
     if not items:
         print(f"[gsc_report] keep_ids: у {src.name} жодна адреса не зіставилась з кешем (unmapped {unmapped}) — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
+        _alert("gsc_report_keep_ids", f"⚠️ gsc_report: у {src.name} жодна стара адреса Prom не зіставилась з own_product_links_cache.json (unmapped {unmapped}) — {KEEP_IDS_FILE} не оновлено.")
         return out_dir / (KEEP_IDS_FILE + " (пропущено: нічого не зіставлено)"), 0
     for it in items.values():
         it["prom_ids"].sort()
@@ -364,6 +372,16 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
            "items": {k: items[k] for k in sorted(items)}}
     out_dir.mkdir(parents=True, exist_ok=True)
     p = out_dir / KEEP_IDS_FILE
+    try:
+        old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except (OSError, ValueError):
+        old = None                                                  # зіпсований попередній — не тримає нового
+    if old and old.get("dimensions") == ["page"] and doc["dimensions"] != ["page"]:
+        print(f"[gsc_report] keep_ids: {src.name} вужчий за наявний by_page-файл — не затираємо", file=sys.stderr)
+        _alert("gsc_report_keep_ids", f"⚠️ gsc_report: джерело {src.name} (запит×сторінка, ≈22 % адрес) лишилось замість by_page — {KEEP_IDS_FILE} не затерто вужчим списком (by_page-розріз не зібрано?).")
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: вужче джерело)"), 0
+    if old and len(items) < len(old.get("items") or {}):
+        print(f"[gsc_report] keep_ids: items {len(old.get('items') or {})} → {len(items)} (вікно {old.get('window_end')} → {window_end})", file=sys.stderr)      # лише слід: поріг стиснення — з виміряного розподілу за кілька понеділків, не з голови
     tmp = p.with_name(p.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")

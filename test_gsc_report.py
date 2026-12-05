@@ -15,6 +15,7 @@ if hasattr(sys.stdout, "reconfigure"):
 os.environ["AUDIT_NO_TELEGRAM"] = "1"
 sys.path.insert(0, str(Path(__file__).parent))
 import gsc_report as g  # noqa: E402
+g.LINKS_CACHE = Path(tempfile.mkdtemp()) / "нема_кешу.json"      # keep_ids тут не предмет тесту: ізоляція від реального own_product_links_cache.json (test_gsc_keep_ids.py)
 
 F = []
 
@@ -48,6 +49,8 @@ class Sess:
         if "searchAnalytics" in url:
             if self.mode == "qp_fail" and json["dimensions"] == ["query", "page"]:
                 return R({"error": {"code": 500, "message": "boom"}}, 500)
+            if json["dimensions"] == ["page"]:
+                return R({"rows": [{"keys": ["https://plutustoys.com.ua/p4444-old.html"], "clicks": 0, "impressions": 7, "ctr": 0.0, "position": 30.5}]})
             if json["dimensions"] == ["date"]:
                 return R({"rows": [{"keys": ["2026-10-02"], "clicks": 2, "impressions": 50, "ctr": 0.04, "position": 12.3}, {"keys": ["2026-10-01"], "clicks": 1, "impressions": 40, "ctr": 0.025, "position": 14.1}]})
             return R({"rows": [{"keys": ["лялька", "https://plutustoys.com.ua/product-1.html"], "clicks": 1, "impressions": 10, "ctr": 0.1, "position": 5.123}]})

@@ -127,6 +127,53 @@ except RuntimeError:
     raised2 = True
 chk("змінився заголовок джерела (нема page/impressions) → виняток, а не мовчазне порожнє", raised2)
 
+# --- аудит #2557 (2-й раунд): by_page-запит ізольовано, вужче джерело не затирає by_page-файл, алерти на мовчазні пропуски
+alerts = []
+g._alert = lambda key, text: alerts.append(key)
+d4 = tmp / "d"
+d4.mkdir()
+write90(d4, "2026-11-30", [("https://plutustoys.com.ua/p1111-x.html", 10, 1)])
+with open(d4 / "gsc_90d_by_page_2026-11-30.csv", "w", encoding="utf-8-sig", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(g.PG90_FIELDS)
+    w.writerow(["2026-09-01", "2026-11-27", "https://plutustoys.com.ua/p1111-x.html", 1, 10, 0, 5.0])
+    w.writerow(["2026-09-01", "2026-11-27", "https://plutustoys.com.ua/p2222-y.html", 0, 6, 0, 5.0])
+g.part_keep_ids(None, NOW, d4)
+good = (d4 / "gsc_keep_ids.json").read_text(encoding="utf-8")
+(d4 / "gsc_90d_by_page_2026-11-30.csv").unlink()
+write90(d4, "2026-12-07", [("https://plutustoys.com.ua/p1111-x.html", 10, 1)])                 # новіший лише query_page (by_page не зібрано)
+alerts.clear()
+p6, n6 = g.part_keep_ids(None, NOW, d4)
+chk("новіше джерело лише query_page (вужче) НЕ затирає наявний by_page-файл; алерт gsc_report_keep_ids", n6 == 0 and (d4 / "gsc_keep_ids.json").read_text(encoding="utf-8") == good and alerts == ["gsc_report_keep_ids"])
+alerts.clear()
+d5 = tmp / "e"
+d5.mkdir()
+with open(d5 / "gsc_90d_by_page_2026-12-07.csv", "w", encoding="utf-8-sig", newline="") as f:
+    csv.writer(f).writerow(g.PG90_FIELDS)
+g.part_keep_ids(None, NOW, d5)
+chk("порожнє джерело → алерт gsc_report_keep_ids (не мовчазний пропуск)", alerts == ["gsc_report_keep_ids"])
+
+class Sess90:
+    """Мок GSC: дати є, запит ['page'] падає 500, інші віддають по рядку."""
+    def post(self, url, json=None, timeout=0):
+        class R:
+            def __init__(s, b, c=200): s._b, s.status_code, s.text = b, c, str(b)
+            def json(s): return s._b
+        dims = json["dimensions"]
+        if dims == ["page"]:
+            return R({"error": {"code": 500, "message": "boom"}}, 500)
+        if dims == ["date"]:
+            return R({"rows": [{"keys": ["2026-11-27"], "clicks": 1, "impressions": 1, "ctr": 0.1, "position": 1.0}]})
+        if dims == ["query"]:
+            return R({"rows": [{"keys": ["q"], "clicks": 1, "impressions": 2, "ctr": 0.5, "position": 3.0}]})
+        return R({"rows": [{"keys": ["q", "https://plutustoys.com.ua/p1111-x.html"], "clicks": 1, "impressions": 2, "ctr": 0.5, "position": 3.0}]})
+
+d6 = tmp / "f"
+d6.mkdir()
+alerts.clear()
+p7, n7 = g.part_90d(Sess90(), datetime(2026, 11, 30), d6)
+chk("збій запиту ['page']: queries і query_page ЗАПИСАНІ, by_page нема, частина не падає, алерт gsc_report_by_page", n7 == 1 and (d6 / "gsc_90d_queries_2026-11-30.csv").exists() and (d6 / "gsc_90d_query_page_2026-11-30.csv").exists() and not list(d6.glob("gsc_90d_by_page_*")) and alerts == ["gsc_report_by_page"])
+
 chk("частина зареєстрована в PARTS одразу після 90d (щопонеділка свіжий файл, далі щодоби перераховується з нього)", [x[0] for x in g.PARTS][3:5] == ["90d", "keep_ids"])
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")

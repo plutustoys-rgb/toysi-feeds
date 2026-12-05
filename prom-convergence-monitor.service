@@ -2,6 +2,8 @@
 Description=PlutusToys: Prom — щоденний монітор конвергенції каталогу (prom_convergence_monitor.py, кабінетна сесія на VPS)
 After=network-online.target
 Wants=network-online.target
+# 05.12.2026: без файлу сесії юніт ПРОПУСКАЄТЬСЯ (не падає): міграція кабінетних задач на VPS вмикається, лише коли власник кладе сесію
+ConditionPathExists=/opt/plutustoys/.secrets/prom_cabinet_state.json
 
 [Service]
 Type=oneshot

@@ -890,6 +890,12 @@ class RateLimiter:
 
 _PAID_LIMITER = RateLimiter(PAID_RATE_LIMIT, PAID_RATE_WINDOW_S)
 _REVIEW_LIMITER = RateLimiter(int(os.environ.get("SITE_REVIEW_RATE_LIMIT", "20")), 60)      # POST api/review/form|review: запитів на IP за хвилину
+# 05.12.2026: тест на проникнення з чужої IP (curl, ~15 запитів/хв) створив 4 замовлення й бив по /api/np/*; на POST /api/order і GET /api/np/* ліміту на IP не було.
+# Пороги з виміряного (журнал Apache 29.11–05.12, без атакуючого): законний максимум на IP — 2 POST /api/order за хвилину, 5 GET /api/np/* за хвилину,
+# найбільше POST /api/order з одного IP за 7 діб — 5. Ліміти ≥2× законного максимуму: 5/хв і 10/год на замовлення, 30/хв на NP-підказки.
+_ORDER_LIMITER = RateLimiter(int(os.environ.get("SITE_ORDER_RATE_LIMIT", "5")), 60)
+_ORDER_HOUR_LIMITER = RateLimiter(int(os.environ.get("SITE_ORDER_RATE_LIMIT_HOUR", "10")), 3600)
+_NP_LIMITER = RateLimiter(int(os.environ.get("SITE_NP_RATE_LIMIT", "30")), 60)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -947,6 +953,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, {"code_version": CODE_VERSION, "started_at": STARTED_AT})        # без секретів: 12 hex хешу власного файлу + час старту процесу
         if parsed.path == "/api/order/paid":
             return self._handle_order_paid(q)
+        if parsed.path in ("/api/np/city", "/api/np/warehouse") and not _NP_LIMITER.allow(self._client_ip()):
+            return self._json(429, {"error": "забагато запитів"}, no_store=True)
         try:
             if parsed.path == "/api/np/city":
                 # limit 50: у «Іванівка» 37 збігів, «Михайлівка» 40 — з 8 покупець зі свого села його не бачив би (аудит #682); випадайка скролиться (.ac max-height)
@@ -973,6 +981,9 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/promo/quote":
             return self._handle_promo_quote()
         if parsed.path == "/api/order":
+            _ip = self._client_ip()      # ліміт тут, а не в _handle_order: тести викликають _handle_order напряму без HTTP-заголовків
+            if not _ORDER_LIMITER.allow(_ip) or not _ORDER_HOUR_LIMITER.allow(_ip):
+                return self._json(429, {"error": "забагато запитів, спробуйте за кілька хвилин"}, no_store=True)
             return self._handle_order()
         if parsed.path == "/api/liqpay/callback":
             return self._handle_callback()

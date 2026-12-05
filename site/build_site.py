@@ -1507,7 +1507,8 @@ def build():
     write_ig(toysi_prods)
     has_nabory = write_nabory(toysi_prods)
     WINTER_LINKS[:] = [(f"category-{cat_slug[c]}.html", (_CATEGORY_SEO.get(cat_slug[c]) or {}).get("h1") or c) for c in WINTER_CATEGORIES if c in cat_list and cats.get(c) and not category_hidden(c)]   # SEO 18.11: блок «Новорічне для дому» (лише існуючі непорожні категорії)
-    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan)
+    _porady_ok = {product_file(p["id"]) for p in prods} | set(paged) | {f"{s_}.html" for s_, _h, _lb in GIFT_BUILT} | {f"{s_}.html" for s_ in _porady} | {"catalog.html", GIFT_HUB_FILE}   # куди стаття може вести (ця збірка їх записала)
+    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan)
     # 5) кошик + checkout + сторінка подяки
     _pop_picks = _demand_ok(toysi_prods)[:6]   # «Популярне зараз» для порожнього кошика й сторінки помилки (один розрахунок)
     write_cart(_cart_addons(toysi_prods), picks=_pop_picks)
@@ -4787,7 +4788,8 @@ def write_gift_pages(prods, texts=None, plan=None):
 # ── Статті-поради (SEO 15.11, ТЗ розд. 2): /porady-<slug>.html — підзаголовки-питання, коротка відповідь на початку кожного розділу, Article (+FAQPage) ──
 # Тексти пише Копірайтер у site/porady.json: {"porady-<slug>": {"title", "published": "РРРР-ММ-ДД", "lead", "sections": [{"h", "short", "text"}], "faq": [{"q", "a"}]}}.
 # Дозволені лише slug-и з PORADY_SLUGS (хвиля 1); решта — голосне попередження. Дата публікації — з файлу (dateModified = datePublished: не вигадуємо «свіжість»); автор — PlutusToys.
-PORADY_SLUGS = ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv", "porady-yak-vybraty-nastilnu-hru", "porady-funko-pop-bitty-pop-klipsa", "porady-baby-born-za-vikom")
+PORADY_SLUGS = ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv", "porady-yak-vybraty-nastilnu-hru", "porady-funko-pop-bitty-pop-klipsa", "porady-baby-born-za-vikom",
+                 "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo")
 PORADY_FILE = os.path.join(OUT, "porady.json")
 PORADY_FILES = frozenset(f"{s}.html" for s in PORADY_SLUGS)
 PORADY_MIN_SECTIONS = 3
@@ -4795,24 +4797,24 @@ GIFT_ARTICLES_BUILT = []    # [(slug, title)] статей, які побудо�
 # які статті лінкує яка сторінка подарунків (і, зворотно, на які сторінки подарунків веде стаття)
 PORADY_FOR_GIFT = {
     "podarunok-na-mykolaia": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv"),
-    "novorichnyi-podarunok-dytyni": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv"),
-    "podarunok-na-rizdvo": ("porady-podarunok-na-5-rokiv",),
+    "novorichnyi-podarunok-dytyni": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-rizdvo": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-do-100-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-200-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-300-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-500-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-1-rik": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-na-1-rik": ("porady-shcho-podaruvaty-na-mykolaia", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-2-roky": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-3-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
+    "podarunok-na-3-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-4-roky": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-6-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-8-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-9-rokiv": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-mykolaia-khlopchyku": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-mykolaia-divchynci": ("porady-shcho-podaruvaty-na-mykolaia",),
-    "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
-    "podarunok-na-7-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
-    "podarunok-na-10-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
+    "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-7-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-10-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
 }   # зворотно: на які сторінки подарунків веде стаття (лише побудовані); статті лінкують і одна одну («Інші поради»)
 
 
@@ -4858,12 +4860,52 @@ def _load_porady(path=None):
     return out
 
 
+# Посилання в тексті статей (SEO 05.12): [анкор](/файл.html) і маркований список («- …»); у JSON-LD і мета-опис іде чистий текст. Посилання лише на сторінки,
+# які ця збірка справді записала (ok — множина імен файлів): картка, що зникла з наявності, не дає 404 зі статті — лишається анкор без посилання (голосне попередження).
+_PORADY_LINK_RX = re.compile(r"\[([^\[\]]+)\]\(/([a-z0-9][a-z0-9_\-]*\.html)\)")
+_PORADY_BULLET_RX = re.compile(r"^\s*-\s+")
+PORADY_LINKS_DROPPED = []   # [(slug-стаття не відомий тут, файл)] посилань, що не пройшли перевірку «сторінка існує» у поточній збірці
+
+
+def _porady_inline(text, ok=None):
+    out, pos = [], 0
+    for m in _PORADY_LINK_RX.finditer(text):
+        out.append(esc(text[pos:m.start()]))
+        anchor, fn = m.group(1), m.group(2)
+        if ok is None or fn in ok:
+            out.append(f'<a href="{fn}">{esc(anchor)}</a>')
+        else:
+            out.append(esc(anchor))
+            PORADY_LINKS_DROPPED.append(fn)
+        pos = m.end()
+    out.append(esc(text[pos:]))
+    return "".join(out)
+
+
+def _porady_plain(text):
+    return _PORADY_LINK_RX.sub(lambda m: m.group(1), text or "")
+
+
+def _porady_paras(text, ok=None):
+    """Абзаци (порожній рядок між ними) → <p>; блок, де кожен рядок починається з «- », → <ul><li>; [анкор](/файл.html) → <a href>."""
+    out = []
+    for blk in re.split(r"\n\s*\n", text or ""):
+        lines = [x for x in blk.strip().split("\n") if x.strip()]
+        if not lines:
+            continue
+        if all(_PORADY_BULLET_RX.match(x) for x in lines):
+            out.append("<ul>" + "".join(f"<li>{_porady_inline(_PORADY_BULLET_RX.sub('', x, 1).strip(), ok)}</li>" for x in lines) + "</ul>")
+        else:
+            out.append(f"<p>{_porady_inline(' '.join(x.strip() for x in lines), ok)}</p>")
+    return "".join(out)
+
+
 def _porady_date_ua(iso):
     y, m, d = iso.split("-")
     return f"{d}.{m}.{y}"
 
 
-def write_porady(porady):
+def write_porady(porady, link_ok=None):
     """Пише статті-поради; повертає [(файл, пріоритет, частота)] для sitemap. Видимі розділи й FAQ = розмітка (Article, FAQPage, BreadcrumbList); посилання на сторінки подарунків — лише побудовані."""
     GIFT_ARTICLES_BUILT[:] = [(s, porady[s]["title"]) for s in PORADY_SLUGS if s in porady]
     written = []
@@ -4874,8 +4916,8 @@ def write_porady(porady):
         a = porady[slug]
         fname = f"{slug}.html"
         trail = [("Головна", "index.html")] + ([("Подарунки", GIFT_HUB_FILE)] if GIFT_BUILT else []) + [(a["title"], None)]
-        secs_html = "".join(f'<section class="porady-sec"><h2>{esc(h)}</h2><p class="porady-short"><strong>{esc(short)}</strong></p>{_gift_paras(text)}</section>' for h, short, text in a["sections"])
-        faq_html = ("<section class=\"gift-faq\"><h2>Часті запитання</h2>" + "".join(f"<h3>{esc(q)}</h3><p>{esc(an)}</p>" for q, an in a["faq"]) + "</section>") if a["faq"] else ""
+        secs_html = "".join(f'<section class="porady-sec"><h2>{esc(h)}</h2><p class="porady-short"><strong>{esc(short)}</strong></p>{_porady_paras(text, link_ok)}</section>' for h, short, text in a["sections"])
+        faq_html = ("<section class=\"gift-faq\"><h2>Часті запитання</h2>" + "".join(f"<h3>{esc(q)}</h3><p>{_porady_inline(an, link_ok)}</p>" for q, an in a["faq"]) + "</section>") if a["faq"] else ""
         rel = [(g, built_gifts[g]) for g, arts in PORADY_FOR_GIFT.items() if slug in arts and g in built_gifts]
         _bl = {s: h for s, h in BRAND_BUILT}
         rel += [(b_, _bl[b_]) for b_ in BRAND_FOR_PORADY.get(slug, ()) if b_ in _bl]   # статті про бренди лінкують на побудовані сторінки брендів
@@ -4886,16 +4928,16 @@ def write_porady(porady):
         other_html = ('<nav class="gift-links" aria-label="Інші поради"><h2>Інші поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in other) + '</ul></nav>') if other else ""
         body = (crumbs_html(trail) + f'<article class="porady"><h1 class="page">{esc(a["title"])}</h1>'
                 f'<p class="porady-by">PlutusToys · {_porady_date_ua(a["published"])}</p>'
-                f'<div class="gift-intro">{_gift_paras(a["lead"])}</div>{secs_html}{faq_html}</article>{rel_html}{other_html}')
+                f'<div class="gift-intro">{_porady_paras(a["lead"], link_ok)}</div>{secs_html}{faq_html}</article>{rel_html}{other_html}')
         head = breadcrumb_ld(trail)
         head += _ld_script({"@context": "https://schema.org", "@type": "Article", "headline": a["title"], "inLanguage": "uk", "datePublished": a["published"], "dateModified": a["published"],
                             "author": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
                             "publisher": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
-                            "mainEntityOfPage": f"{SITE_URL}/{fname}", "description": _cut(a["lead"], DESC_MAX)})
+                            "mainEntityOfPage": f"{SITE_URL}/{fname}", "description": _cut(_porady_plain(a["lead"]), DESC_MAX)})
         if a["faq"]:
             head += _ld_script({"@context": "https://schema.org", "@type": "FAQPage",
-                                "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": an}} for q, an in a["faq"]]})
-        first = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", a["lead"]).strip())
+                                "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": _porady_plain(an)}} for q, an in a["faq"]]})
+        first = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", _porady_plain(a["lead"])).strip())
         desc = _cut(" ".join(first[:2]), DESC_MAX) or a["title"]
         _write(fname, page(a["title"], body, extra_head=head, description=desc, canonical=fname, og_image=OG_IMAGE, og_type="article", title_full=(f'{a["title"]} | PlutusToys' if len(a["title"]) + 13 <= TITLE_MAX else a["title"])))
         written.append((fname, "0.6", "monthly"))

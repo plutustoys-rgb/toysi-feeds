@@ -453,6 +453,8 @@ body:has(.buybar) footer.foot{margin-bottom:84px}                               
 .porady-sec{margin:18px 16px 0;max-width:none}
 .porady-sec h2{font-size:18px;margin:0 0 6px}
 .porady-sec p{margin:0 0 8px;font-size:15px;line-height:1.5}
+.porady-sec ul{margin:0 0 10px;padding-left:20px;font-size:15px;line-height:1.5}
+.porady-sec li{margin:0 0 6px}
 .porady-short{font-size:15px}
 .pay[hidden]{display:none}
 /* чипи над каруселлю головної (SMM 12.10): місце зарезервовано до JS (без CLS); без JS ховає <noscript> */

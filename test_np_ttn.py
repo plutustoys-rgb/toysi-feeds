@@ -323,6 +323,11 @@ _orig_wsd = t.with_supplier_dims
 t.with_supplier_dims = lambda o, *a, **k: o
 t.create_ttn(_o2, apply=True, now=NOW)
 chk("create_ttn (RT, live): у НП іде ОДНЕ місце на замовлення (SeatsAmount=1)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "1" and len(_saved[0]["OptionsSeat"]) == 1)
+_saved.clear()
+t._SENDER_CACHE_KV.clear()
+t.with_supplier_dims = lambda o, *a, **k: o
+_ok_kv = t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="kv-1"), dict(_B, toysi_code="kv-2")]), apply=True, now=NOW, sender_kind="kv")
+chk("create_ttn (KV, live): шлях KIDDISVIT без змін — по місцю на позицію (SeatsAmount=2)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "2" and len(_saved[0]["OptionsSeat"]) == 2)
 t.with_supplier_dims = _orig_wsd
 np_._call = _orig_call
 os.environ.pop(t.APPLY_ENV, None)

@@ -562,7 +562,7 @@ PINTEREST_DOMAIN_VERIFICATION = "7082b41dee053ccc3daa41b03c94262d"   # Pinterest
 GSC_VERIFICATION = "AzAID7jv3z26c8wFyrtnzjRTa_2xDyEnFx_R-neaoZY"   # підтвердження права власності Search Console (код власника з 17.07, був на вітрині Prom; SEO 18.10: на новому сайті злетіло) — у <head> КОЖНОЇ сторінки
 
 
-def page(title, body, extra_head="", description="", canonical="", og_image="", og_type="website", noindex=False, title_full="", base_root=False, defer_trackers=True, analytics=True, head_first=""):
+def page(title, body, extra_head="", description="", canonical="", og_image="", og_type="website", noindex=False, title_full="", base_root=False, defer_trackers=True, analytics=True, head_first="", age_gate=False):
     full_title = title_full or f"{title} — PlutusToys"
     # Головна: канонічна адреса — КОРІНЬ '/', а не '/index.html' (щоб не плодити дубль root vs index.html).
     if canonical == "index.html":
@@ -600,9 +600,10 @@ def page(title, body, extra_head="", description="", canonical="", og_image="", 
       + ("" if TOYSI_PHOTO_PROXY else ("<link rel=\"preconnect\" href=\"https://toysi.ua\" crossorigin>\n"
                                         "<link rel=\"dns-prefetch\" href=\"https://toysi.ua\">\n")) +
       f"<link rel=\"stylesheet\" href=\"{asset_url('assets/styles.css')}\">\n"
-      f"{analytics_head(defer_trackers) if analytics else ''}{extra_head}</head>\n<body>\n<div class=\"wrap\">\n"   # analytics=False лише review.html (токен в адресі)
+      f"{analytics_head(defer_trackers) if analytics else ''}{extra_head}{AGE_GATE_HEAD if age_gate else ''}</head>\n<body>\n<div class=\"wrap\">\n"   # analytics=False лише review.html (токен в адресі)
       f"{header()}\n{body}\n{footer()}\n</div>\n"
       f"{search_overlay()}\n"
+      f"{AGE_GATE_HTML if age_gate else ''}"
       f"<script src=\"{asset_url('assets/app.js')}\"></script>\n</body>\n</html>\n"
     )
 
@@ -826,7 +827,7 @@ def grid(prods, eager_n=0, badge=False):
 def _addon_ok(p):
     """Чи можна пропонувати товар як доповнення (cross-sell): без уцінки/«розпродажу» й копійчаних позицій."""
     c, nm = p["category"].lower(), p["name"].lower()
-    return (p["stock"] > 0 and p["price"] >= ADDON_MIN_PRICE
+    return (p["stock"] > 0 and not is_adult(p) and p["price"] >= ADDON_MIN_PRICE
             and "уцінк" not in c and "уценк" not in c
             and not any(m in nm for m in cp._BAD_NAME_MARKERS))
 
@@ -3013,6 +3014,52 @@ def _reviews_html(rv):
 # Нових категорій цим файлом не створюємо (нова категорія = нова сторінка). Фіди Google/Meta/Bing/Pinterest: для карток Toysi беруть категорію постачальника (не змінюються); для rt-/kv- (google_rt_feed.py:182) беруть «c» з index.json — тобто перенесення змінює їхній product_type і GPC (SEO 05.12, Код погоджує до мержу); EVA/Prom/маркетплейси — власні таблиці. Ціль мусить існувати як категорія з товаром Toysi в наявності (перелік відомих категорій береться з каталогу Toysi до підвантаження rt/kv).
 # ВИНЯТОК із «нових категорій не створюємо» (рішення власника 28.10: ігри 18+ і 16+ — в ОКРЕМУ категорію): перелік назв, які ДОЗВОЛЕНО створити цим файлом (категорія з'являється, коли хоч один товар у наявності на неї вказує). Нова назва = рішення власника + рядок тут.
 NEW_CATEGORIES_ALLOWED = ("Ігри 16+ та 18+",)
+
+# ── Розділ 18+ (слово власника 06.12: «у нас не тільки іграшки продаються, тому в окремому розділі і з питанням клієнту, чи є йому 18»; SEO 19:05) ──────────────────────────────
+# site/adult_18.json: {"ids": ["302282","rt-69903","kv-765867",…], "categories": ["Ігри 16+ та 18+"], "_джерело": …}. Картки з ids і сторінки категорій із categories: (1) оверлей «Вам є 18?» (відповідь «Так» пам'ятаємо в localStorage + cookie 365 днів;
+# без редиректу й без 403, увесь текст у HTML лишається, не noindex); (2) НЕ потрапляють у подарункові/сезонні добірки, головну, чипи, «Схожі»/«Додайте до замовлення», добори й посилання «Добірки» на картках.
+ADULT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adult_18.json")
+_ADULT = {"ids": frozenset(), "cats": frozenset()}
+
+
+def _load_adult(path=None):
+    """Читає site/adult_18.json → {"ids": frozenset(str), "cats": frozenset(casefold)}. Нема файлу — розділу нема (без падіння); файл є, але зіпсований/не того типу — ValueError (збірка падає голосно, стара лишається на сайті)."""
+    path = path or ADULT_FILE
+    if not os.path.isfile(path):
+        return {"ids": frozenset(), "cats": frozenset()}
+    # файл Є, але зіпсований/не того типу → ГОЛОСНЕ падіння збірки (стара збірка лишається на сайті): мовчки втратити розділ = 18+ повертаються в дитячі добірки й зникає оверлей
+    with open(path, encoding="utf-8-sig") as f:
+        d = json.load(f)
+    if not isinstance(d, dict) or not isinstance(d.get("ids", []), list) or not isinstance(d.get("categories", []), list):
+        raise ValueError(f"adult_18.json: очікується об'єкт з масивами ids і categories ({path})")
+    ids = frozenset(str(x).strip() for x in d.get("ids", []) if str(x).strip())
+    cats = frozenset(str(x).strip().casefold() for x in d.get("categories", []) if str(x).strip())
+    return {"ids": ids, "cats": cats}
+
+
+_ADULT = _load_adult()
+
+
+def is_adult(p) -> bool:
+    """Картка 18+: id у adult_18.json або категорія з «categories»."""
+    return str(p.get("id")) in _ADULT["ids"] or str(p.get("category") or "").strip().casefold() in _ADULT["cats"]
+
+
+def is_adult_gate(p) -> bool:
+    """Оверлей «Вам є 18?» на картці: лише id зі списку ids (18+). Картки 16+ з розділу оверлея не мають (SEO 06.12: позначка 16+ — рекомендація видавця), але з is_adult() виключаються з подарункових/дитячих добірок."""
+    return str(p.get("id")) in _ADULT["ids"]
+
+
+def adult_category(name) -> bool:
+    return str(name or "").strip().casefold() in _ADULT["cats"]
+
+
+AGE_GATE_HEAD = ('<script>(function(){var d=document.documentElement;try{if(localStorage.getItem("age18")==="1"||document.cookie.indexOf("age18=1")>=0)return}catch(e){}d.classList.add("age-pending")})()</script>\n')
+AGE_GATE_HTML = ('<div id="age-gate" class="age-gate" role="dialog" aria-modal="true" aria-labelledby="age-gate-t"><div class="age-box"><h2 id="age-gate-t">Вам є 18?</h2>'
+                 '<p>У цьому розділі — товари для дорослих (18+). Продовжуючи, ви підтверджуєте, що вам виповнилося 18 років.</p>'
+                 '<div class="age-btns"><button type="button" id="age-yes" class="btn">Так, мені є 18</button><a class="age-no" href="index.html">Ні, на головну</a></div></div></div>\n'
+                 '<script>(function(){var b=document.getElementById("age-yes");if(!b)return;var d=document.documentElement;if(d.classList.contains("age-pending")){try{b.focus()}catch(e){}}'
+                 'b.addEventListener("click",function(){try{localStorage.setItem("age18","1")}catch(e){}document.cookie="age18=1;max-age=31536000;path=/;SameSite=Lax";d.classList.remove("age-pending")})})()</script>\n')
 _CATEGORY_OVERRIDES_FILE = os.path.join(_HERE, "category_overrides.json")
 _CATEGORY_OVERRIDES = {}
 _CATEGORY_OVERRIDE_ID_RX = re.compile(r"[0-9]{1,12}|rt-[0-9A-Za-z_]{1,40}|kv-[0-9]{1,12}")   # SEO 05.12: крім числових id Toysi — і RoyalToys (rt-…), і KIDDISVIT (kv-…); виняток «rt-/kv- не чіпаємо» був випадковим (#1694 лише дописав kv-)
@@ -3166,7 +3213,7 @@ def build_similar_index(prods):
     Пошук найближчих по ціні — bisect, тож на ~28 тис. сторінок немає O(n²)."""
     by = {}
     for p in prods:
-        if p.get("stock", 0) > 0 and not _is_markdown_category(p.get("category")):
+        if p.get("stock", 0) > 0 and not _is_markdown_category(p.get("category")) and not is_adult(p):   # картки 18+ не показуємо як «Схожі» (власник 06.12)
             by.setdefault(p["category"], {}).setdefault(p["price"], []).append(p)
     idx = {}
     for c, runs in by.items():
@@ -3302,7 +3349,7 @@ def aktsii_pick(prods):
     """Картки «Знижки тижня» для /aktsii.html: товари з акційною ціною (old_price) у наявності; порядок — ціна зростаюче. Нема акції/нема придатних — []."""
     if not SALE_WEEK_ENABLED or not SALE_ACTIVE:
         return []
-    out = sorted((p for p in prods if p.get("old_price") and p["stock"] > 0 and p.get("photo")), key=lambda p: (p["price"], str(p["id"])))
+    out = sorted((p for p in prods if p.get("old_price") and p["stock"] > 0 and p.get("photo") and not is_adult(p)), key=lambda p: (p["price"], str(p["id"])))
     return out if len(out) >= AKTSII_MIN else []
 
 
@@ -3382,7 +3429,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 '<div class="cat-bar"><h1 class="page cat-h1">Усі категорії<span class="sr-only"> — каталог іграшок</span></h1>' + _catalog_controls(groups_json=gj) + catalog_mascot_html() + '</div>\n' +
                 _catalog_js_grid() + static_grid + _catalog_cats_block(cat_list, cat_slug) + '</div></div>'
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active))))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         if special and special.get("filters") and k == 1:
@@ -3395,7 +3442,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 f'<script type="application/json" id="cat-ids">{ids_json}</script>\n' +
                 ((special.get("notice") or "") if not special.get("notice_bar") else "") + _catalog_js_grid() + f'<div id="cat-static">{static_grid}</div>'
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active))))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         if is_full:
@@ -3406,7 +3453,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 (f'<p class="pagenote">Сторінка {k} з {pages}</p>\n' if k > 1 else "") +
                 static_grid
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active))))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         if active and not special and k == 1:
@@ -3424,7 +3471,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 (_ov_faq_html(_ov) if _ov else "") +
                 _relcats_html(fname, cat_slug, active)
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active))))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         body = (
@@ -3438,7 +3485,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
             static_grid +
             (_relcats_html(fname, cat_slug, active) if (active and k == 1) else "")
         )
-        _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active))))
+        _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
         written.add(cur)
     return written
 
@@ -3636,7 +3683,7 @@ def is_home_excluded(p, water_ok=False, allow_cats=frozenset()) -> bool:
     name = p.get("name") or ""
     if water_ok and HOME_WATER_RE.search(name):
         return bool(HOME_MILITARY_NOWATER_RE.search(name) or is_weapon_replica(str(p["id"]), name))
-    return bool((cat in HOME_PICK_EXCLUDED_CATS and cat not in allow_cats) or cat in NABORY_EXCLUDED_CATS or HOME_MILITARY_RE.search(name) or is_weapon_replica(str(p["id"]), name))
+    return bool(is_adult(p) or (cat in HOME_PICK_EXCLUDED_CATS and cat not in allow_cats) or cat in NABORY_EXCLUDED_CATS or HOME_MILITARY_RE.search(name) or is_weapon_replica(str(p["id"]), name))
 
 
 def home_pick(prods, pmin=None, pmax=None, min_contrib=None, extra_excluded_cats=frozenset(), allow_cats=frozenset(), name_re=None, bad_words=(), bad_cat_re=None, bad_name_re=None, alt_cat_re=None, water_ok=False, count=None, per_cat=None):
@@ -3964,7 +4011,7 @@ def home_more_picks(prods, exclude_ids, cats, cat_list):
     if len(out) < HOME_MORE_COUNT:
         taken = set(exclude_ids) | {p["id"] for p in out}
         for c in cat_list[:30]:
-            lst = [p for p in cats[c] if p["id"] not in taken and p.get("contribution") is not None and p["contribution"] >= HOME_MIN_CONTRIB]
+            lst = [p for p in cats[c] if p["id"] not in taken and not is_adult(p) and p.get("contribution") is not None and p["contribution"] >= HOME_MIN_CONTRIB]
             if lst:
                 p = lst[len(lst) // 2]
                 out.append(p)
@@ -4131,7 +4178,7 @@ def _set_collection_rules(gift_plan_, brand_plan_, sel_plan_):
 
 def _collection_links(p):
     """[(url, анкор)] до COLLECTIONS_MAX посилань для картки p. Порядок (SEO 21.11 20:43): тематичні добори (Ерудит, тарілки, зошити, адвент) → вік → бюджет → бренд."""
-    if p.get("shadow") or _is_markdown_item(p) or (p.get("stock") or 0) <= 0 or (p.get("price") or 0) <= 0:
+    if p.get("shadow") or _is_markdown_item(p) or (p.get("stock") or 0) <= 0 or (p.get("price") or 0) <= 0 or is_adult(p):
         return []
     budget_l, age_l, brand_l, sel_l = [], [], [], []
     if not p.get("rt") and _gift_ok(p):
@@ -4304,7 +4351,7 @@ def write_product(p, related=None, cat_slug=None, related_title="Додайте 
     body = crumbs_html(trail) + body
     _write(product_file(p['id']), page(
         p["name"], body, extra_head=extra, title_full=product_title_for(p, in_stock), description=meta_desc,
-        canonical=(product_file(p["shadow_to"]) if p.get("shadow") and p.get("shadow_to") else product_file(p["id"])), og_image=p["photo"], og_type="product", noindex=bool(p.get("noindex"))))   # rt: хвиля не відкрита / тонкий опис
+        canonical=(product_file(p["shadow_to"]) if p.get("shadow") and p.get("shadow_to") else product_file(p["id"])), og_image=p["photo"], og_type="product", noindex=bool(p.get("noindex")), age_gate=is_adult_gate(p)))   # rt: хвиля не відкрита / тонкий опис
 
 CART_ADDONS_MAX = 12     # пул «Додайте до замовлення» у кошику (на сторінці показуємо 3, яких ще нема в кошику)
 
@@ -4757,7 +4804,7 @@ def nabory_pick(prods):
             continue
         if not (NABORY_PRICE_MIN <= p["price"] <= NABORY_PRICE_MAX):
             continue
-        if cat in NABORY_EXCLUDED_CATS or _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name) or any(w in name.lower() for w in NABORY_BAD_WORDS):
+        if cat in NABORY_EXCLUDED_CATS or is_adult(p) or _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name) or any(w in name.lower() for w in NABORY_BAD_WORDS):
             continue
         pools.setdefault(cat2g.get(cat, "other"), []).append(p)
     picked = {}
@@ -4895,6 +4942,8 @@ def _gift_ok(p):
     """Спільні виключення (як у HOME_SEASONAL): у наявності, фото, внесок відомий, не уцінка/зброя/мілітарі/книжки/манга/не-іграшки."""
     name, cat = p.get("name") or "", p.get("category") or ""
     c = p.get("contribution")
+    if is_adult(p):   # розділ 18+ (власник 06.12): не в подарункових/сезонних добірках
+        return False
     if (p.get("stock") or 0) <= 0 or not p.get("photo") or c is None or c < GIFT_MIN_CONTRIB:
         return False
     if _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name) or any(w in name.lower() for w in NABORY_BAD_WORDS):
@@ -5602,7 +5651,7 @@ def _load_brand_texts(path=None):
 
 
 def _brand_ok(p):
-    return (p.get("stock") or 0) > 0 and bool(p.get("photo")) and (p.get("price") or 0) > 0 and not p.get("shadow") and not _is_markdown_item(p) and not is_weapon_replica(str(p["id"]), p.get("name") or "")
+    return (p.get("stock") or 0) > 0 and bool(p.get("photo")) and (p.get("price") or 0) > 0 and not p.get("shadow") and not _is_markdown_item(p) and not is_adult(p) and not is_weapon_replica(str(p["id"]), p.get("name") or "")
 
 
 def brand_plan(prods, texts=None):
@@ -6026,7 +6075,7 @@ def selection_plan(prods, texts=None):
     """[(slug, h1, title, parent_slug, items, text)] сторінок-добірок, які МОЖНА побудувати: є текст і ≥SELECTION_MIN_ITEMS карток у наявності з фото й ціною
     (без тіней, noindex і уцінки); решту — голосне попередження."""
     texts = _load_selection_texts() if texts is None else texts
-    pool_all = [p for p in prods if (p.get("stock") or 0) > 0 and p.get("photo") and (p.get("price") or 0) > 0 and not p.get("shadow") and not _is_markdown_item(p)]
+    pool_all = [p for p in prods if (p.get("stock") or 0) > 0 and p.get("photo") and (p.get("price") or 0) > 0 and not p.get("shadow") and not _is_markdown_item(p) and not is_adult(p)]
     pool = [p for p in pool_all if not p.get("noindex")]
     plan = []
     for slug, h1, title, par, _pname, fn in SELECTION_PAGES:

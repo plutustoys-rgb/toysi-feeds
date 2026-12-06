@@ -1244,7 +1244,7 @@ def _report_retained(retained_ids, oos_prods):
 # Дані знятого товару (ім'я, категорія, ціна сайту, фото-джерело) збірка сама ЗАПИСУЄ в reports/gmc/gsc_keep_records.json, поки товар ще у фіді (або з кешу toysi_catalog_cache.json — запасний шлях): кеш каталогу
 # оновлюється поза збіркою й може не мати знятих id (аудит #2558), тому власне сховище — головне джерело. Фото копіюється в site/retained_img_auto/ (поза git) при першій публікації: постачальник може зняти своє.
 # Нема файлу keep — нічого не змінюється. Застарілий (>21 доби від window_end) або поламаний — НОВІ id не додаються, але вже опубліковані тримає «липкий» список (60 діб після останньої появи в keep; reports/gmc/gsc_keep_sticky.json), ГОЛОСНО в stderr.
-# Id із gone_redirects.json (301 на живий аналог) і removed_pages.json (410 назавжди) пропускаємо; рос. назва/forbidden/UNO відсіюються ДО завантаження фото; далі ті самі фільтри циклу збірки.
+# Id із gone_redirects.json (301 на живий аналог) і removed_pages.json (410 назавжди) та gsc_keep_exclude.json (ручне виключення з авто-повернення, SEO 06.12) пропускаємо; рос. назва/forbidden/UNO відсіюються ДО завантаження фото; далі ті самі фільтри циклу збірки.
 _SITE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GSC_KEEP_FILE = os.environ.get("GSC_KEEP_IDS_FILE") or os.path.join(_SITE_ROOT, "reports", "gmc", "gsc_keep_ids.json")
 GSC_KEEP_STICKY_FILE = os.environ.get("GSC_KEEP_STICKY_FILE") or os.path.join(_SITE_ROOT, "reports", "gmc", "gsc_keep_sticky.json")
@@ -1514,7 +1514,7 @@ def _auto_retained_from_gsc(known_ids, live_cats, today=None, fetch=None, img_di
                 new["photo_fail"] = (store.get(pid) or {}).get("photo_fail", 0)
                 store[pid] = new
     here = os.path.dirname(os.path.abspath(__file__))
-    skip = _json_keys(os.path.join(here, "gone_redirects.json"), "redirects") | _json_keys(os.path.join(here, "removed_pages.json"), "products")
+    skip = _json_keys(os.path.join(here, "gone_redirects.json"), "redirects") | _json_keys(os.path.join(here, "removed_pages.json"), "products") | _json_keys(os.path.join(here, "gsc_keep_exclude.json"), "products")
     cand = [i for i in keep if i not in known_ids and i not in skip]
     _idir = img_dir or GSC_KEEP_IMG_DIR
     cand.sort(key=lambda i: (0 if _keep_photo_have(i, _idir) else 1, (store.get(i) or {}).get("photo_fail", 0), -keep[i], i))   # уже опубліковані (фото є) — першими: їх не виштовхне ліміт; з мертвим фото — у кінець

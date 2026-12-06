@@ -114,6 +114,8 @@ real_rm = json.load(open(HERE / "site" / "removed_pages.json", encoding="utf-8")
 RID = sorted(i for i in real_rm if i.isdigit())[0] if real_rm else None
 import forbidden_products as _fp  # noqa: E402
 FID = sorted(i for i in _fp.FORBIDDEN_PRODUCT_IDS if str(i).isdigit())[0]
+real_ex = json.load(open(HERE / "site" / "gsc_keep_exclude.json", encoding="utf-8")).get("products") or {}
+EID = sorted(real_ex)[0]   # id із ручного виключення (276019)
 
 
 def rec(pid, name="Сквіш «Кубик»", cat=CAT, price="100", pics=None):
@@ -121,7 +123,7 @@ def rec(pid, name="Сквіш «Кубик»", cat=CAT, price="100", pics=None):
             "pictures": pics if pics is not None else [f"https://toysi.ua/p/enl_{pid}.jpg"], "barcode": "", "description": "Опис <b>товару</b>"}
 
 
-cache = {i: rec(i) for i in ("9001", "9002", "9003", "9004", "9005", "9006", "9008", GID, FID)}
+cache = {i: rec(i) for i in ("9001", "9002", "9003", "9004", "9005", "9006", "9008", GID, FID, EID)}
 cache["9003"]["category_name"] = "Категорії нема на сайті"
 cache["9004"]["price"] = "0"
 cache["9005"]["pictures"] = []
@@ -131,7 +133,7 @@ if RID:
     cache[RID] = rec(RID)
 cp_ = TMP / "cache.json"
 write(cp_, cache)
-keep_ids = {"9001": 9, "9002": 8, "9003": 7, "9004": 6, "9005": 5, "9006": 4, "9007": 3, "9008": 3, GID: 2, FID: 2, "7777": 1}   # 9007 — нема даних; 9008 — рос. назва; 7777 — у фіді (known)
+keep_ids = {"9001": 9, "9002": 8, "9003": 7, "9004": 6, "9005": 5, "9006": 4, "9007": 3, "9008": 3, GID: 2, FID: 2, EID: 2, "7777": 1}   # 9007 — нема даних; 9008 — рос. назва; 7777 — у фіді (known)
 if RID:
     keep_ids[RID] = 2
 kp = keepfile(keep_ids, name="keep2.json")
@@ -158,6 +160,7 @@ chk("в: форма елемента як у ручних retained (stock 0, ret
 chk("г: фото — власна адреса /retained_img_auto/<id>.jpg, файл є", it.get("pictures") == ["https://plutustoys.com.ua/retained_img_auto/9001.jpg"] and (TMP / "img_a" / "9001.jpg").read_bytes() == JPEG)
 chk("в: попередження називає причини (нема даних / категорії / ціни / фото / фільтри)", all(x in e for x in ("нема даних", "категорії нема на сайті", "відсіяно фільтрами", "нема фото")))
 chk("в: id з gone_redirects.json, removed_pages.json, forbidden, у фіді (7777) не публікуються", GID not in auto and (RID is None or RID not in auto) and FID not in auto and "7777" not in auto)
+chk(f"в: id із gsc_keep_exclude.json ({EID}) не публікується і його фото не качається", EID not in auto and not any(EID in c for c in calls) and EID.isdigit() and EID in real_ex and "reason" in real_ex[EID])
 chk(f"г: качалося рівно 2 фото — рос. назва (9008), forbidden та не-https-toysi (9006) НЕ качаємо ДО фільтрів: {calls}", sorted(calls) == ["https://toysi.ua/p/enl_9001.jpg", "https://toysi.ua/p/enl_9002.jpg"])
 store = json.load(open(TMP / "rec_a.json", encoding="utf-8"))
 chk("в: дані збережено у сховищі записів (кеш більше не потрібен)", {"9001", "9002"} <= set(store) and store["9001"]["site_price"] == 100 and store["9001"]["category_name"] == CAT)

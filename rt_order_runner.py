@@ -554,7 +554,7 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
         ok, why = apply_enabled() if apply else (False, "dry-run")
         if not ok:
             price = d.ttn_dry_run(order_for_ttn(order, items))
-            rep["actions"].append(f"ТТН (розрахунок): доставка {price.get('cost')} грн, місць {len(items)}")
+            rep["actions"].append(f"ТТН (розрахунок): доставка {price.get('cost')} грн, місць 1 (одне на замовлення)")
             if os.environ.get("RT_DRYRUN_CABINET") == "1":     # кабінет RoyalToys міняє спільний кошик акаунта — у таймерному dry-run НЕ чіпаємо (власник може оформлювати вручну)
                 rt = d.rt_dry_run(items, recipient)
                 rep["actions"].append(f"кабінет RoyalToys (форма, без відправки): ready={rt.get('ready')}, кошик={rt.get('cart_total')}, мін.замовлення={rt.get('min_order_note')}" + (f", кошик ДЕШЕВШИЙ за очікуване за оптом на {rt.get('cart_below_expected')} грн" if rt.get('cart_below_expected') else ""))

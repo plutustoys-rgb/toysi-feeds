@@ -283,5 +283,53 @@ for bad_it in ({"dims_cm": [float("nan"), 5, 5]}, {"dims_cm": [5, 5, float("inf"
     chk(f"nan/inf/рядок/від'ємне/bool у габаритах чи вазі {list(bad_it.values())!r} → TtnError", ok)
 sl = t.seats_for_items([{"price": 100, "qty": 1, "dims_cm": [28, 4, 20]}])[0]
 chk("підписи: довжина = найбільший, ширина = середній, висота = найменший (28/20/4)", (sl["volumetricLength"], sl["volumetricWidth"], sl["volumetricHeight"]) == ("28.0", "20.0", "4.0"))
+
+# --- одне місце на замовлення (рішення власника 06.12.2026: «1 ТТН на замовлення, а не на товар») ---
+_A = {"price": 100, "qty": 1, "dims_cm": [28, 4, 20], "weight_kg": 0.3}
+_B = {"price": 100, "qty": 1, "dims_cm": [30, 10, 5], "weight_kg": 0.2}
+ss = t.single_seat_for_items([_A, _B])
+chk("одне місце: два товари → рівно 1 місце; коробка 30×20×(4+5)=9 см, вага = об'ємна 30×20×9/4000 = 1,35 кг (> реальні 0,5)", len(ss) == 1 and (ss[0]["volumetricLength"], ss[0]["volumetricWidth"], ss[0]["volumetricHeight"]) == ("30.0", "20.0", "9.0") and ss[0]["weight"] == "1.35")
+hv = {"price": 100, "qty": 1, "dims_cm": [10, 10, 10], "weight_kg": 3}
+chk("одне місце: важкі малі товари → вага = сума реальних (6 кг), а не об'ємна", t.single_seat_for_items([hv, hv])[0]["weight"] == "6.0")
+q2 = t.single_seat_for_items([{"price": 100, "qty": 2, "dims_cm": [28, 4, 20], "weight_kg": 0.3}])[0]
+chk("одне місце: qty=2 одного товару — найменший розмір ×2 (висота 8), вага об'ємна 1,12", q2["volumetricHeight"] == "8.0" and q2["weight"] == "1.12")
+ps = t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW, single_seat=True)
+chk("payload single_seat: SeatsAmount=1, OptionsSeat 1 елемент, Weight збігається з місцем", ps["SeatsAmount"] == "1" and len(ps["OptionsSeat"]) == 1 and ps["Weight"] == "1.35")
+pd = t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW)
+chk("за замовчуванням (kv-шлях) лишається по місцю на позицію: 2 місця", pd["SeatsAmount"] == "2")
+try:
+    t.single_seat_for_items([])
+    ok = False
+except t.TtnError:
+    ok = True
+chk("одне місце: порожнє замовлення → TtnError", ok)
+for bad_it in ({"dims_cm": [0, 5, 5]}, {"dims_cm": [1, 2, 3], "weight_kg": float("nan")}, {"dims_cm": "123"}):
+    try:
+        t.single_seat_for_items([_A, dict(bad_it, price=100, qty=1)])
+        ok = False
+    except t.TtnError:
+        ok = True
+    chk(f"одне місце: некоректна позиція {list(bad_it.values())!r} → TtnError (валідація як і для окремих місць)", ok)
+_saved = []
+_orig_call = np_._call
+def _cap(model, method, props):
+    if model == "InternetDocument" and method == "save":
+        _saved.append(props)
+    return _orig_call(model, method, props)
+np_._call = _cap
+os.environ[t.APPLY_ENV] = "1"
+_o2 = dict(ORDER, items=[dict(_A, toysi_code="rt-1"), dict(_B, toysi_code="rt-2")])
+_orig_wsd = t.with_supplier_dims
+t.with_supplier_dims = lambda o, *a, **k: o
+t.create_ttn(_o2, apply=True, now=NOW)
+chk("create_ttn (RT, live): у НП іде ОДНЕ місце на замовлення (SeatsAmount=1)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "1" and len(_saved[0]["OptionsSeat"]) == 1)
+_saved.clear()
+t._SENDER_CACHE_KV.clear()
+t.with_supplier_dims = lambda o, *a, **k: o
+_ok_kv = t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="kv-1"), dict(_B, toysi_code="kv-2")]), apply=True, now=NOW, sender_kind="kv")
+chk("create_ttn (KV, live): шлях KIDDISVIT без змін — по місцю на позицію (SeatsAmount=2)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "2" and len(_saved[0]["OptionsSeat"]) == 2)
+t.with_supplier_dims = _orig_wsd
+np_._call = _orig_call
+os.environ.pop(t.APPLY_ENV, None)
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

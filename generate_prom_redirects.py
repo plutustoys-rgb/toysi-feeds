@@ -79,6 +79,46 @@ def load_valid_ids() -> set:
     return ids
 
 
+CRUMB_NAV_RX = re.compile(r'<nav class="crumbs"[^>]*>(.*?)</nav>', re.S)
+CRUMB_CAT_RX = re.compile(r'<a href="category-([a-z0-9-]{1,200})\.html"')
+
+
+def load_index_ids() -> set:
+    """id товарів В НАЯВНОСТІ (site/index.json). Порожньо, якщо індекс недоступний (тоді правило OOS→категорія не діє)."""
+    try:
+        data = json.loads(INDEX_FILE.read_text(encoding="utf-8"))
+        return {str(p["id"]) for p in data if "id" in p}
+    except Exception:
+        return set()
+
+
+def load_catmove_keys() -> set:
+    """Старі slug-и з site/category_moves.json (вони самі віддають 301): категорія-ціль не може бути одним із них (ланцюжок 301). Мовчки порожньо, якщо файл нечитний (його попередження дає write_catmoves_map)."""
+    try:
+        raw = json.loads(CATMOVES_JSON.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return set()
+    return {k for k in raw if isinstance(k, str) and not k.startswith("_") and SLUG_RE.fullmatch(k)} if isinstance(raw, dict) else set()
+
+
+def oos_category_target(toysi_id: str, site_dir: Path, catmove_keys: set):
+    """06.12.2026 (SEO аудит сайту): стара Prom-адреса, чия картка ВЖЕ без залишку (OutOfStock), веде не на цю картку (товар міг змінитись: capybara→Sanrio), а на категорію цієї картки —
+    перша /category-<slug>.html у хлібних крихтах product-<id>.html. Ціль лише якщо slug ∈ [a-z0-9-]{1,200}, сторінка site/category-<slug>.html існує й категорія сама не є ключем category_moves.json (без ланцюжка 301).
+    Нема крихти/сторінки категорії/файлу картки → None (редирект лишається на картку, як було)."""
+    try:
+        html_ = (site_dir / f"product-{toysi_id}.html").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    nav = CRUMB_NAV_RX.search(html_)
+    m = CRUMB_CAT_RX.search(nav.group(1)) if nav else None
+    if not m:
+        return None
+    slug = m.group(1)
+    if slug in catmove_keys or not (site_dir / f"category-{slug}.html").is_file():
+        return None
+    return f"/category-{slug}.html"
+
+
 def load_overrides(site_dir: Path, taken: set) -> tuple[dict, dict]:
     """Валідні ручні перекриття {prom_id: "/category-<slug>.html"} + статистика. Ніколи не падає: зіпсований файл/запис — гучне попередження й пропуск (prom_id лишається на 410, як було).
     Відхиляємо: не-цифровий id, ціль поза форматом, відсутня сторінка site/category-<slug>.html, prom_id що вже має картку в основній мапі (taken)."""
@@ -127,8 +167,14 @@ def build_map() -> tuple[str, int, int]:
               file=sys.stderr)
         cache = {}
     valid = load_valid_ids()
+    in_stock = load_index_ids() if valid else set()
+    site_dir = INDEX_FILE.parent
+    catmove_keys = load_catmove_keys()
+    ov_all, ov_stats = load_overrides(site_dir, set())           # усі валідні ручні перекриття (пріоритет над правилом OOS→категорія); один виклик — попередження не дублюються
+    oos = {"category": 0, "override": 0, "no_crumb": []}
 
     lines, seen_prom, skipped = [], set(), 0
+    used_ov = set()
     for toysi_id, info in cache.items():
         prom_id = (info or {}).get("prom_id")
         if not prom_id:
@@ -141,12 +187,30 @@ def build_map() -> tuple[str, int, int]:
             skipped += 1
             continue
         seen_prom.add(prom_id)
-        lines.append(f"{prom_id} /product-{toysi_id}.html;")
+        target = f"/product-{toysi_id}.html"
+        if in_stock and str(toysi_id) not in in_stock:           # картка є, але без залишку (OutOfStock)
+            if prom_id in ov_all:                                # ручне перекриття — вище за авто-правило
+                target = ov_all[prom_id]
+                used_ov.add(prom_id)
+                oos["override"] += 1
+            else:
+                cat = oos_category_target(str(toysi_id), site_dir, catmove_keys)
+                if cat:
+                    target = cat
+                    oos["category"] += 1
+                else:
+                    oos["no_crumb"].append(str(toysi_id))
+        lines.append(f"{prom_id} {target};")
 
-    ov, ov_stats = load_overrides(INDEX_FILE.parent, seen_prom)
-    for pid, tgt in ov.items():
+    for pid, tgt in ov_all.items():
+        if pid in seen_prom:
+            if pid not in used_ov:
+                ov_stats["has_card"] += 1                    # prom_id має картку в наявності: перекриття не діє (як і раніше)
+                ov_stats["ok"] -= 1
+            continue
         lines.append(f"{pid} {tgt};")
     build_map.override_stats = ov_stats
+    build_map.oos_stats = oos
     lines.sort()
     build_map.apache_lines = [l.rstrip(";") for l in lines]   # той самий набір, формат "prom_id /product-X.html" (+ перекриття "prom_id /category-<slug>.html")
     header = ("# АВТО-ЗГЕНЕРОВАНО generate_prom_redirects.py — nginx map (prom_id -> наша картка).\n"
@@ -401,6 +465,8 @@ def main() -> None:
     _write_atomic(OUT_FILE_APACHE, build_map_apache())
     print(f"[prom_redirects] {OUT_FILE}: {n} редиректів prom_id->/product-*.html "
           f"(пропущено {skipped} — нема сторінки на сайті; ці Prom-URL на проді віддають 410 Gone; ручні перекриття на категорії: {getattr(build_map, 'override_stats', {})})")
+    _o = getattr(build_map, "oos_stats", {"category": 0, "override": 0, "no_crumb": []})
+    print(f"[prom_redirects] OOS→категорія: {_o['category']} (ручні перекриття вище правила: {_o['override']}; без крихти/сторінки категорії → лишились на картці: {len(_o['no_crumb'])} {_o['no_crumb'][:10]})")
     try:
         write_group_map()       # окрема мапа; її збій не чіпає мапу товарів вище (вона вже записана)
     except Exception as e:  # noqa: BLE001

@@ -117,7 +117,7 @@ def item_seat(it: dict, qty: int, default_weight: float, default_dims: tuple, vo
 
 
 def seats_for_items(items: list, default_weight: float = DEFAULT_SEAT_WEIGHT, dims: tuple = DEFAULT_SEAT_DIMS) -> list:
-    """Одне місце на КОЖНУ ПОЗИЦІЮ (товар) замовлення (вимога кошика RoyalToys: «якщо декілька товарів — декілька місць (на кожен товар по одному місцю)»);
+    """Одне місце на КОЖНУ ПОЗИЦІЮ (товар) замовлення — лише шлях KV (для RT з 06.12.2026 діє single_seat_for_items: одне місце на замовлення). Колишня вимога кошика RoyalToys (: «якщо декілька товарів — декілька місць (на кожен товар по одному місцю)»);
     кілька штук одного товару = одне місце, вага = вага одиниці × кількість. Жива перевірка НП 19.10: 3 окремі місця Мила→Київ коштують втричі дорожче за одне, тож «по місцю на штуку» було б хибним."""
     seats = []
     vol = max(MIN_SEAT_VOLUME, dims[0] * dims[1] * dims[2] / 1_000_000)   # м³ (НП: volumetricVolume у м³), габарити місця від кількості не залежать
@@ -129,6 +129,34 @@ def seats_for_items(items: list, default_weight: float = DEFAULT_SEAT_WEIGHT, di
     if not seats:
         raise TtnError("у замовленні нема позицій для ТТН")
     return seats
+
+
+def _real_weight(it: dict, qty: int, default_weight: float) -> float:
+    """Реальна вага позиції (кг) для єдиного місця: weight_kg×qty (картка постачальника) або запасна. Коректність значень уже перевірив item_seat."""
+    if it.get("dims_cm"):
+        return float(it["weight_kg"]) * qty if it.get("weight_kg") not in (None, "") else 0.0
+    return float(it.get("weight") or default_weight) * qty
+
+
+def single_seat_for_items(items: list, default_weight: float = DEFAULT_SEAT_WEIGHT, dims: tuple = DEFAULT_SEAT_DIMS) -> list:
+    """ОДНЕ місце на ВСЕ замовлення (рішення власника 06.12.2026: «1 ТТН на замовлення, а не на товар», не чекаючи відповіді RoyalToys). Габарити — коробка, у яку складені всі позиції:
+    кожна позиція (як у item_seat) → (довжина ≥ ширина ≥ висота); довжина і ширина коробки = найбільші серед позицій, висота = сума висот (штабелювання). Вага = max(сума реальних, Д×Ш×В/4000, 0,1) — як НП рахує (VOLUMETRIC_DIVISOR)."""
+    vol_def = max(MIN_SEAT_VOLUME, dims[0] * dims[1] * dims[2] / 1_000_000)
+    boxes, real = [], 0.0
+    for it in items or []:
+        qty = _qty(it)
+        d, _w, _v = item_seat(it, qty, default_weight, dims, vol_def)   # валідація габаритів/ваги (TtnError) — та сама, що й для окремих місць
+        boxes.append(sorted((float(x) for x in d), reverse=True))
+        real += _real_weight(it, qty, default_weight)
+    if not boxes:
+        raise TtnError("у замовленні нема позицій для ТТН")
+    length = max(b[0] for b in boxes)
+    width = max(b[1] for b in boxes)
+    height = sum(b[2] for b in boxes)
+    vol_m3 = max(MIN_SEAT_VOLUME, length * width * height / 1_000_000)
+    weight = round(max(real, length * width * height / VOLUMETRIC_DIVISOR, 0.1), 3)
+    return [{"volumetricLength": str(round(length, 1)), "volumetricWidth": str(round(width, 1)), "volumetricHeight": str(round(height, 1)),
+             "volumetricVolume": str(round(vol_m3, 4)), "weight": str(weight)}]
 
 
 def declared_cost(items: list) -> int:
@@ -144,12 +172,12 @@ def declared_cost(items: list) -> int:
     return int(max(MIN_DECLARED_COST, round(total)))
 
 
-def build_ttn_payload(order: dict, sender: dict, recipient: dict, now: datetime | None = None, cod_amount: int = 0, extra_props: dict | None = None) -> dict:
+def build_ttn_payload(order: dict, sender: dict, recipient: dict, now: datetime | None = None, cod_amount: int = 0, extra_props: dict | None = None, single_seat: bool = False) -> dict:
     """InternetDocument.save methodProperties (чиста функція). sender={'ref','contact_ref','phone','city_ref','address_ref'};
     recipient={'ref','contact_ref','phone','city_ref','address_ref'}. cod_amount>0 → зворотна доставка (накладений платіж) цілими гривнями на нас; 0 → без неї."""
     now = now or datetime.now()
     items = order.get("items") or []
-    seats = seats_for_items(items)
+    seats = single_seat_for_items(items) if single_seat else seats_for_items(items)
     props = {
         "NewAddress": "1",
         "PayerType": "Recipient",
@@ -331,12 +359,12 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
     sender = resolve_sender(sender_kind)
     city_ref, wh_ref = resolve_recipient_address(order)
     recipient = {"ref": "DRY-RUN", "contact_ref": "DRY-RUN", "phone": order.get("phone"), "city_ref": city_ref, "address_ref": wh_ref}
-    props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props)   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
+    props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"))   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
     if live:
         split_fio(order.get("customer_name"))
         rcp = create_recipient(order.get("customer_name"), order.get("phone"), apply=True)
         recipient.update(rcp)
-        props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props)
+        props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"))
     if not live:
         pr = np_._call("InternetDocument", "getDocumentPrice", price_payload(props))
         price = pr[0] if pr else {}

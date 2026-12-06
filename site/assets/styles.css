@@ -709,3 +709,13 @@ label.pay.is-off{opacity:.5}   /* RoyalToys (rt-…) у кошику: накла
 .ig-season-card.is-gift:hover{background:var(--accent-hover)}
 .ig-season-card:hover{filter:brightness(.97)}
 .ig-season-card.is-gift span{opacity:1}
+
+/* Розділ 18+: оверлей «Вам є 18?» (вмикає <html class="age-pending"> з inline-скрипта; без JS/після підтвердження — не показується; текст сторінки лишається в DOM) */
+.age-gate{display:none}
+html.age-pending .age-gate{display:flex;position:fixed;inset:0;z-index:10000;align-items:center;justify-content:center;padding:16px;background:rgba(20,16,36,.88)}
+html.age-pending body{overflow:hidden}
+.age-box{max-width:420px;width:100%;background:#fff;border-radius:16px;padding:24px 22px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.age-box h2{margin:0 0 10px;font-size:26px}
+.age-box p{margin:0 0 16px;line-height:1.45}
+.age-btns{display:flex;flex-direction:column;gap:10px}
+.age-no{display:block;padding:10px;color:inherit;text-decoration:underline}

@@ -168,7 +168,7 @@ h14 = rd("product-14.html")
 chk("А: без характеристик Toysi: текст просто під описом (один блок desc, без desc specs), перед «Схожими»",
     h14.index('<div class="desc">') < h14.index('<div class="prod-text">') < h14.index('<section class="related">') and 'class="desc specs"' not in h14
     and h14.index('<div class="prod-text">') < h14.index('<p>Опис товару'))   # SEO 05.12: і без характеристик наш текст — перед описом постачальника
-chk("А: JSON-LD картки не містить тексту SEO (розмітку не чіпано)", "Другий абзац" not in re.search(r'<script type="application/ld\+json">(.*?)</script>', h500, re.S).group(1))
+chk("А (SEO 06.12): JSON-LD Product.description = НАШ текст картки (усі абзаци), а не лише опис постачальника", "Другий абзац" in re.search(r'<script type="application/ld\+json">(.*?)</script>', h500, re.S).group(1))
 chk("А: product_texts: нечисловий id, не-рядок і пробільний — відкинуто голосно/мовчки; id без картки → попередження в build()",
     "abc" in err and "id не з цифр і не rt-id" in err and "значення НЕ рядок" in err and "'20'" in err and "9999" in err and "id без картки" in err)
 chk("А: довгий текст → попередження про довжину", "довший за 900" in err and "'40'" in err)

@@ -2822,6 +2822,12 @@ def _load_product_texts():
     return _PRODUCT_TEXTS
 
 
+def _product_text_plain(pid):
+    """Весь наш текст картки одним рядком (абзаци через пробіл) — для JSON-LD description (видимий текст = розмітка). Нема тексту — порожньо."""
+    text = _PRODUCT_TEXTS.get(str(pid)) or ""
+    return " ".join(text.split())
+
+
 def _product_text_first_para(pid):
     """Перший абзац тексту картки (plain) — для опису в JSON-LD там, де текст замінює опис постачальника. Нема тексту — порожньо."""
     text = _PRODUCT_TEXTS.get(str(pid)) or ""
@@ -3446,16 +3452,29 @@ def _footer_utm(url):
     return url + ("&" if "?" in url else "?") + "utm_source=site&utm_medium=footer&utm_campaign=social_link"
 
 
-def home_jsonld() -> str:
-    """JSON-LD головної: Organization + WebSite (SEO-замовлення 2026-10-06, п.4). Контакти/соцмережі — ті самі, що в підвалі й
-    на сторінці «Контакти». WebSite БЕЗ SearchAction: пошук сайту — клієнтський оверлей (index.json), сторінки результатів
-    з URL-шаблоном немає, а Google не приймає SearchAction без неї."""
-    org = {
-        "@context": "https://schema.org", "@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/",
+def _org_dict(org_type):
+    """Спільні дані організації для JSON-LD головної (Organization) і «Про нас» (OnlineStore): соцмережі й контакти одні й ті самі, що в підвалі."""
+    return {
+        "@context": "https://schema.org", "@type": org_type, "name": "PlutusToys", "url": f"{SITE_URL}/",
         "logo": f"{SITE_URL}/assets/plutus_mascot.png", "sameAs": SOCIAL_URLS + [PINTEREST_URL, YOUTUBE_URL],
         "contactPoint": [{"@type": "ContactPoint", "telephone": "+380730150815", "contactType": "customer service",
                           "email": "plutustoys@gmail.com", "areaServed": "UA", "availableLanguage": ["uk"]}],
     }
+
+
+def about_jsonld() -> str:
+    """JSON-LD «Про нас» (SEO 06.12): OnlineStore + юридична назва продавця (ФОП) і місто — лише факти з публічної оферти (SELLER_NAME; місто Київ). Року старту й кількості замовлень не вказуємо."""
+    d = _org_dict("OnlineStore")
+    d["legalName"] = SELLER_NAME
+    d["address"] = {"@type": "PostalAddress", "addressLocality": "Київ", "addressCountry": "UA"}
+    return '<script type="application/ld+json">' + json.dumps(d, ensure_ascii=False).replace("<", chr(92) + "u003c") + "</script>" + chr(10)
+
+
+def home_jsonld() -> str:
+    """JSON-LD головної: Organization + WebSite (SEO-замовлення 2026-10-06, п.4). Контакти/соцмережі — ті самі, що в підвалі й
+    на сторінці «Контакти». WebSite БЕЗ SearchAction: пошук сайту — клієнтський оверлей (index.json), сторінки результатів
+    з URL-шаблоном немає, а Google не приймає SearchAction без неї."""
+    org = _org_dict("Organization")
     web = {"@context": "https://schema.org", "@type": "WebSite", "name": "PlutusToys", "url": f"{SITE_URL}/",
            "inLanguage": "uk"}
     out = ""
@@ -4251,7 +4270,7 @@ def write_product(p, related=None, cat_slug=None, related_title="Додайте 
         "name": p["name"], "category": p.get("category") or "",
         "sku": public_slug(p["id"]),   # RoyalToys при воротах — нейтральний slug
         "image": [p["photo"]] if p["photo"] else [],
-        "description": _cut(plain, 500) or p["name"],
+        "description": _cut(_product_text_plain(p["id"]) or plain, 500) or p["name"],   # 06.12 (SEO): розмітка = видимий наш текст картки (усі джерела); опис постачальника — лише коли нашого тексту нема
         "offers": {
             "@type": "Offer",
             "price": str(p["price"]), "priceCurrency": "UAH",
@@ -6309,6 +6328,8 @@ _ABOUT = """<h1>Про нас</h1>
 <li><b>Прозорі умови.</b> Повернення протягом 14 днів і фіскальний чек на кожне замовлення.</li>
 <li><b>Чесність.</b> Ми не обіцяємо того, чого не можемо виконати, і завжди на зв'язку, якщо виникають питання.</li>
 </ul>
+<h2>Продавець</h2>
+<p>Інтернет-магазин PlutusToys веде {SELLER_NAME}, м. Київ. Повні реквізити продавця й умови договору — у <a href="offer.html">публічній оферті</a>, контакти — на сторінці <a href="contacts.html">«Контакти»</a>.</p>
 <h2>Наші цінності</h2>
 <p>Турбота про маленького покупця, уважність до батьків і повага до вашого часу. Ми хочемо, щоб покупка іграшки була приємною й простою — від вибору на сайті до моменту, коли дитина відкриває свою нову улюблену річ.</p>"""
 
@@ -6434,6 +6455,7 @@ _RETURNS = _RETURNS.replace("{CARD_REFUND_INFO}", CARD_REFUND_INFO)
 _DELIVERY = _DELIVERY.replace("{PAY_DELIVERY}", PAY_DELIVERY + CARD_PAY_SOON + CARD_PAY_INFO + CARD_REFUND_INFO)
 for _nm in ("SELLER_NAME", "SELLER_ADDRESS", "SELLER_TAX_LI", "SELLER_TAX_BR"):
     _val = globals()[_nm]
+    _ABOUT = _ABOUT.replace("{" + _nm + "}", _val)
     _CONTACTS = _CONTACTS.replace("{" + _nm + "}", _val)
     _OFFER = _OFFER.replace("{" + _nm + "}", _val)
     _PRIVACY = _PRIVACY.replace("{" + _nm + "}", _val)
@@ -6467,7 +6489,7 @@ def write_trust_pages():
     written = []
     for fname, title, content, desc in TRUST_PAGES:
         body = f'<article class="doc">\n{content}\n</article>'
-        _write(fname, page(title, body, description=desc, canonical=fname))
+        _write(fname, page(title, body, description=desc, canonical=fname, extra_head=(about_jsonld() if fname == "about.html" else "")))
         written.append(fname)
     return written
 
@@ -6705,9 +6727,25 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                              ("category-pazly-dlia-maliukiv.html", "Пазли для малюків"), ("category-pisochni-nabory.html", "Пісочні набори"),
                              ("category-tvaryny-i-ptakhy.html", "Тварини і птахи"), ("category-rozvazhalni.html", "Розважальні"),
                              ("category-metalevi-modeli.html", "Металеві моделі")]),
+    ("Подарунки на Новий рік і Різдво", [("novorichnyi-podarunok-dytyni.html", "Новорічний подарунок дитині"), ("novorichnyi-podarunok-khlopchyku.html", "Новорічний подарунок хлопчику"),
+                                         ("novorichnyi-podarunok-divchynci.html", "Новорічний подарунок дівчинці"), ("podarunok-na-rizdvo.html", "Подарунок на Різдво дитині"),
+                                         ("podarunok-na-rizdvo-khlopchyku.html", "Подарунок на Різдво хлопчику"), ("podarunok-na-rizdvo-divchynci.html", "Подарунок на Різдво дівчинці"),
+                                         ("porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo.html", "Порада: що подарувати дитині на Новий рік і Різдво"),
+                                         ("porady-podarunok-khreshcheniku-na-rizdvo.html", "Порада: подарунок хрещенику на Різдво"), ("rozmalovky-novorichni.html", "Новорічні розмальовки для друку")]),
+    ("Добірки за бюджетом і віком", [("podarunok-do-100-hrn.html", "Подарунок дитині до 100 грн"), ("podarunok-do-200-hrn.html", "Подарунок дитині до 200 грн"),
+                                     ("podarunok-do-300-hrn.html", "Подарунок дитині до 300 грн"), ("podarunok-do-500-hrn.html", "Подарунок дитині до 500 грн"),
+                                     ("podarunok-na-1-rik.html", "Подарунок на 1 рік"), ("podarunok-na-2-roky.html", "Подарунок на 2 роки"), ("podarunok-na-3-roky.html", "Подарунок на 3 роки"),
+                                     ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),
+                                     ("podarunok-na-7-rokiv.html", "Подарунок на 7 років"), ("podarunok-na-8-rokiv.html", "Подарунок на 8 років"), ("podarunok-na-9-rokiv.html", "Подарунок на 9 років"),
+                                     ("podarunok-na-10-rokiv.html", "Подарунок на 10 років")]),
     ("Про магазин та умови", [("about.html", "Про нас"), ("contacts.html", "Контакти"), ("delivery.html", "Доставка й оплата"),
                               ("returns.html", "Повернення"), ("offer.html", "Публічна оферта"), ("privacy.html", "Політика конфіденційності")]),
 ]
+# Факти лише з того, що вже є на сайті (about.html, SEO 06.12): без цін, термінів поза сторінкою «Про нас», кількості замовлень і року старту.
+LLMS_FACTS = ["Доставка по Україні Новою Поштою — до відділення або поштомату.",
+              "Замовлення, оформлені до 12:00, зазвичай відправляємо того ж дня.",
+              "Повернення протягом 14 днів.",
+              "До кожного замовлення — фіскальний чек."]
 
 
 def write_llms():
@@ -6718,6 +6756,8 @@ def write_llms():
         lines = [f"- [{label}]({SITE_URL}/{f})" for f, label in items if os.path.exists(os.path.join(OUT, f))]
         if lines:
             parts += [f"## {title}", ""] + lines + [""]
+    if os.path.exists(os.path.join(OUT, "about.html")):
+        parts += ["## Коротко про умови", ""] + [f"- {f}" for f in LLMS_FACTS] + [""]
     _write("llms.txt", chr(10).join(parts))
 
 

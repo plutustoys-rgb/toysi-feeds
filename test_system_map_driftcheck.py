@@ -75,6 +75,18 @@ chk("фільтр VPS бачить site-rebuild, site-order-api, promo-margin-gu
     {"site-rebuild.timer", "site-order-api.service", "promo-margin-guard.timer", "order-pipeline.service"} <= seen)
 chk("фільтр VPS ігнорує системні й чужі юніти",
     not ({"systemd-journald.service", "apt-daily.timer", "ssh.service", "snap.lxd.daemon.service", ""} & seen))
+# --- транзієнтні юніти (systemd-run) не рахуються (збій 05-07.12.2026: social-catchup-fb/ig) ---
+import subprocess as _sp
+from unittest import mock as _mock
+_fake = _sp.CompletedProcess(args=[], returncode=0, stderr="", stdout=(
+    "site-rebuild.timer                           enabled         enabled\n"
+    "social-catchup-fb.service                    transient       -\n"
+    "social-catchup-ig.timer                      transient       -\n"
+    "order-pipeline.service                       static          -\n"))
+with _mock.patch.object(d.subprocess, "run", return_value=_fake):
+    _live = d.live_vps_units()
+chk("live_vps_units: транзієнтні social-catchup-* пропущено, постійні лишились",
+    _live == {"site-rebuild.timer", "order-pipeline.service"})
 blind = [u for u in reg["vps_units"] if not d.filter_vps_units([u + ".service"])]
 chk(f"кожен юніт реєстру vps_units видимий фільтру — сліпих плям нема (сліпі: {blind})", not blind)
 chk("реєстр: юніти, знайдені drift-check на VPS 09.10, записані",

@@ -6,6 +6,7 @@
 позиція без фото на диску, з нульовою/нечисловою ціною — не публікується. stock = 0, якщо offer не available. YML RoyalToys порожній/недоступний → попередній файл НЕ перезаписується (build_site сам вимкне картки, коли "updated" старший за 3 доби — fail-closed), сигнал раз на добу.
 Файл пишеться атомарно, права 0600. Запуск: rt-supplier-export.timer щогодини (залишки в YML RoyalToys оновлюються щогодини). stock_snapshot.py додає в site/stock.json ключі rt-<id> з цього файлу."""
 import html
+import rt_desc_fixes
 import io
 from concurrent.futures import ThreadPoolExecutor
 import time
@@ -240,7 +241,7 @@ def build_item(rid: str, v: dict, images: list) -> dict | None:
     if not dims or len(dims) != 3 or not all(isinstance(x, (int, float)) and math.isfinite(x) and x > 0 for x in dims):
         return None      # без габаритів картку не публікуємо (ТТН потребує розмірів; рішення Коду 19.10, чекаємо підтвердження RoyalToys)
     wt = v.get("weight_kg")
-    return {"name": name, "description": ("" if (_RU_LETTERS_RE.search(v.get("description_ua") or "") or _RU_WORDS_RE.search(v.get("description_ua") or "")) else plain_text(v.get("description_ua"))), "vendor": (v.get("vendor") or "").strip(), "vendor_code": (v.get("vendor_code") or "").strip(),
+    return {"name": name, "description": rt_desc_fixes.apply_fixes(rid, "" if (_RU_LETTERS_RE.search(v.get("description_ua") or "") or _RU_WORDS_RE.search(v.get("description_ua") or "")) else plain_text(v.get("description_ua"))), "vendor": (v.get("vendor") or "").strip(), "vendor_code": (v.get("vendor_code") or "").strip(),
             "category": (v.get("category_name") or "").strip(), "images": images, "price": site_price(cost), "cost": round(cost, 2), "stock": stock,
             "dims_cm": [round(float(x), 1) for x in dims], "weight_kg": round(float(wt), 3) if isinstance(wt, (int, float)) and math.isfinite(wt) and wt > 0 else None}
 

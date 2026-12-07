@@ -18,7 +18,9 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, str(HERE / "site"))
 sys.path.insert(0, str(HERE))
+import rt_desc_fixes as rdf  # noqa: E402
 import build_site as bs  # noqa: E402
+import rt_supplier_export as ex  # noqa: E402
 
 F = []
 
@@ -30,38 +32,41 @@ def chk(n, c):
 
 
 tmp = Path(tempfile.mkdtemp())
-REAL = bs._RT_DESC_FIXES_FILE
+REAL = rdf.FIX_FILE
 
 
 def load(data):
     f = tmp / "fx.json"
     f.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    bs._RT_DESC_FIXES_FILE = str(f)
+    rdf.FIX_FILE = str(f)
     e = io.StringIO()
     with contextlib.redirect_stderr(e):
-        r = dict(bs._load_rt_desc_fixes())
+        r = dict(rdf.load_fixes())
     return r, e.getvalue()
 
 
 # (1) юніт
 r, err = load({"rt-1": [{"from": "до 50 кг", "to": "до 30 кг"}], "_note": "x", "toysi-2": [{"from": "a", "to": "b"}], "rt-3": "рядок", "rt-4": [{"from": "", "to": "b"}], "rt-5": [{"from": "a", "to": "a"}], "rt-6": []})
 chk("завантажувач: лишається лише валідний rt-1; службовий ключ ігнорується; решта відкинута з WARN", set(r) == {"rt-1"} and "5 записів відкинуто" in err)
-chk("apply: збіг → замінено, решта тексту без змін", bs.apply_rt_desc_fixes("rt-1", "Навантаження до 50 кг, вік 3-7") == "Навантаження до 30 кг, вік 3-7")
-chk("apply: інший id не чіпаємо", bs.apply_rt_desc_fixes("rt-9", "до 50 кг") == "до 50 кг")
-chk("apply: ідемпотентно (повторно — без змін)", bs.apply_rt_desc_fixes("rt-1", "Навантаження до 30 кг") == "Навантаження до 30 кг")
-bs._load_rt_desc_fixes()   # скидає набір уже показаних WARN (ідемпотентна перевірка вище вже могла його спожити)
+chk("apply: збіг → замінено, решта тексту без змін", rdf.apply_fixes("rt-1", "Навантаження до 50 кг, вік 3-7") == "Навантаження до 30 кг, вік 3-7")
+chk("apply: інший id не чіпаємо", rdf.apply_fixes("rt-9", "до 50 кг") == "до 50 кг")
+e0 = io.StringIO()
+with contextlib.redirect_stderr(e0):
+    idem = rdf.apply_fixes("rt-1", "Навантаження до 30 кг")
+chk("apply: ідемпотентно (to уже є → без змін і БЕЗ WARN)", idem == "Навантаження до 30 кг" and e0.getvalue() == "")
+rdf.load_fixes()   # скидає набір уже показаних WARN (ідемпотентна перевірка вище вже могла його спожити)
 e = io.StringIO()
 with contextlib.redirect_stderr(e):
-    out = bs.apply_rt_desc_fixes("rt-1", "постачальник змінив текст")
-    bs.apply_rt_desc_fixes("rt-1", "постачальник змінив текст ще раз")   # другий виклик — без другого WARN
-chk("apply: фрагмента нема → опис без змін + один WARN", out == "постачальник змінив текст" and e.getvalue().count("rt_desc_fixes.json: rt-1") == 1)
-chk("apply: порожній опис / None → без падіння", bs.apply_rt_desc_fixes("rt-1", "") == "" and bs.apply_rt_desc_fixes("rt-1", None) is None)
+    out = rdf.apply_fixes("rt-1", "постачальник змінив текст")
+    rdf.apply_fixes("rt-1", "постачальник змінив текст ще раз")   # другий виклик — без другого WARN
+chk("apply: фрагмента нема → опис без змін + один WARN", out == "постачальник змінив текст" and e.getvalue().count("rt-1: фрагмента") == 1)
+chk("apply: порожній опис / None → без падіння", rdf.apply_fixes("rt-1", "") == "" and rdf.apply_fixes("rt-1", None) is None)
 
 # (2) справжній файл + дослівні уривки supplier_rt.json (VPS, 07.12.2026)
-bs._RT_DESC_FIXES_FILE = REAL
+rdf.FIX_FILE = REAL
 e = io.StringIO()
 with contextlib.redirect_stderr(e):
-    real = dict(bs._load_rt_desc_fixes())
+    real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
 chk("справжній rt_desc_fixes.json: 7 карток, усі «rt-…», жоден запис не відкинуто", len(real) == 7 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
 SRC = {
@@ -77,15 +82,25 @@ chk("усі 7 карток покриті уривками", set(SRC) == set(rea
 for k, src in SRC.items():
     e = io.StringIO()
     with contextlib.redirect_stderr(e):
-        res = bs.apply_rt_desc_fixes(k, src)
+        res = rdf.apply_fixes(k, src)
     chk(f"{k}: застосовано без WARN, текст змінився", res != src and e.getvalue() == "")
-chk("67599: ДВП, «картону» нема", "з ДВП, що гарантує" in bs.apply_rt_desc_fixes("rt-67599", SRC["rt-67599"]) and "картон" not in bs.apply_rt_desc_fixes("rt-67599", SRC["rt-67599"]))
-chk("58696/97/93: «До 30 кг», 50 нема", all("За вагою до 30 кг" in bs.apply_rt_desc_fixes(k, SRC[k]) and "50 кг" not in bs.apply_rt_desc_fixes(k, SRC[k]) for k in ("rt-58696", "rt-58697", "rt-58693")))
-chk("57714: до 35 кг", "За вагою до 35 кг" in bs.apply_rt_desc_fixes("rt-57714", SRC["rt-57714"]))
-chk("63501: обидва входження 82 → 65", bs.apply_rt_desc_fixes("rt-63501", SRC["rt-63501"]).count("65 кг") == 2 and "82" not in bs.apply_rt_desc_fixes("rt-63501", SRC["rt-63501"]))
-chk("63135: висота басейну 99 см", "Висота басейну: 99 см" in bs.apply_rt_desc_fixes("rt-63135", SRC["rt-63135"]) and "100 см" not in bs.apply_rt_desc_fixes("rt-63135", SRC["rt-63135"]))
-bs._RT_DESC_FIXES_FILE = REAL
-bs._load_rt_desc_fixes()
+chk("67599: ДВП, «картону» нема", "з ДВП, що гарантує" in rdf.apply_fixes("rt-67599", SRC["rt-67599"]) and "картон" not in rdf.apply_fixes("rt-67599", SRC["rt-67599"]))
+chk("58696/97/93: «До 30 кг», 50 нема", all("За вагою до 30 кг" in rdf.apply_fixes(k, SRC[k]) and "50 кг" not in rdf.apply_fixes(k, SRC[k]) for k in ("rt-58696", "rt-58697", "rt-58693")))
+chk("57714: до 35 кг", "За вагою до 35 кг" in rdf.apply_fixes("rt-57714", SRC["rt-57714"]))
+chk("63501: обидва входження 82 → 65", rdf.apply_fixes("rt-63501", SRC["rt-63501"]).count("65 кг") == 2 and "82" not in rdf.apply_fixes("rt-63501", SRC["rt-63501"]))
+chk("63135: висота басейну 99 см", "Висота басейну: 99 см" in rdf.apply_fixes("rt-63135", SRC["rt-63135"]) and "100 см" not in rdf.apply_fixes("rt-63135", SRC["rt-63135"]))
+rdf.FIX_FILE = REAL
+rdf.load_fixes()
+
+# (3) єдина точка для всіх споживачів: rt_supplier_export.build_item віддає ВИПРАВЛЕНИЙ опис (сайт, Google/Meta/Bing, EVA, Prom читають supplier_rt.json)
+rdf.FIX_FILE = REAL
+rdf.load_fixes()
+V = {"name_ua": "Дитячий електромобіль Електрокарт M 6072EBR-4 до 30 кг", "price": "5000", "stock": 3, "available": True, "dims_cm": [80, 40, 30], "weight_kg": 9,
+     "description_ua": "Допустиме навантаження За вагою до 50 кг<br>За віком 3-7 років"}
+it = ex.build_item("rt-58696", V, ["https://x/rt-58696-1.jpg"])
+chk("export.build_item: rt-58696 → опис із «до 30 кг», «50 кг» нема (споживачі feed-ів бачать виправлення)", it is not None and "За вагою до 30 кг" in it["description"] and "50 кг" not in it["description"])
+it2 = ex.build_item("rt-99999", dict(V), ["https://x/rt-99999-1.jpg"])
+chk("export.build_item: id без запису виправлень → опис без змін («до 50 кг»)", it2 is not None and "До 50 кг".lower() in it2["description"].lower())
 
 print()
 print("FAIL:" if F else "усі перевірки пройдені", len(F) if F else "")

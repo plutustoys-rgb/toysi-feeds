@@ -77,8 +77,12 @@ ereal = io.StringIO()
 with contextlib.redirect_stderr(ereal):
     real = dict(bs._load_rt_name_overrides())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_name_overrides.json: 19 валідних записів, жоден не відкинуто",
-    len(real) == 19 and ereal.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
+chk("справжній rt_name_overrides.json: 21 валідний запис записів, жоден не відкинуто",
+    len(real) == 21 and ereal.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
+chk("07.12.2026 (SEO): 142533 артикул → слайм Fluffy Slime; 263691 «Поільник» → «Поїльник» (точне from = нормалізована назва постачальника)",
+    real["142533"] == ("ДТ-СО-16-67 [FLS-04-01U] в", "Слайм Fluffy Slime Dankotoys, ДТ-СО-16-67")
+    and real["263691"][1].startswith("Поїльник") and real["263691"][0].startswith("Поільник")
+    and bs.apply_rt_name_override("142533", "ДТ-СО-16-67 [FLS-04-01U] в") == "Слайм Fluffy Slime Dankotoys, ДТ-СО-16-67")
 chk("правки з ТЗ: Соціальні сервіси / Літачок / Чарівна валізка ×2 / кілечок / Монстрик ×6; без «із безпечних матерів» ×2",
     "Соціальні сервіси" in real["rt-42389"][1] and "Літачок Максик" in real["rt-25852s33794"][1]
     and all("Чарівна валізка" in real[k][1] for k in ("rt-69816", "rt-69817")) and "80 кілечок" in real["rt-70755"][1]

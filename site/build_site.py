@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + os.sep + "..")
 
 import parser as tp
 import competitor_pricing as cp
+import rt_desc_fixes as rt_desc_fixes   # виправлення описів RT за відповіддю менеджера (SEO 07.12); той самий код застосовує rt_supplier_export
 from trademark_filter import is_uno_trademark_blocked
 from forbidden_products import is_forbidden
 from weapon_policy import is_weapon_replica
@@ -1634,6 +1635,7 @@ def build():
     cat = dict(cat)
     _load_category_overrides({str(v.get("category_name") or "").strip() for v in cat.values() if str(v.get("stock") or "0") not in ("0", "")} - {""})   # перенесення товарів між категоріями даними (SEO 23.10)
     _load_rt_name_overrides()   # виправлення назв карток rt- (SEO 20.11)
+    rt_desc_fixes.load_fixes()   # виправлення описів карток rt- за відповіддю RT (SEO 07.12)
     cat.update(_load_supplier_kv())   # третій постачальник (KIDDISVIT, Код 17.11): картки «kv-…» за воротами SITE_KV_LIVE=1
     cat.update(_load_supplier_rt())   # другий постачальник (пілот RoyalToys, Код 19.10): картки «rt-…» у ЗАГАЛЬНОМУ каталозі
     _retained = _load_retained_products()
@@ -1698,7 +1700,7 @@ def build():
             "id": str(it.get("id")), "name": name, "price": price, "old_price": _old_price,
             "category": catname,
             "photo": toysi_proxy_photo(PHOTO_OVERRIDES.get(str(it.get("id")), public_photo(str(it.get("id")), pics[0]))), "stock": int(it.get("stock") or 0),
-            "desc": it.get("description") or "",
+            "desc": rt_desc_fixes.apply_fixes(it.get("id"), it.get("description") or ""),
             "contribution": contribution,
             "retained": bool(it.get("retained")), "rt": 1 if str(it.get("id")).startswith(("rt-", "kv-")) else 0, "kv": 1 if str(it.get("id")).startswith("kv-") else 0, "noindex": bool(it.get("rt_noindex")) or NOINDEX_CATEGORIES.get(str(catname or "").strip().casefold()) is True, "dup_of": str(it.get("dup_of") or ""), "kv_dup_of": str(it.get("kv_dup_of") or ""), "src_path": str(it.get("kv_src_path") or ""),
             "vendor": (it.get("vendor") or "").strip(), "vendor_code": (it.get("vendor_code") or "").strip(), "barcode": (it.get("barcode") or "").strip(),   # JSON-LD: brand (запасний), gtin (лише валідний штрихкод)

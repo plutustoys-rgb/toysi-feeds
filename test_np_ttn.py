@@ -293,8 +293,28 @@ hv = {"price": 100, "qty": 1, "dims_cm": [10, 10, 10], "weight_kg": 3}
 chk("одне місце: важкі малі товари → вага = сума реальних (6 кг), а не об'ємна", t.single_seat_for_items([hv, hv])[0]["weight"] == "6.0")
 q2 = t.single_seat_for_items([{"price": 100, "qty": 2, "dims_cm": [28, 4, 20], "weight_kg": 0.3}])[0]
 chk("одне місце: qty=2 одного товару — найменший розмір ×2 (висота 8), вага об'ємна 1,12", q2["volumetricHeight"] == "8.0" and q2["weight"] == "1.12")
-ps = t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW, single_seat=True)
-chk("payload single_seat: SeatsAmount=1, OptionsSeat 1 елемент, Weight збігається з місцем", ps["SeatsAmount"] == "1" and len(ps["OptionsSeat"]) == 1 and ps["Weight"] == "1.35")
+_A2 = dict(_A, price=120)   # той самий формат (28×4×20), інший виріб/варіант
+ps = t.build_ttn_payload(dict(ORDER, items=[_A, _A2]), SENDER, RCP, now=NOW, single_seat=True)
+chk("payload single_seat (RT, однотипні = однакові габарити): SeatsAmount=1, Weight = об'ємна коробки 28×20×8/4000 = 1,12", ps["SeatsAmount"] == "1" and len(ps["OptionsSeat"]) == 1 and ps["Weight"] == "1.12")
+pf = t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW, single_seat=True)
+chk("payload single_seat (RT, різний формат — «картина і машинка» → окремі місця): 2 місця, вага = сума місць",
+    pf["SeatsAmount"] == "2" and len(pf["OptionsSeat"]) == 2 and pf["OptionsSeat"][0]["volumetricLength"] == "28.0" and pf["OptionsSeat"][1]["volumetricLength"] == "30.0")
+r3 = t.rt_seats_for_items([_A, _B, _A2])
+chk("RT: [A, B, A′] → 2 місця: A+A′ в одному (висота 8), B окремо; порядок за першою появою", len(r3) == 2 and r3[0]["volumetricHeight"] == "8.0" and r3[1]["volumetricLength"] == "30.0")
+chk("RT: допуск не вигадуємо — габарити різні на 0,1 см = окреме місце", len(t.rt_seats_for_items([_A, dict(_A, dims_cm=[28, 4, 20.1])])) == 2)
+chk("RT: порядок осей не важить ([28,4,20] і [20,28,4] — однотипні)", len(t.rt_seats_for_items([_A, dict(_A, dims_cm=[20, 28, 4])])) == 1)
+try:
+    t.rt_seats_for_items([])
+    ok = False
+except t.TtnError:
+    ok = True
+chk("RT: порожнє замовлення → TtnError", ok)
+try:
+    t.rt_seats_for_items([_A, {"price": 100, "qty": 1, "dims_cm": [0, 5, 5]}])
+    ok = False
+except t.TtnError:
+    ok = True
+chk("RT: некоректні габарити позиції → TtnError (не тихе місце за замовчуванням)", ok)
 pd = t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW)
 chk("за замовчуванням (kv-шлях) лишається по місцю на позицію: 2 місця", pd["SeatsAmount"] == "2")
 try:
@@ -318,11 +338,15 @@ def _cap(model, method, props):
     return _orig_call(model, method, props)
 np_._call = _cap
 os.environ[t.APPLY_ENV] = "1"
-_o2 = dict(ORDER, items=[dict(_A, toysi_code="rt-1"), dict(_B, toysi_code="rt-2")])
+_o2 = dict(ORDER, items=[dict(_A, toysi_code="rt-1"), dict(_A2, toysi_code="rt-2")])   # однотипні (однакові габарити)
 _orig_wsd = t.with_supplier_dims
 t.with_supplier_dims = lambda o, *a, **k: o
 t.create_ttn(_o2, apply=True, now=NOW)
-chk("create_ttn (RT, live): у НП іде ОДНЕ місце на замовлення (SeatsAmount=1)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "1" and len(_saved[0]["OptionsSeat"]) == 1)
+chk("create_ttn (RT, live): однотипні товари → у НП іде ОДНЕ місце (SeatsAmount=1)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "1" and len(_saved[0]["OptionsSeat"]) == 1)
+_saved.clear()
+t._SENDER_CACHE_KV.clear()
+t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="rt-1"), dict(_B, toysi_code="rt-2")]), apply=True, now=NOW)
+chk("create_ttn (RT, live): різний формат → у НП іде 2 місця (SeatsAmount=2), не одна коробка", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "2" and len(_saved[0]["OptionsSeat"]) == 2)
 _saved.clear()
 t._SENDER_CACHE_KV.clear()
 t.with_supplier_dims = lambda o, *a, **k: o

@@ -117,7 +117,7 @@ def item_seat(it: dict, qty: int, default_weight: float, default_dims: tuple, vo
 
 
 def seats_for_items(items: list, default_weight: float = DEFAULT_SEAT_WEIGHT, dims: tuple = DEFAULT_SEAT_DIMS) -> list:
-    """Одне місце на КОЖНУ ПОЗИЦІЮ (товар) замовлення — лише шлях KV (для RT з 06.12.2026 діє single_seat_for_items: одне місце на замовлення). (колишня вимога кошика RoyalToys: «якщо декілька товарів — декілька місць (на кожен товар по одному місцю)»);
+    """Одне місце на КОЖНУ ПОЗИЦІЮ (товар) замовлення — лише шлях KV (для RT з 07.12.2026 діє rt_seats_for_items: одне місце на групу однотипних товарів). (колишня вимога кошика RoyalToys: «якщо декілька товарів — декілька місць (на кожен товар по одному місцю)»);
     кілька штук одного товару = одне місце, вага = вага одиниці × кількість. Жива перевірка НП 19.10: 3 окремі місця Мила→Київ коштують втричі дорожче за одне, тож «по місцю на штуку» було б хибним."""
     seats = []
     vol = max(MIN_SEAT_VOLUME, dims[0] * dims[1] * dims[2] / 1_000_000)   # м³ (НП: volumetricVolume у м³), габарити місця від кількості не залежать
@@ -159,6 +159,33 @@ def single_seat_for_items(items: list, default_weight: float = DEFAULT_SEAT_WEIG
              "volumetricVolume": str(round(vol_m3, 4)), "weight": str(weight)}]
 
 
+def _format_key(it: dict, idx: int):
+    """Ключ «формату» позиції для RT: відсортовані габарити (см). Однакові габарити = однотипні товари (варіанти одного виробу).
+    Некоректні/відсутні габарити → унікальний ключ (позиція йде окремо; помилку далі підніме валідація item_seat у single_seat_for_items)."""
+    d = it.get("dims_cm")
+    try:
+        if isinstance(d, (list, tuple)) and len(d) == 3:
+            return tuple(sorted(round(float(x), 1) for x in d))
+    except (TypeError, ValueError):
+        pass
+    return ("?", idx)
+
+
+def rt_seats_for_items(items: list, default_weight: float = DEFAULT_SEAT_WEIGHT, dims: tuple = DEFAULT_SEAT_DIMS) -> list:
+    """Місця для RoyalToys за відповіддю їхнього менеджера (чат «Відкрита лінія», 07.12.2026 09:13): однотипні товари — ОДНЕ місце; товари різного формату («картина і машинка») — окремі місця.
+    «Однотипні» = однакові габарити (відсортовані, до 0,1 см): це дослівно варіанти одного виробу (усі 4 реальні RT-замовлення з кількома позиціями на 07.12 саме такі). Межі «схожості» RT не дали,
+    тож НЕ вигадуємо допуск: будь-яка різниця габаритів = окреме місце (запобіжно: на пів-коробки дорожче, ніж помилка складу). Кожна група → одне місце (single_seat_for_items), порядок — за першою появою."""
+    groups = {}
+    for i, it in enumerate(items or []):
+        groups.setdefault(_format_key(it, i), []).append(it)
+    if not groups:
+        raise TtnError("у замовленні нема позицій для ТТН")
+    seats = []
+    for grp in groups.values():
+        seats.extend(single_seat_for_items(grp, default_weight, dims))
+    return seats
+
+
 def declared_cost(items: list) -> int:
     total = 0.0
     for it in items or []:
@@ -177,7 +204,7 @@ def build_ttn_payload(order: dict, sender: dict, recipient: dict, now: datetime 
     recipient={'ref','contact_ref','phone','city_ref','address_ref'}. cod_amount>0 → зворотна доставка (накладений платіж) цілими гривнями на нас; 0 → без неї."""
     now = now or datetime.now()
     items = order.get("items") or []
-    seats = single_seat_for_items(items) if single_seat else seats_for_items(items)
+    seats = rt_seats_for_items(items) if single_seat else seats_for_items(items)
     props = {
         "NewAddress": "1",
         "PayerType": "Recipient",

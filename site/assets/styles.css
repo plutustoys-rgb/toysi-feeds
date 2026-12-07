@@ -727,6 +727,6 @@ html.age-pending body{overflow:hidden}
 .ny-snow i{position:absolute;top:-16px;width:var(--s);height:var(--s);border-radius:50%;background:#fff;box-shadow:0 0 3px rgba(110,150,200,.55);opacity:.9;
   animation:ny-fall var(--d) linear var(--l) infinite;will-change:transform}
 .ny-snow i.f{background:none;box-shadow:none;border-radius:0;width:auto;height:auto;font-style:normal;font-size:var(--s);line-height:1;color:#8fbbe6;opacity:.8}
-.ny-snow i.f::before{content:"¼4"}
+.ny-snow i.f::before{content:"\2744"}
 @keyframes ny-fall{0%{transform:translate3d(0,0,0)}50%{transform:translate3d(var(--dx),150px,0)}100%{transform:translate3d(0,320px,0)}}
 @media (prefers-reduced-motion:reduce){.ny-snow{display:none}}

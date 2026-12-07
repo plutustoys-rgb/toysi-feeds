@@ -51,6 +51,7 @@ css = (HERE / "site" / "assets" / "styles.css").read_text(encoding="utf-8")
 m = re.search(r"\.ny-snow\{[^}]*\}", css)
 check(bool(m) and "pointer-events:none" in m.group(0), "ny-snow без pointer-events:none")
 check(re.search(r"prefers-reduced-motion:reduce\)\{\.ny-snow\{display:none\}", css) is not None, "reduced-motion не ховає сніг")
+check(re.search(r"\.ny-snow i\.f::before\{content:\"\\2744\"\}", css) is not None, "сніжинка ❄: content має бути \2744")
 k = re.search(r"@keyframes ny-fall\{(.*?)\}\s*(?:@|\r?\n)", css, re.S)
 check(bool(k) and not re.search(r"\b(top|left|margin)\s*:", k.group(1)), "анімація чіпляє top/left/margin")
 

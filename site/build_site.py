@@ -376,6 +376,28 @@ def season_links():
     return out
 
 
+NY_SNOW_FROM = (12, 1)   # власник 07.12: «новорічну анімацію на головну» — сніг у герої з 1.12 до 10.01 (на Різдво за старим стилем ще святкують)
+NY_SNOW_TO = (1, 10)
+_NY_SNOW_FLAKES = (   # (left %, розмір px, тривалість c, зсув старту c, хитання px, 1 = «❄», 0 = крапка) — фіксовані, щоб збірка була відтворюваною
+    (4, 5, 11, -2, 14, 0), (9, 12, 15, -9, -18, 1), (15, 4, 9, -5, 10, 0), (22, 6, 13, -1, -12, 0), (28, 4, 10, -7, 16, 0),
+    (34, 11, 16, -12, 20, 1), (41, 5, 12, -4, -10, 0), (47, 4, 9, -8, 12, 0), (53, 6, 14, -3, -16, 0), (59, 13, 17, -14, 18, 1),
+    (65, 4, 10, -6, -14, 0), (71, 5, 12, -10, 10, 0), (77, 4, 9, -2, -12, 0), (83, 11, 15, -11, 16, 1), (88, 6, 13, -5, -10, 0),
+    (93, 4, 10, -9, 14, 0), (97, 5, 11, -1, -16, 0),
+)
+
+
+def ny_snow_html():
+    """Новорічний сніг у герої головної (власник 07.12): декоративні крапки й сніжинки, лише CSS-анімація (див. .ny-snow у styles.css), aria-hidden, без pointer-events; з prefers-reduced-motion не показується. Лише 1.12–10.01."""
+    t = _today()
+    md = (t.month, t.day)
+    if not (md >= NY_SNOW_FROM or md <= NY_SNOW_TO):
+        return ""
+    items = "".join(
+        f'<i{" class=\"f\"" if fl else ""} style="left:{x}%;--s:{s}px;--d:{d}s;--l:{l}s;--dx:{dx}px"></i>'
+        for x, s, d, l, dx, fl in _NY_SNOW_FLAKES)
+    return f'<div class="ny-snow" aria-hidden="true">{items}</div>'
+
+
 def season_strip_html():
     """Сезонний блок на головній (звичайні <a href>, без JS)."""
     if not season_block_active():
@@ -4119,7 +4141,7 @@ def write_home(prods, cats, cat_list, cat_slug):
     body = (
       # компактний герой (SMM 09.10: смуга ≤180 px; Плутус ліворуч, заголовок + кнопка + чип доставки; без великого абзацу)
       # poster завжди під низом, кліп кросфейдом поверх (див. initMascot): обидва <img> із width/height — CLS 0
-      '<div class="hero2">' + hero_mascot_html(hero_clips) +
+      '<div class="hero2">' + ny_snow_html() + hero_mascot_html(hero_clips) +
       '<div class="txt"><h1>Іграшки, що радують</h1><p>Обираємо те, що радує дитину.</p></div>'
       '<div class="act">' + hero_act + '</div></div>'
       + season_strip_html()   # SEO 25.11: сезонні посилання (Миколай, Новий рік, адвент, новорічні розмальовки) просто під героєм

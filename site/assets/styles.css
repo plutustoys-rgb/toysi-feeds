@@ -719,3 +719,14 @@ html.age-pending body{overflow:hidden}
 .age-box p{margin:0 0 16px;line-height:1.45}
 .age-btns{display:flex;flex-direction:column;gap:10px}
 .age-no{display:block;padding:10px;color:inherit;text-decoration:underline}
+
+/* Новорічний сніг у герої головної (власник 07.12; build_site.ny_snow_html: 1.12–10.01). Лише transform/opacity, без JS; під текстом; reduced-motion — вимкнено */
+.hero2{position:relative}
+.ny-snow{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:0}
+.hero2>.mascot-wrap,.hero2>.txt,.hero2>.act{position:relative;z-index:1}
+.ny-snow i{position:absolute;top:-16px;width:var(--s);height:var(--s);border-radius:50%;background:#fff;box-shadow:0 0 3px rgba(110,150,200,.55);opacity:.9;
+  animation:ny-fall var(--d) linear var(--l) infinite;will-change:transform}
+.ny-snow i.f{background:none;box-shadow:none;border-radius:0;width:auto;height:auto;font-style:normal;font-size:var(--s);line-height:1;color:#8fbbe6;opacity:.8}
+.ny-snow i.f::before{content:"\2744"}
+@keyframes ny-fall{0%{transform:translate3d(0,0,0)}50%{transform:translate3d(var(--dx),150px,0)}100%{transform:translate3d(0,320px,0)}}
+@media (prefers-reduced-motion:reduce){.ny-snow{display:none}}

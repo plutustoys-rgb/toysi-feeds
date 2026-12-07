@@ -164,13 +164,18 @@ def price_of(it):
         return int(it["site_price"])
     return cp.site_retail_price(it)
 
-# Російськомовні товари на сайті НЕ показуємо (власник 20.10: «російськомовні прибери»; для фідів Rozetka/Prom таке правило з 21.08 — generate_*_feed._RUSSIAN_LANG_RE).
-# Лише МОВНИЙ маркер у назві: «(рос)»/«(рус)», standalone «рос»/«рус», «російською», «російськомов…», «рос. звучення». НЕ голе «російськ…» (змістом, напр. «російські народні казки»,
-# не мова). Двомовні («рос. і укр. мовами», «укр./рос.») лишаємо: це укр. продукт із російською версією правил.
+# Російськомовні товари на сайті НЕ показуємо (власник 20.10: «російськомовні прибери»; для фідів Rozetka/Prom таке правило з 21.08 — generate_*_feed._RUSSIAN_LANG_RE).
+
+# Лише МОВНИЙ маркер у назві: «(рос)»/«(рус)», standalone «рос»/«рус», «російською», «російськомов…», «рос. звучення». НЕ голе «російськ…» (змістом, напр. «російські народні казки»,
+
+# не мова). Двомовні («рос. і укр. мовами», «укр./рос.») лишаємо: це укр. продукт із російською версією правил.
+
 _RU_LANG_RE = re.compile(r"\bрос\b|\bрус\b|російською|російськомов|рос\.\s*звуч", re.IGNORECASE)
 _UA_LANG_RE = re.compile(r"\bукр\b|\bукр\.|українськ", re.IGNORECASE)
-
-
+
+
+
+
 # Російські НАЗВИ (власник 20.10: «російськомовні прибери»; тестувальник 20.10 показав 60+ карток Toysi з російським текстом у назві): (1) літери, яких нема в українській (ы э ъ ё) — тверда ознака;
 # (2) російські СЛОВА, лише ТОЧНІ форми (без \w* після «набор»: укр. «набір» відмінюється «набору/набором/наборі/наборах/наборів», вони починаються на «набор» — з \w* зникли б 189 звичайних укр. карток).
 # Слова: набор/наборы/наборов (нижче — відмінки НЕ беремо), игрушк*, детск*, цвет*, размер*, мальчик*, девоч*, проведени*, раскоп*, расписани*, ламинирован*, деревянн*, развивающ*, подарочн* — у цих основ нема укр. збігів.
@@ -183,9 +188,12 @@ def is_russian_language_item(name):
     if _RU_LETTERS_RE.search(n) or _RU_WORDS_RE.search(n):
         return True   # російський текст у назві — навіть якщо є «(укр)» (покупець бачить російську назву)
     return bool(_RU_LANG_RE.search(n)) and not _UA_LANG_RE.search(n)   # мовний маркер («рос», «російською…») — двомовні «рос. і укр.» лишаються
-
-
-
+
+
+
+
+
+
 # 10.11.2026 (власник: «мені треба щоб покупець не бачив» постачальників): публічні адреса картки, код на картці, sku і шлях фото НЕ містять імен постачальників.
 # ЗА ВОРОТАМИ SITE_PUBLIC_IDS_LIVE=1 вмикає Код ПІСЛЯ того, як Apache вже має 301 зі старих адрес і rewrite нового шляху фото (deploy/activate_site_apache.sh);
 # вимкнено → збірка як була (product-rt-…, /img/rt/…, PT-R…). Внутрішній id (rt-…) лишається ключем даних, кошика й замовлень.
@@ -1634,6 +1642,7 @@ def build():
     cat = dict(cat)
     _load_category_overrides({str(v.get("category_name") or "").strip() for v in cat.values() if str(v.get("stock") or "0") not in ("0", "")} - {""})   # перенесення товарів між категоріями даними (SEO 23.10)
     _load_rt_name_overrides()   # виправлення назв карток rt- (SEO 20.11)
+    _load_rt_desc_fixes()   # виправлення описів карток rt- за відповіддю RT (SEO 07.12)
     cat.update(_load_supplier_kv())   # третій постачальник (KIDDISVIT, Код 17.11): картки «kv-…» за воротами SITE_KV_LIVE=1
     cat.update(_load_supplier_rt())   # другий постачальник (пілот RoyalToys, Код 19.10): картки «rt-…» у ЗАГАЛЬНОМУ каталозі
     _retained = _load_retained_products()
@@ -1698,7 +1707,7 @@ def build():
             "id": str(it.get("id")), "name": name, "price": price, "old_price": _old_price,
             "category": catname,
             "photo": toysi_proxy_photo(PHOTO_OVERRIDES.get(str(it.get("id")), public_photo(str(it.get("id")), pics[0]))), "stock": int(it.get("stock") or 0),
-            "desc": it.get("description") or "",
+            "desc": apply_rt_desc_fixes(it.get("id"), it.get("description") or ""),
             "contribution": contribution,
             "retained": bool(it.get("retained")), "rt": 1 if str(it.get("id")).startswith(("rt-", "kv-")) else 0, "kv": 1 if str(it.get("id")).startswith("kv-") else 0, "noindex": bool(it.get("rt_noindex")) or NOINDEX_CATEGORIES.get(str(catname or "").strip().casefold()) is True, "dup_of": str(it.get("dup_of") or ""), "kv_dup_of": str(it.get("kv_dup_of") or ""), "src_path": str(it.get("kv_src_path") or ""),
             "vendor": (it.get("vendor") or "").strip(), "vendor_code": (it.get("vendor_code") or "").strip(), "barcode": (it.get("barcode") or "").strip(),   # JSON-LD: brand (запасний), gtin (лише валідний штрихкод)
@@ -3130,6 +3139,60 @@ def apply_rt_name_override(item_id, name):
     return name
 
 
+# Точкові виправлення ОПИСУ постачальника для карток RoyalToys (SEO 07.12 за відповіддю менеджера RT): site/rt_desc_fixes.json {"rt-<id>": [{"from": дослівний фрагмент опису, "to": правильний}]}.
+# Застосовується лише якщо фрагмент from є в описі (рівно так, як у supplier_rt.json): постачальник виправив/змінив опис — WARN у збірці, лишається його текст. Інших полів не чіпає.
+_RT_DESC_FIXES_FILE = os.path.join(_HERE, "rt_desc_fixes.json")
+_RT_DESC_FIXES = {}
+_RT_DESC_FIXES_WARNED = set()
+
+
+def _load_rt_desc_fixes():
+    global _RT_DESC_FIXES
+    _RT_DESC_FIXES = {}
+    _RT_DESC_FIXES_WARNED.clear()
+    data = _read_json_loud(_RT_DESC_FIXES_FILE, "rt_desc_fixes.json", "виправлень описів карток rt- не буде")
+    if data is _MISSING:
+        return _RT_DESC_FIXES
+    if not isinstance(data, dict):
+        print(f"[build] ⚠ rt_desc_fixes.json — очікується об'єкт {{id: [{{from, to}}]}}, отримано {type(data).__name__} — виправлень не буде", file=sys.stderr)
+        return _RT_DESC_FIXES
+    bad = []
+    for k, v in data.items():
+        if isinstance(k, str) and k.startswith("_"):
+            continue
+        pairs = []
+        if isinstance(k, str) and _RT_ID_RX.fullmatch(k) and isinstance(v, list) and v:
+            for e in v:
+                if isinstance(e, dict) and isinstance(e.get("from"), str) and isinstance(e.get("to"), str) and e["from"].strip() and e["from"] != e["to"]:
+                    pairs.append((e["from"], e["to"]))
+                else:
+                    pairs = []
+                    break
+        if pairs:
+            _RT_DESC_FIXES[k] = pairs
+        else:
+            bad.append(str(k)[:20])
+    if bad:
+        print(f"[build] ⚠ rt_desc_fixes.json: {len(bad)} записів відкинуто (id не «rt-…», порожній список, нема рядків from/to або from==to): {', '.join(bad[:5])}", file=sys.stderr)
+    return _RT_DESC_FIXES
+
+
+def apply_rt_desc_fixes(item_id, desc):
+    """Опис для сайту з виправленими за rt_desc_fixes.json фрагментами; фрагмента нема в описі → він пропущений (один WARN на пару id+фрагмент), решта описа без змін."""
+    fixes = _RT_DESC_FIXES.get(str(item_id))
+    if not fixes or not desc:
+        return desc
+    for frm, to in fixes:
+        if frm in desc:
+            desc = desc.replace(frm, to)
+        else:
+            key = (str(item_id), frm)
+            if key not in _RT_DESC_FIXES_WARNED:
+                _RT_DESC_FIXES_WARNED.add(key)
+                print(f"[build] ⚠ rt_desc_fixes.json: {item_id} — фрагмента {frm[:50]!r} нема в описі постачальника (змінився?) — виправлення пропущено", file=sys.stderr)
+    return desc
+
+
 def _load_category_overrides(known_categories):
     global _CATEGORY_OVERRIDES
     _CATEGORY_OVERRIDES = {}
@@ -3588,22 +3651,38 @@ HERO_MASCOT_SEASONAL = (("halloween", 3320, 2, True, True, (10, 15), (10, 31), "
                         ("snowflake", 3818, 2, True, True, (10, 15), (12, 31), None))   # «Сніжинка» (SMM 15.10): червона шапка, ловить сніжинку; власник 15.10: «для чого так довго чекати? нехай зараз крутиться» — з дати деплою (15.10) до 31.12, а не з 25.11; tailchase НЕ витісняє (SMM: лишити в ротації); із Гелловіном 15–31.10 граються разом
 
 
-def hero_mascot_html(hero_clips=None, lazy=False):
-    """Анімований Плутус (poster + кліп, керує app.js initMascot за id hero-mascot/hero-mascot-clip): на головній у героя і (власник 20.10) у порожньому місці панелі каталогу/категорії. Один екземпляр на сторінку."""
-    hero_clips = hero_clips if hero_clips is not None else hero_mascot_clips()
-    lz = ' loading="lazy"' if lazy else ""
-    return (
-      f'<span class="mascot-wrap"><img class="mascot" id="hero-mascot" src="{asset_url(HERO_MASCOT_POSTER)}" alt="Плутус — маскот PlutusToys" width="130" height="100" decoding="async"{lz} '
-      f'data-clips="{"|".join(esc(asset_url(f"assets/mascot/plutus_{c[0]}.webp")) for c in hero_clips)}" data-ms="{",".join(str(c[1]) for c in hero_clips)}" data-w="{",".join(str(c[2]) for c in hero_clips)}" data-nofirst="{",".join(str(i) for i, c in enumerate(hero_clips) if not c[3])}"'
-      + (f' data-dip="{",".join(str(i) for i, c in enumerate(hero_clips) if c[4])}"' if any(c[4] for c in hero_clips) else "") + '>'
-      '<img class="mascot mascot-clip" id="hero-mascot-clip" alt="" aria-hidden="true" width="130" height="100" decoding="async"></span>')
-
-
-def catalog_mascot_html():
-    """Плутус у порожньому місці панелі каталогу/категорії (власник 20.10: «анімувати як на головній, клікабельність та сама»); на вузьких екранах схований (CSS)."""
-    return '<div class="cat-mascot">' + hero_mascot_html(lazy=True) + '</div>'
-
-
+def hero_mascot_html(hero_clips=None, lazy=False):
+
+    """Анімований Плутус (poster + кліп, керує app.js initMascot за id hero-mascot/hero-mascot-clip): на головній у героя і (власник 20.10) у порожньому місці панелі каталогу/категорії. Один екземпляр на сторінку."""
+
+    hero_clips = hero_clips if hero_clips is not None else hero_mascot_clips()
+
+    lz = ' loading="lazy"' if lazy else ""
+
+    return (
+
+      f'<span class="mascot-wrap"><img class="mascot" id="hero-mascot" src="{asset_url(HERO_MASCOT_POSTER)}" alt="Плутус — маскот PlutusToys" width="130" height="100" decoding="async"{lz} '
+
+      f'data-clips="{"|".join(esc(asset_url(f"assets/mascot/plutus_{c[0]}.webp")) for c in hero_clips)}" data-ms="{",".join(str(c[1]) for c in hero_clips)}" data-w="{",".join(str(c[2]) for c in hero_clips)}" data-nofirst="{",".join(str(i) for i, c in enumerate(hero_clips) if not c[3])}"'
+
+      + (f' data-dip="{",".join(str(i) for i, c in enumerate(hero_clips) if c[4])}"' if any(c[4] for c in hero_clips) else "") + '>'
+
+      '<img class="mascot mascot-clip" id="hero-mascot-clip" alt="" aria-hidden="true" width="130" height="100" decoding="async"></span>')
+
+
+
+
+
+def catalog_mascot_html():
+
+    """Плутус у порожньому місці панелі каталогу/категорії (власник 20.10: «анімувати як на головній, клікабельність та сама»); на вузьких екранах схований (CSS)."""
+
+    return '<div class="cat-mascot">' + hero_mascot_html(lazy=True) + '</div>'
+
+
+
+
+
 def hero_mascot_clips(today=None):
     """Рухи героя на ЗАРАЗ: базові 10 (HERO_MASCOT_CLIPS) + сезонні в межах дат (із витісненням слабшого). Кортеж: (name, ms, weight, first_ok, dip)."""
     clips = [(c[0], c[1], c[2], c[3], bool(len(c) > 4 and c[4])) for c in HERO_MASCOT_CLIPS]

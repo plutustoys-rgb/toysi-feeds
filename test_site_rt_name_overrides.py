@@ -77,8 +77,8 @@ ereal = io.StringIO()
 with contextlib.redirect_stderr(ereal):
     real = dict(bs._load_rt_name_overrides())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_name_overrides.json: 22 валідних записи, жоден не відкинуто",
-    len(real) == 22 and ereal.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
+chk("справжній rt_name_overrides.json: 23 валідних записи, жоден не відкинуто",
+    len(real) == 23 and ereal.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
 chk("07.12.2026 (SEO): 142533 артикул → слайм Fluffy Slime; 263691 «Поільник» → «Поїльник» (точне from = нормалізована назва постачальника)",
     real["142533"] == ("ДТ-СО-16-67 [FLS-04-01U] в", "Слайм Fluffy Slime Dankotoys, ДТ-СО-16-67")
     and real["263691"][1].startswith("Поїльник") and real["263691"][0].startswith("Поільник")
@@ -94,6 +94,9 @@ chk("SEO 21.11 20:43: «Монстрік» → «Монстрик» (rt-23806s30
 chk("225804 (SEO 07.12): «Мечеть» → «Палац Пена в Сінтрі, Португалія» (на коробці Palace of Pena); точне from = назва постачальника",
     real["225804"] == ('Пазли "Мечеть" 500 ел', 'Пазли "Палац Пена в Сінтрі, Португалія", 500 ел')
     and bs.apply_rt_name_override("225804", 'Пазли "Мечеть" 500 ел') == 'Пазли "Палац Пена в Сінтрі, Португалія", 500 ел')
+chk("rt-66575 (RT 07.12 09:26 + етикетка): «200 грам» → «200 мл»",
+    real["rt-66575"][1].endswith("200 мл") and real["rt-66575"][0].endswith("200 грам")
+    and bs.apply_rt_name_override("rt-66575", real["rt-66575"][0]) == real["rt-66575"][1])
 chk("219860 (SEO 28.11): «Р / УТанк … / 18 /» → «Р/У Танк бойовий…», дефект уцінки збережено дослівно",
     real["219860"][1].startswith("Уцінка. Р/У Танк бойовий") and real["219860"][1].endswith("Немає колеса та кришки для пульта, на роботу не впливає") and "/ 18 /" not in real["219860"][1])
 chk("274988 (SEO 29.11): подвоєне «Уцінка. Уцінка.» і дубль дефекту прибрано, дефект «не комплект, пошкоджена упаковка, не вистачає 3 насадок» лишився",

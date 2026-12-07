@@ -118,7 +118,9 @@ def live_vps_units() -> set | None:
     if r.returncode != 0:
         print(f"[drift] systemctl впав: {r.stderr[:200]}", file=sys.stderr)
         return None
-    return filter_vps_units([ln.split()[0] for ln in r.stdout.splitlines() if ln.split()])
+    # Транзієнтні юніти (systemd-run, STATE=transient, /run/systemd/transient/) — одноразові/до перезавантаження, не постійна автоматика: у мапу не вносяться,
+    # а коли зникнуть — дали б зворотний дрейф «У МАПІ Є, ЖИВОГО НЕМА». Їх пропускаємо (збій 05–07.12.2026: social-catchup-fb/ig).
+    return filter_vps_units([cols[0] for cols in (ln.split() for ln in r.stdout.splitlines()) if cols and not (len(cols) > 1 and cols[1] == "transient")])
 
 
 def _diff(declared: set, live: set, label: str) -> tuple:

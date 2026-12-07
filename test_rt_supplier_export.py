@@ -13,6 +13,10 @@ HERE = Path(__file__).parent
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, str(HERE))
+import telegram_notify as _tn  # noqa: E402
+_ISO = Path(tempfile.mkdtemp())   # тест викликає ex._alert → send_throttled_alert: без ізоляції пише у ЖИВИЙ reports/telegram_alerts.md і .alert_throttle.json (07.12: хибний «🟠 Десктоп» у health_check)
+_tn.ALERTS_LOG_FILE = _ISO / "telegram_alerts.md"
+_tn.ALERT_THROTTLE_FILE = _ISO / ".alert_throttle.json"
 import rt_supplier_export as ex  # noqa: E402
 import stock_snapshot as ss  # noqa: E402
 

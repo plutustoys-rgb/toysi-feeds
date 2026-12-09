@@ -237,7 +237,7 @@
  "155145058": {
   "g_slug": "dityachi-kolyaski",
   "impressions_90d": 14,
-  "category": null
+  "category": "dytiachi-koliasky"
  },
  "155145033": {
   "g_slug": "avtomati-pistoleti",
@@ -432,7 +432,7 @@
  "155145049": {
   "g_slug": "pop-simple-dimple",
   "impressions_90d": 3,
-  "category": null
+  "category": "pop-it-i-simple-dimple"
  },
  "155144964": {
   "g_slug": "igrovi-kompleksi",
@@ -448,5 +448,125 @@
   "g_slug": "pazli",
   "impressions_90d": 1,
   "category": "pazly"
+ },
+ "155145038": {
+  "g_slug": "kinetichnij-pisok",
+  "impressions_90d": 5,
+  "category": "kinetychnyy-pisok"
+ },
+ "155144984": {
+  "g_slug": "spetstehnika",
+  "impressions_90d": 4,
+  "category": "spetstekhnika"
+ },
+ "155145030": {
+  "g_slug": "insha-tvorchist",
+  "impressions_90d": 3,
+  "category": "insha-tvorchist"
+ },
+ "155145044": {
+  "g_slug": "aksesuari-dlya-smartfoniv",
+  "impressions_90d": 3,
+  "category": "aksesuary-dlia-smartfoniv"
+ },
+ "155399995": {
+  "g_slug": "poyilniki",
+  "impressions_90d": 3,
+  "category": "poi-lnyky"
+ },
+ "155467425": {
+  "g_slug": "zrostayuchi-igrashki",
+  "impressions_90d": 2,
+  "category": "zrostaiuchi-ihrashky"
+ },
+ "155513621": {
+  "g_slug": "maski-lasti",
+  "impressions_90d": 2,
+  "category": "masky-i-lasty"
+ },
+ "155145005": {
+  "g_slug": "igrovi-stoliki",
+  "impressions_90d": 1,
+  "category": "ihrovi-stolyky"
+ },
+ "155145012": {
+  "g_slug": "kuhni-posud",
+  "impressions_90d": 1,
+  "category": "kukhni-i-posud"
+ },
+ "155145305": {
+  "g_slug": "stribuni",
+  "impressions_90d": 1,
+  "category": "strybuny"
+ },
+ "155145312": {
+  "g_slug": "bejblejd",
+  "impressions_90d": 1,
+  "category": "bey-bley-d"
+ },
+ "155399980": {
+  "g_slug": "hudozhni-knigi",
+  "impressions_90d": 1,
+  "category": "khudozhni-knyhy"
+ },
+ "155144991": {
+  "g_slug": "lizuni-slajmi-zhujki",
+  "impressions_90d": 1,
+  "category": "lyzuny-slay-my-ta-zhuy-ky-dlia-ruk"
+ },
+ "155145008": {
+  "g_slug": "bryazkaltsya",
+  "impressions_90d": 1,
+  "category": "briazkaltsia"
+ },
+ "155145025": {
+  "g_slug": "naduvni-kulki",
+  "impressions_90d": 1,
+  "category": "naduvni-kulky"
+ },
+ "155145043": {
+  "g_slug": "pazli-pidlogovi",
+  "impressions_90d": 1,
+  "category": "pazly-pidlohovi"
+ },
+ "155145331": {
+  "g_slug": "mozayiki",
+  "impressions_90d": 1,
+  "category": "mozai-ky"
+ },
+ "155399986": {
+  "g_slug": "nabori-dlya-pribirannya",
+  "impressions_90d": 1,
+  "category": "nabory-dlia-prybyrannia"
+ },
+ "155399989": {
+  "g_slug": "derevyani-labirinti",
+  "impressions_90d": 1,
+  "category": "dereviani-labirynty"
+ },
+ "155399992": {
+  "g_slug": "kulki-pistoni",
+  "impressions_90d": 1,
+  "category": "kulky-i-pistony"
+ },
+ "155467430": {
+  "g_slug": "nozhitsi-dityachi",
+  "impressions_90d": 1,
+  "category": "nozhytsi-dytiachi"
+ },
+ "155467431": {
+  "g_slug": "grebintsi",
+  "impressions_90d": 1,
+  "category": "hrebintsi"
+ },
+ "155412270": {
+  "g_slug": "futbol",
+  "impressions_90d": 0,
+  "category": "futbol"
+ },
+ "155412268": {
+  "g_slug": "konstruktori",
+  "impressions_90d": 0,
+  "category": "konstruktory"
  }
 }

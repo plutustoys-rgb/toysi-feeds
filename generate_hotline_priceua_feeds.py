@@ -7,7 +7,7 @@
 ПРАВИЛА (ті самі, що в Google-фіді) — їх дає build_feed_items() generate_google_feed.py БЕЗ ЗМІН: ТМ-фільтр, заборонені товари, ліцензійний
 чорний список (MIC/Bambi), «Уцінка», лише товари з залишком (s=1: stock>0), лише товари з карткою на сайті, ціни як на сайті (retail з index.json),
 доросла тематика за назвою. ДОДАТКОВО тут: (а) розділ 18+ сайту — id і категорії з site/adult_18.json (Google-фід його не читає); (б) без вендора
-(brand = запасне «PlutusToys») — НЕ публікуємо: vendor обов'язковий в обох площадках, вигадувати виробника не можна; (в) RoyalToys/KIDDISVIT не додаємо.
+(brand = запасне «PlutusToys») — НЕ публікуємо: vendor обов'язковий в обох площадках, вигадувати виробника не можна; (в) RoyalToys не додаємо (лише за HOTLINE_RT_IN_FEED=1), KIDDISVIT додаємо (HOTLINE_KV_IN_FEED=0 вимикає).
 
 ФОРМАТИ (довідки площадок, прочитано 09.12.2026):
  • Hotline (https://hotline.ua/ua/about/pricelists_specs/): корінь <price>, <date>, <firmName>, [<firmId> — лише коли відомий, env HOTLINE_FIRM_ID],
@@ -245,8 +245,26 @@ def write_xml(root: ET.Element, path: str) -> None:
     os.replace(tmp, path)          # атомарно: збій посеред запису не лишає обірваного файлу
 
 
+def add_supplier_items(items: list, gf, env=None) -> list:
+    """KIDDISVIT (kv-) — додаємо за замовчуванням (рішення власника 17.11.2026 «додаєш їхні товари у всі фіди»; SEO 09.12: договори/ліцензії є), вимкнути: HOTLINE_KV_IN_FEED=0.
+    RoyalToys (rt-) — лише за HOTLINE_RT_IN_FEED=1 (рішення власника про RT стосувалося Google/Meta/Bing, для Hotline/Price.ua його нема).
+    Той самий конвеєр і ті самі фільтри, що в Google-фіді (google_rt_feed.build_items); збій → items без змін, основний фід не страждає."""
+    env = os.environ if env is None else env
+    import google_rt_feed
+    for kind, label, on in (("kv", "KIDDISVIT", env.get("HOTLINE_KV_IN_FEED") != "0"), ("rt", "RoyalToys", env.get("HOTLINE_RT_IN_FEED") == "1")):
+        if not on:
+            continue
+        try:
+            extra, st = google_rt_feed.build_items(gf, kind=kind)
+            print(f"[Hotline/Price.ua] {label}: " + google_rt_feed.describe(st))
+            items = items + extra
+        except Exception as e:  # noqa: BLE001
+            print(f"[Hotline/Price.ua] {label} пропущено ({type(e).__name__}: {str(e)[:120]}) — фід без цього постачальника.", file=sys.stderr)
+    return items
+
+
 def collect_items() -> list:
-    """Той самий потік, що й generate_bing_feed (Toysi-каталог → select_feed_catalog → build_feed_items), без RoyalToys."""
+    """Той самий потік, що й generate_bing_feed (Toysi-каталог → select_feed_catalog → build_feed_items) + KIDDISVIT (add_supplier_items)."""
     import generate_bing_feed as gb
     from generate_google_feed import (build_feed_items, prefetch_feed_photo_sizes, select_feed_catalog, load_site_product_ids,
                                       load_prom_products_cache, fetch_prom_products_resilient)
@@ -265,7 +283,8 @@ def collect_items() -> list:
     prefetch_feed_photo_sizes(feed_catalog, by_ext)
     items, _stats = build_feed_items(feed_catalog, by_ext, links, load_fresh_prom_price_overrides(),
                                      load_fresh_prom_competitor_prices(), load_site_product_ids())
-    return items
+    import generate_google_feed as gf
+    return add_supplier_items(items, gf)
 
 
 def main() -> int:

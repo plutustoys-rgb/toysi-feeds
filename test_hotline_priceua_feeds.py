@@ -133,6 +133,33 @@ with tempfile.TemporaryDirectory() as d:
 chk("літеральні &amp;/&gt; з джерела розекрановуються і екрануються один раз", "Art & Clay" in g.clean_text("Art &amp; Clay") and "&amp;amp;" not in ET.tostring(g.build_price_ua([item(51, title="Art &amp; Clay")], now), encoding="unicode"))
 chk("«реакція/інтеракція» не вважається рекламою, «акція» — так", g._desc(item(52, desc="Набір для дослідів: хімічна реакція")) != "" and g._desc(item(53, desc="Акція! тільки сьогодні")) == "")
 
+# ── KIDDISVIT / RoyalToys (add_supplier_items)
+import types
+calls = []
+fake = types.ModuleType("google_rt_feed")
+def _bi(gf, kind="rt"):
+    calls.append(kind)
+    if kind == "rt" and os.environ.get("_FAKE_RT_FAIL"):
+        raise RuntimeError("boom")
+    return [item(f"{kind}-1", brand="Funko", cat="Фігурки")], {"ok": 1}
+fake.build_items = _bi
+fake.describe = lambda st: "ok"
+sys.modules["google_rt_feed"] = fake
+base = [item(1)]
+r = g.add_supplier_items(base, object(), env={})
+chk("KV додається за замовчуванням, RT — ні", [i["pid"] for i in r] == ["1", "kv-1"] and calls == ["kv"])
+calls.clear()
+r = g.add_supplier_items(base, object(), env={"HOTLINE_KV_IN_FEED": "0"})
+chk("HOTLINE_KV_IN_FEED=0 вимикає KV", len(r) == 1 and calls == [])
+r = g.add_supplier_items(base, object(), env={"HOTLINE_RT_IN_FEED": "1"})
+chk("HOTLINE_RT_IN_FEED=1 додає і RT", [i["pid"] for i in r] == ["1", "kv-1", "rt-1"])
+os.environ["_FAKE_RT_FAIL"] = "1"
+r = g.add_supplier_items(base, object(), env={"HOTLINE_RT_IN_FEED": "1"})
+chk("збій RT не валить фід і не губить KV", [i["pid"] for i in r] == ["1", "kv-1"])
+del os.environ["_FAKE_RT_FAIL"]
+okk = g.eligible([item("kv-765867"), item("kv-1", brand="Funko")], adult=real, stats={})
+chk("kv-765867 (18+) відсіюється за pid, kv-1 з вендором проходить", [i["pid"] for i in okk] == ["kv-1"])
+
 if FAILS:
     print("FAILED:", FAILS)
     sys.exit(1)

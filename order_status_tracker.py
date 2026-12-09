@@ -35,6 +35,16 @@ from competitor_pricing import record_observed_discounts, TOYSI_ASSEMBLY_FEE_PID
 # одне й те саме.
 _UNSUCCESSFUL_DELIVERY_STATUSES = {"cancelled", "returned"}
 
+# Toysi-статуси «в дорозі», які НЕ скасовують факт доставки, уже встановлений авторитетним джерелом (EVA статус 7). Інакше щоциклу Toysi (60 «Відвантажено») відкочував delivered→shipped, а _maybe_sync_eva_status пропускав крок за застарілим знімком рядка: стан гойдався кожні 30 хв (живо 09.12.2026: eva_8-085944906, eva_8-085997286).
+_IN_TRANSIT_STATUSES = {"processing", "assembling", "packed", "shipped"}
+
+
+def _keep_eva_delivered(order: dict, new_status: str) -> str:
+    """Для EVA: уже delivered (EVA 7 «Отримано») не відкочуємо Toysi-статусом «в дорозі»; cancelled/returned від Toysi проходять як завжди."""
+    if order.get("platform") == "eva" and order.get("delivery_status") == "delivered" and new_status in _IN_TRANSIT_STATUSES:
+        return "delivered"
+    return new_status
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -939,6 +949,7 @@ def track_orders() -> None:
                 delivery_status = "returned"          # НП каже «відмова/повернення», Toysi ще ні: далі спрацьовують наявні механізми returned (КОДВ-сторно в daily_report, виключення з опитування)
             if not refusal and _site_received_by_np(order, delivery_status, ttn, site_np):
                 delivery_status = "delivered"      # замовлення САЙТУ: Toysi код 70 не повертає → «доставлено» береться з НП (інакше покупець ніколи не отримає права на відгук: reviews_db.eligible_order вимагає delivered)
+            delivery_status = _keep_eva_delivered(order, delivery_status)
             update_delivery_status(conn, internal_id, toysi_ttn=ttn, delivery_status=delivery_status)
             if refusal and not was_unsuccessful:
                 send_telegram_message(

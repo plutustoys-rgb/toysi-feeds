@@ -104,6 +104,15 @@ _check("7 при вже-оплаченому→без повторної опл�
 _check("7 при вже-оплаченому→доставку все одно ставимо", c.delivery == [("eva_8-100", "delivered")])
 
 
+# ── не відкочувати delivered Toysi-статусом «в дорозі» (09.12.2026: гойдалка delivered↔shipped кожні 30 хв)
+_k = ost._keep_eva_delivered
+_check("EVA delivered + Toysi shipped → лишається delivered", _k(_order(delivery_status="delivered"), "shipped") == "delivered")
+_check("EVA delivered + Toysi packed/processing → лишається delivered", _k(_order(delivery_status="delivered"), "packed") == "delivered" and _k(_order(delivery_status="delivered"), "processing") == "delivered")
+_check("EVA delivered + Toysi returned/cancelled → проходить", _k(_order(delivery_status="delivered"), "returned") == "returned" and _k(_order(delivery_status="delivered"), "cancelled") == "cancelled")
+_check("EVA shipped + Toysi shipped → без змін", _k(_order(delivery_status="shipped"), "shipped") == "shipped")
+_check("не-EVA (prom/rozetka/site) delivered + shipped → як було (не чіпаємо)", all(_k(_order(platform=p, delivery_status="delivered"), "shipped") == "shipped" for p in ("prom", "rozetka", "site")))
+
+
 if _FAILS:
     print(f"\n❌ ПРОВАЛЕНО: {len(_FAILS)} — {_FAILS}")
     sys.exit(1)

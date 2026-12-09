@@ -122,7 +122,7 @@ def fetch(days: int = 30, runner=None, with_np: bool = True) -> dict:
 # ── ДІЇ ВЛАСНИКА над замовленнями САЙТУ (запит 09.12.2026: «в адмінці кнопка скасування замовлення»; приводом були фейкові COD-замовлення, одне з яких пішло в Toysi).
 # ЄДИНЕ місце, де панель ПИШЕ в orders.db. Дозволено лише для platform='site' (Prom/Rozetka/EVA скасовуються у своїх кабінетах — запис лише в нашу базу ввів би в оману).
 # Скрипт фіксований (лише ASCII, id замовлення — аргумент, перевірений регуляркою ORDER_ID_RE), одна транзакція BEGIN IMMEDIATE з умовним UPDATE: «скасовано» не ляже поверх уже відправленого (ТТН). Протилежний порядок
-# (кандидата вже вибрано, але ще не передано) закриває order_router._site_still_routable — перечитує статус безпосередньо перед передачею; залишкове вікно — мілісекунди між перечитуванням і mark_forwarded_to_toysi. Скасоване не форвардиться: orders_db.get_orders_ready_to_forward виключає cancelled/cancelled_at/held_review.
+# (кандидата вже вибрано, але ще не передано) закриває order_router._site_still_routable — перечитує статус безпосередньо перед передачею; залишкове вікно — секунди між перечитуванням і mark_forwarded_to_toysi (мережеві кроки: каталог, ТТН, submit_order у Toysi); тоді статус перезапишеться на forwarded_to_supplier — власник побачить у панелі й напише Toysi. Скасоване не форвардиться: orders_db.get_orders_ready_to_forward виключає cancelled/cancelled_at/held_review.
 import re  # noqa: E402
 
 ORDER_ID_RE = re.compile(r"^site_[A-Za-z0-9_\-]{6,60}$")

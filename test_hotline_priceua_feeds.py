@@ -116,6 +116,22 @@ with tempfile.TemporaryDirectory() as d:
     chk("зіпсований adult_18.json → виняток, а не порожній набір", raised)
 real = g.load_adult()
 chk("справжній site/adult_18.json: id і категорія розділу 18+ прочитані", len(real[0]) >= 10 and len(real[1]) >= 1)
+ov = json.loads(Path(g.OVERRIDES_FILE).read_text(encoding="utf-8"))
+ov18 = {k for k, v in ov.items() if not k.startswith("_") and v.strip().casefold() in real[1]}
+chk("усі товари, перекриті в категорію 18+ (category_overrides.json), потрапили у заборонені id", len(ov18) >= 19 and ov18 <= real[0])
+chk("конкретні id з аудиту (16+ через перекриття) відсіюються", {"218738", "257677", "257682"} <= real[0])
+with tempfile.TemporaryDirectory() as d:
+    for body, label in (("{}", "порожній {}"), ('{"ids": [], "categories": []}', "порожні списки"), ('["x"]', "корінь-список"), ('{"ids": null, "categories": ["a"]}', "ids=null")):
+        pp = Path(d) / "a.json"
+        pp.write_text(body, encoding="utf-8")
+        try:
+            g.load_adult(pp)
+            r = False
+        except Exception:
+            r = True
+        chk(f"adult_18.json {label} → виняток (fail-closed)", r)
+chk("літеральні &amp;/&gt; з джерела розекрановуються і екрануються один раз", "Art & Clay" in g.clean_text("Art &amp; Clay") and "&amp;amp;" not in ET.tostring(g.build_price_ua([item(51, title="Art &amp; Clay")], now), encoding="unicode"))
+chk("«реакція/інтеракція» не вважається рекламою, «акція» — так", g._desc(item(52, desc="Набір для дослідів: хімічна реакція")) != "" and g._desc(item(53, desc="Акція! тільки сьогодні")) == "")
 
 if FAILS:
     print("FAILED:", FAILS)

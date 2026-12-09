@@ -20,6 +20,7 @@
    Категорії — дерево самого магазину (наші категорії Toysi), не довідник Price.ua.
 HTML у будь-якому елементі заборонено в обох; керівні символи ASCII 0–31 (крім 9,10,13) вирізаються; спецсимволи екранує ElementTree.
 """
+import html
 import json
 import os
 import re
@@ -36,17 +37,18 @@ SHOP_NAME = "PlutusToys"
 CATEGORY_MAP_FILE = HERE / "hotline_category_map.json"
 HOTLINE_TREE_FILE = HERE / "hotline_tree_uk.txt"
 ADULT_FILE = HERE / "site" / "adult_18.json"
+OVERRIDES_FILE = HERE / "site" / "category_overrides.json"
 
 _CTRL_RX = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _TAG_RX = re.compile(r"<[^>]+>")
 _ID_RX = re.compile(r"[A-Za-z0-9_-]{1,20}")
 # Price.ua забороняє в описі рекламу (доставка, знижки, акції) і контакти/посилання (довідка, 09.12.2026): такий опис НЕ пишемо (він необов'язковий), нічого не вигадуємо замість
-_AD_RX = re.compile(r"доставк|знижк|акці[яїйює]|https?://|www\.|₴|грн|\+?380\d{9}", re.I)
+_AD_RX = re.compile(r"доставк|знижк|\bакці[яїйює]|https?://|www\.|₴|\bгрн\b|\+?380\d{9}", re.I)
 
 
 def clean_text(s) -> str:
     """Без HTML, керівних символів і зайвих пробілів (вимога обох площадок)."""
-    s = _TAG_RX.sub(" ", str(s or ""))
+    s = _TAG_RX.sub(" ", html.unescape(str(s or "")))      # у вихідних описах трапляються літеральні &amp;/&gt; — без розекранування на площадці було б видно «&amp;»
     s = _CTRL_RX.sub("", s)
     return re.sub(r"\s+", " ", s).strip()
 
@@ -95,11 +97,23 @@ def load_category_map(path=CATEGORY_MAP_FILE, tree=None) -> dict:
     return ok
 
 
-def load_adult(path=ADULT_FILE) -> tuple:
-    """(id, категорії casefold) розділу 18+ сайту. Збій читання → fail-CLOSED: порожній набір НЕ приймаємо мовчки — піднімаємо виняток."""
+def load_adult(path=ADULT_FILE, overrides_path=OVERRIDES_FILE) -> tuple:
+    """(id, категорії casefold) розділу 18+ сайту. Fail-CLOSED: відсутній/зіпсований файл, не-словник, порожній список id → виняток (фід не створюється).
+    Категорія «Ігри 16+ та 18+» існує на сайті лише як перекриття (site/category_overrides.json: id → назва категорії), а в сирому category_name
+    Toysi її нема, тож id усіх товарів, перекритих у категорію розділу 18+, додаємо до заборонених (аудит #2721, п.1)."""
     d = json.loads(Path(path).read_text(encoding="utf-8"))
-    ids = {str(x).strip() for x in d.get("ids", []) if str(x).strip()}
-    cats = {str(x).strip().casefold() for x in d.get("categories", []) if str(x).strip()}
+    if not isinstance(d, dict):
+        raise ValueError("adult_18.json: очікується словник")
+    ids = {str(x).strip() for x in (d.get("ids") or []) if str(x).strip()}
+    cats = {str(x).strip().casefold() for x in (d.get("categories") or []) if str(x).strip()}
+    if not ids or not cats:
+        raise ValueError("adult_18.json: порожній список id або категорій — фід НЕ створюємо (fail-closed)")
+    ov = json.loads(Path(overrides_path).read_text(encoding="utf-8"))
+    if not isinstance(ov, dict):
+        raise ValueError("category_overrides.json: очікується словник")
+    for k, v in ov.items():
+        if not str(k).startswith("_") and str(v).strip().casefold() in cats:
+            ids.add(str(k).strip())
     return ids, cats
 
 

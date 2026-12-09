@@ -48,8 +48,8 @@ except ET.ParseError as e:
 except Exception as e:
     print("файл не вдалось прочитати: %s: %s" % (type(e).__name__, e))
     sys.exit(2)
-if root_tag not in ("rss", "yml_catalog"):
-    print("корінь файлу %r: це не фід (очікується rss або yml_catalog), схоже на сторінку помилки" % root_tag)
+if root_tag not in ("rss", "yml_catalog", "price"):      # price — Hotline/Price.ua (09.12.2026)
+    print("корінь файлу %r: це не фід (очікується rss, yml_catalog або price), схоже на сторінку помилки" % root_tag)
     sys.exit(4)
 if n == 0:
     print("у файлі немає жодної позиції")

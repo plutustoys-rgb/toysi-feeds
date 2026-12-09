@@ -155,6 +155,29 @@ with orders_db.get_connection() as _c3:
         and _c3.execute("SELECT forwarded_to_toysi_at FROM orders WHERE order_id='PT-R2'").fetchone()[0] is None)
 chk("paid_purchase_payload: утримане prepaid-замовлення НЕ дає paid=true (GA4 purchase не шлемо)",
     api.paid_purchase_payload({"platform": "site", "payment_method": "prepaid", "payment_confirmed": 1, "status": g.HOLD_STATUS, "items": [{"toysi_code": "100", "qty": 1, "price": 50}]}) == {"paid": False})
+# ── змішаний колбек для утриманого замовлення: окреме сповіщення, не «Нове замовлення»
+_n2 = []
+api._notify = lambda m: _n2.append(("alert", m))
+api._notify_new_order = lambda *x, **k: _n2.append(("new", x))
+
+
+class _H(api.Handler):
+    def __init__(self):
+        pass
+
+
+_h = _H()
+_h._text = lambda code, text: (code, text)
+_kids = [{"order_id": "PT-M1-t", "status": g.HOLD_STATUS, "items": [{"toysi_code": "100", "qty": 1, "price": 50}], "site_charged_total": 50},
+         {"order_id": "PT-M1-r", "status": g.HOLD_STATUS, "items": [{"toysi_code": "rt-101", "qty": 1, "price": 40}], "site_charged_total": 40}]
+with orders_db.get_connection() as _c4:
+    for _k in _kids:
+        orders_db.insert_order(_c4, dict(base, order_id=_k["order_id"], status=g.HOLD_STATUS, payment_method="prepaid", items=_k["items"]))
+        _c4.execute("UPDATE orders SET site_charged_total=? WHERE order_id=?", (_k["site_charged_total"], _k["order_id"]))
+    _c4.commit()
+    _rows = [orders_db.get_order(_c4, "site_" + k["order_id"]) for k in _kids]
+    _r = _h._confirm_mixed_group(_c4, {"status": "success", "amount": 90, "data": {"payment_id": "1"}}, _rows)
+chk("змішаний колбек утриманого: 200, одне сповіщення «ОПЛАЧЕНО, але УТРИМАНЕ», жодного «Нове замовлення»", _r == (200, "ok") and [x[0] for x in _n2] == ["alert"] and "УТРИМАНЕ" in _n2[0][1])
 srv.shutdown()
 print("FAILED:", F if F else "none")
 sys.exit(1 if F else 0)

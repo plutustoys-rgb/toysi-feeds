@@ -833,7 +833,7 @@ def paid_purchase_payload(order) -> dict:
     if not order or order.get("platform") != "site" or order.get("payment_method") != "prepaid" or not order.get("payment_confirmed"):
         return no
     st = (order.get("status") or "").lower()
-    if st == "sandbox_test" or "cancel" in st or order.get("cancelled_at"):
+    if st == "sandbox_test" or st == site_order_guard.HOLD_STATUS or "cancel" in st or order.get("cancelled_at"):      # утримане як підозріле — не слати GA4 purchase
         return no
     items = []
     for it in order.get("items") or []:
@@ -1300,7 +1300,11 @@ class Handler(SimpleHTTPRequestHandler):
                     # ТЕСТОВИЙ платіж (пісочниця): гроші не рухались, тож замовлення НЕ має йти в Toysi й під фіскальний чек (раніше sandbox-оплата підтверджувалась і форвардилась як справжня)
                     conn.execute("UPDATE orders SET status = 'sandbox_test' WHERE internal_order_id = ? AND forwarded_to_toysi_at IS NULL", (internal,))
                 conn.commit()
-                if newly_confirmed:
+                _held_or_cancelled = (order.get("status") in (site_order_guard.HOLD_STATUS, "cancelled")) or bool(order.get("cancelled_at"))
+                if newly_confirmed and _held_or_cancelled and not is_test:
+                    _notify(f"🛑 ОПЛАЧЕНО, але замовлення {order.get('public_number') or order['order_id']} ({expected} ₴) {'УТРИМАНЕ як підозріле' if order.get('status') == site_order_guard.HOLD_STATUS else 'СКАСОВАНЕ'}: до Toysi НЕ піде. "
+                            "Потрібне рішення: справжнє — відпустіть у панелі; фейк/скасоване — повернення коштів LiqPay (Код).")
+                elif newly_confirmed:
                     _notify_new_order(order, expected, test=is_test, note=_test_order_preview(order, expected) if is_test else "")   # перше підтвердження оплати = надходження передоплаченого замовлення
         except Exception as e:
             print(f"[site_order_api] callback помилка: {e}", file=sys.stderr)

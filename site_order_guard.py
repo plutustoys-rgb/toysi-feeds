@@ -19,7 +19,7 @@ ALLOWED_HOSTS_DEFAULT = ("plutustoys.com.ua", "www.plutustoys.com.ua")
 HOLD_STATUS = "held_review"                       # без «error/failed/cancel» у назві: orders_admin._stage_base реагує на ці підрядки
 
 # Скриптові клієнти. Браузери (в т.ч. вбудовані Instagram/Facebook/Telegram) завжди кажуть «Mozilla/…»; жодного з цих слів у законних UA нема (виміряно на 15 законних замовленнях).
-_SCRIPT_UA = re.compile(r"^(curl|wget|python|go-http|java|libwww|okhttp|axios|node-fetch|postman|insomnia|httpie|aiohttp|httpx|scrapy|powershell)|bot\b|spider|crawl", re.I)
+_SCRIPT_UA = re.compile(r"^(curl|wget|python|go-http|java|libwww|okhttp|axios|node-fetch|postman|insomnia|httpie|aiohttp|httpx|scrapy|powershell)|\bbot\b|(?:google|bing|yandex|semrush|ahrefs|telegram)bot|spider|crawl", re.I)
 
 _TEST_NAME_TOKENS = {"test", "tester", "testing", "pentest", "тест", "тестовий", "тестова", "тестовый", "тестер", "asdf", "qwe", "qwerty", "fake", "xxx", "aaa", "admin", "hacker"}
 _TEST_EMAIL_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "mailinator.com", "b.co"}

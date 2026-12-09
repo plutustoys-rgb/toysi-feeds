@@ -89,7 +89,7 @@ def call(method, path, body=None, form=None):
 
 
 def payload(items, pm="prepaid"):
-    return {"items": items, "name": "Іван Петренко", "phone": "0501234567", "city_name": "Київ", "warehouse_name": "Відділення 5", "payment_method": pm}
+    return {"items": items, "name": "Іван Петренко", "phone": "0501829364", "city_name": "Київ", "warehouse_name": "Відділення 5", "payment_method": pm}
 
 
 def rows():

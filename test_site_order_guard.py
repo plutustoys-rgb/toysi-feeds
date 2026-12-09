@@ -44,6 +44,9 @@ chk("браузерний UA без Origin/Referer → блок", g.request_bloc
 chk("чужий Referer (plutustoys.com.ua.evil.com) → блок", g.request_block_reason({"User-Agent": "Mozilla/5.0", "Referer": "https://plutustoys.com.ua.evil.com/"}) != "")
 chk("Telegram-бот / краулер за UA → блок", g.request_block_reason({"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)", "Origin": "https://plutustoys.com.ua"}) != "")
 
+chk("Android Cubot (UA містить «bot» у кінці слова) НЕ блокується; Googlebot/Telegrambot — так", g.request_block_reason({"User-Agent": "Mozilla/5.0 (Linux; Android 10; Cubot X30) AppleWebKit/537.36", "Origin": "https://plutustoys.com.ua"}) == ""
+    and g.request_block_reason({"User-Agent": "Mozilla/5.0 (compatible; TelegramBot/1.0)", "Origin": "https://plutustoys.com.ua"}) != "")
+
 # ── блок IP
 chk("176.111.37.5 заблоковано за замовчуванням", g.is_blocked_ip("176.111.37.5") and not g.is_blocked_ip("1.2.3.4") and not g.is_blocked_ip(""))
 os.environ["SITE_BLOCKED_IPS"] = "7.7.7.7, 8.8.8.8"
@@ -133,6 +136,25 @@ chk("у Telegram — сповіщення про утримання, а не «�
 chk("order_router (get_orders_ready_to_forward) його не бачить", "site_PT-HOLD1" not in [r["internal_order_id"] for r in orders_db.get_orders_ready_to_forward(c2)])
 _cm2.__exit__(None, None, None)
 api.build_order = orig_build
+# ── order_router: перечитування перед передачею (аудит #2716 п.2)
+import order_router  # noqa: E402
+with orders_db.get_connection() as _c3:
+    for oid, st in (("PT-R1", "new"), ("PT-R2", g.HOLD_STATUS), ("PT-R3", "cancelled"), ("PT-R4", "new")):
+        orders_db.insert_order(_c3, dict(base, order_id=oid, status=st))
+    _c3.execute("UPDATE orders SET cancelled_at='2026-12-09T10:00:00' WHERE order_id='PT-R4'")
+    _c3.commit()
+    chk("_site_still_routable: new → так; held_review, cancelled, cancelled_at → ні; не-site і невідомий id → так",
+        order_router._site_still_routable(_c3, {"platform": "site", "internal_order_id": "site_PT-R1"})
+        and not order_router._site_still_routable(_c3, {"platform": "site", "internal_order_id": "site_PT-R2"})
+        and not order_router._site_still_routable(_c3, {"platform": "site", "internal_order_id": "site_PT-R3"})
+        and not order_router._site_still_routable(_c3, {"platform": "site", "internal_order_id": "site_PT-R4"})
+        and order_router._site_still_routable(_c3, {"platform": "prom", "internal_order_id": "prom_X"})
+        and order_router._site_still_routable(_c3, {"platform": "site", "internal_order_id": "site_NOPE"}))
+    chk("route_order для утриманого/скасованого повертається ДО будь-яких зовнішніх викликів і нічого не змінює",
+        order_router.route_order(_c3, {"platform": "site", "internal_order_id": "site_PT-R2", "payment_method": "cod", "items": []}) is None
+        and _c3.execute("SELECT forwarded_to_toysi_at FROM orders WHERE order_id='PT-R2'").fetchone()[0] is None)
+chk("paid_purchase_payload: утримане prepaid-замовлення НЕ дає paid=true (GA4 purchase не шлемо)",
+    api.paid_purchase_payload({"platform": "site", "payment_method": "prepaid", "payment_confirmed": 1, "status": g.HOLD_STATUS, "items": [{"toysi_code": "100", "qty": 1, "price": 50}]}) == {"paid": False})
 srv.shutdown()
 print("FAILED:", F if F else "none")
 sys.exit(1 if F else 0)

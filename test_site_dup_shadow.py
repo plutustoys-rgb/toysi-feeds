@@ -110,6 +110,7 @@ code, resp = post([{"id": "100", "qty": 1}])
 chk("HTTP: кошик без тіней створює замовлення як раніше (контроль, що тест справді бачить вставку)", code == 200 and cnt() == n0 + 1)
 h = so.Handler.__new__(so.Handler)
 h.command, h.path = "GET", "/api/version"
+h.headers, h.client_address = {}, ("127.0.0.1", 0)      # do_GET тепер перевіряє блок-лист IP (site_order_guard) через _client_ip
 out = []
 h._json = lambda code, obj: out.append((code, obj))
 h.do_GET()

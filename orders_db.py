@@ -597,7 +597,8 @@ def get_orders_ready_to_forward(conn: sqlite3.Connection) -> list:
         """
         SELECT * FROM orders
         WHERE forwarded_to_toysi_at IS NULL
-          AND (status IS NULL OR status NOT IN ('toysi_error', 'prom_cancelled_before_forward', 'eva_cancelled_before_forward', 'rozetka_cancelled_before_forward', 'sandbox_test'))
+          AND (status IS NULL OR status NOT IN ('toysi_error', 'prom_cancelled_before_forward', 'eva_cancelled_before_forward', 'rozetka_cancelled_before_forward', 'sandbox_test', 'cancelled', 'held_review'))
+          AND cancelled_at IS NULL      -- 09.12.2026: скасоване з панелі власника (mark_cancelled/orders_admin) не передавати; 'held_review' = підозріле замовлення сайту (site_order_guard.py), чекає рішення власника
           AND (
               payment_method = 'cod'
               OR (payment_method = 'prepaid' AND payment_confirmed = 1)
@@ -721,7 +722,7 @@ def _rt_platform_sql(include_prom: bool) -> tuple:
     """(умова платформ, умова статусів) для черги RT. Prom (аудит #2013 Б3/Б8): include_prom=True — Prom-замовлення в усіх станах (СТАРТ нових; лише з брамою); інакше лише Prom-рядки, які ВЖЕ в польоті (rt_state NOT NULL) — завершення кроків/трекінг/ЕН/delivered
     не зависають при вимкненні брами (без брами таких рядків не існує → результат для site/eva той самий). Статуси Prom («canceled», prom_cancelled_before_forward) виключають ЛИШЕ Prom-рядки — черги site/eva не змінюються."""
     plat = "(platform IN ('site', 'eva') OR (platform = 'prom'" + ("" if include_prom else " AND rt_state IS NOT NULL") + "))"
-    stat = ("(status IS NULL OR status NOT IN ('sandbox_test', 'cancelled', 'eva_cancelled_before_forward'))"
+    stat = ("(status IS NULL OR status NOT IN ('sandbox_test', 'cancelled', 'eva_cancelled_before_forward', 'held_review'))"
             " AND (platform != 'prom' OR status IS NULL OR status NOT IN ('canceled', 'prom_cancelled_before_forward'))")
     return plat, stat
 
@@ -840,7 +841,7 @@ def get_kv_orders_pending(conn: sqlite3.Connection) -> list:
         SELECT * FROM orders
         WHERE platform = 'site' AND payment_method = 'prepaid' AND payment_confirmed = 1
           AND (items LIKE '%"toysi_code": "kv-%' OR items LIKE '%"toysi_code": "kvu-%')
-          AND (status IS NULL OR status NOT IN ('sandbox_test', 'cancelled', 'eva_cancelled_before_forward'))
+          AND (status IS NULL OR status NOT IN ('sandbox_test', 'cancelled', 'eva_cancelled_before_forward', 'held_review'))
           AND cancelled_at IS NULL
           AND refund_receipt_at IS NULL AND refund_receipt_claim_at IS NULL
           AND COALESCE(delivery_status, '') NOT IN ('cancelled', 'returned')

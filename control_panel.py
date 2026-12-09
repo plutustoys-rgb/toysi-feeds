@@ -365,6 +365,10 @@ class Handler(BaseHTTPRequestHandler):
             import orders_admin
             res = orders_admin.payload(body.get("days") or 30, force_np=bool(body.get("force")))
             return self._json(200 if res.get("ok") else 502, res)
+        if path == "/api/orders/act":    # дії власника над замовленнями САЙТУ (09.12.2026): скасувати / відпустити утримане. Валідація й запис — orders_admin.act (фіксований скрипт, лише site)
+            import orders_admin
+            res = orders_admin.act(body.get("action"), body.get("id"))
+            return self._json(200 if res.get("ok") else 409, res)
         if path == "/api/term":          # термінал НЕ прив'язаний до агента (машинна оболонка)
             cmd = (body.get("cmd") or "").strip()
             if not cmd:
@@ -475,12 +479,30 @@ function renderOrders(){
     +' · сайт: <b>чекають оплати '+S.site_unpaid+'</b>'+(S.site_unpaid_stale?' (<span style="color:var(--err)">зависли: '+S.site_unpaid_stale+'</span>)':'');
   const rows=ORD.rows.filter(r=>(!pl||r.platform===pl)&&(!st||(st==='__att'?r.attention:r.stage===st))&&(!q||JSON.stringify([r.public_number,r.order_id,r.customer_name,r.phone,r.toysi_ttn,r.toysi_order_id]).toLowerCase().includes(q)));
   const col={unpaid:'var(--warn)',test:'var(--mut)',cancelled:'var(--mut)',returned:'var(--err)',delivered:'var(--ok)'};
-  $('#otab').innerHTML='<tr class=mut style="text-align:left"><th>Час</th><th>Пл.</th><th>Постачальник</th><th>№</th><th>Сума</th><th>Оплата</th><th>Стан</th><th>Покупець</th><th>Товари</th></tr>'
+  $('#otab').innerHTML='<tr class=mut style="text-align:left"><th>Час</th><th>Пл.</th><th>Постачальник</th><th>№</th><th>Сума</th><th>Оплата</th><th>Стан</th><th>Покупець</th><th>Товари</th><th></th></tr>'
    +rows.map(r=>{const its=(r.items||[]).map(i=>esc(i.name||i.code)+' ×'+esc(String(i.qty||'?'))).join('; ');
     return '<tr style="border-top:1px solid var(--line);vertical-align:top"><td>'+esc((r.created_at||'').replace('T',' ').slice(5,16))+(r.carry?'<div class="small mut">старіше періоду, ще в дорозі</div>':'')+'</td><td>'+esc(r.platform)+'</td><td>'+esc(r.supplier||'?')+'</td><td>'+esc(r.public_number||r.order_id)+'</td>'
      +'<td>'+Math.round(r.total)+' ₴</td><td>'+(r.payment_method==='cod'?'накл.':(r.payment_confirmed?'<span style="color:var(--ok)">оплачено</span>':'передоплата, нема оплати'))+'</td>'
      +'<td style="color:'+(r.attention?'var(--err)':(col[r.stage]||'inherit'))+'">'+esc(r.stage_label)+'</td>'
-     +'<td>'+esc(r.customer_name||'')+'<div class="small mut">'+esc(r.phone||'')+(r.np_branch?' · '+esc(r.np_branch):'')+'</div></td><td class=small>'+its+'</td></tr>'}).join('');
+     +'<td>'+esc(r.customer_name||'')+'<div class="small mut">'+esc(r.phone||'')+(r.np_branch?' · '+esc(r.np_branch):'')+'</div></td><td class=small>'+its+'</td><td>'+ordButtons(r)+'</td></tr>'}).join('');
+}
+// кнопки дій (запит власника 09.12.2026): лише замовлення сайту; «Скасувати» — доки нема ТТН і воно не фінальне; «Відпустити» — лише для утриманого (підозрілого). Підтвердження обов'язкове; відмови VPS показуються текстом.
+function ordButtons(r){
+  if(r.platform!=='site'||!r.internal_order_id)return '';
+  const fin=['cancelled','delivered','returned','expired','test'].includes(r.stage);
+  let h='';
+  if(r.stage==='held')h+='<button class=ghost data-act="release" data-id="'+esc(r.internal_order_id)+'" onclick="ordAct(this)">✅ Це справжнє — відпустити</button> ';
+  if(!fin&&!r.toysi_ttn)h+='<button class=ghost style="color:var(--err)" data-act="cancel" data-id="'+esc(r.internal_order_id)+'" onclick="ordAct(this)">✖ Скасувати</button>';
+  return h;
+}
+async function ordAct(btn){
+  const action=btn.dataset.act,id=btn.dataset.id;
+  const r=(ORD&&ORD.rows||[]).find(x=>x.internal_order_id===id)||{};
+  const what=action==='cancel'?'СКАСУВАТИ замовлення':'ВІДПУСТИТИ в роботу замовлення';
+  if(!confirm(what+' '+(r.public_number||id)+' ('+(r.customer_name||'?')+', '+Math.round(r.total||0)+' ₴)?'+(action==='cancel'&&r.forwarded_to_toysi_at?' УВАГА: воно вже передано в Toysi — його треба скасувати й у Toysi окремо.':'')))return;
+  btn.disabled=true;
+  try{const j=await jpost('/api/orders/act',{action:action,id:id});alert(j.msg||(j.ok?'Готово':'Не вдалося'))}catch(e){alert('Помилка: '+e)}
+  loadOrders();
 }
 function renderTabs(){
   $('#tabs').innerHTML=AG.map(a=>`<button class="tab${a.name===SEL?' active':''}" onclick="pick('${a.name}')">${esc(a.name)}</button>`).join('');

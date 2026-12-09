@@ -43,6 +43,7 @@ import nova_poshta
 import liqpay_client
 import site_promo
 import site_rejected_baskets
+import site_order_guard
 import reviews_db
 from orders_db import get_group_children, get_connection, init_db, insert_order, get_order, mark_payment_confirmed, set_liqpay_payment_id, assign_public_number, PUBLIC_NUMBER_RE
 
@@ -952,6 +953,8 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if not parsed.path.startswith("/api/"):
             return super().do_GET()   # статика сайту з SITE_DIR
+        if site_order_guard.is_blocked_ip(self._client_ip()):
+            return self._json(403, {"error": "доступ заборонено"}, no_store=True)      # блок IP зондувальників (site_order_guard.py)
         q = parse_qs(parsed.query)
         if parsed.path == "/api/version":
             return self._json(200, {"code_version": CODE_VERSION, "started_at": STARTED_AT})        # без секретів: 12 hex хешу власного файлу + час старту процесу
@@ -982,12 +985,19 @@ class Handler(SimpleHTTPRequestHandler):
     # ── POST: замовлення + колбек LiqPay ──
     def do_POST(self):
         parsed = urlparse(self.path)
+        if site_order_guard.is_blocked_ip(self._client_ip()):
+            return self._json(403, {"error": "доступ заборонено"}, no_store=True)      # блок IP зондувальників (site_order_guard.py); LiqPay-колбек приходить з їхніх IP, не з блок-листа
         if parsed.path == "/api/promo/quote":
             if not _QUOTE_LIMITER.allow(self._client_ip()):
                 return self._json(429, {"error": "забагато запитів"}, no_store=True)
             return self._handle_promo_quote()
         if parsed.path == "/api/order":
             _ip = self._client_ip()      # ліміт тут, а не в _handle_order: тести викликають _handle_order напряму без HTTP-заголовків
+            _why = site_order_guard.request_block_reason(self.headers)      # замовлення лише зі сторінки сайту в браузері (виміряно: 15/15 законних так, 27/27 curl — ні)
+            if _why:
+                print(f"[site_order_api] ГАРД замовлень: {_why} (ip {_ip}, режим {site_order_guard.guard_mode()})", file=sys.stderr)
+                if site_order_guard.guard_mode() == "enforce":
+                    return self._json(403, {"error": "Оформіть замовлення на сайті plutustoys.com.ua у браузері або зателефонуйте нам."}, no_store=True)
             if not _ORDER_LIMITER.allow(_ip) or not _ORDER_HOUR_LIMITER.allow(_ip):
                 return self._json(429, {"error": "забагато запитів, спробуйте за кілька хвилин"}, no_store=True)
             return self._handle_order()
@@ -1111,6 +1121,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(409, {"code": "price_changed", "error": "Ціни в кошику змінились: перевірте оновлену суму.", "expected_total": _exp, "total": total,
                                         "lines": [{"id": i["toysi_code"], "name": i["name"], "qty": i["qty"], "price": i["price"]} for i in order["items"]]})
             _check_cod_ceiling(order["payment_method"], total)
+            _hold_why = site_order_guard.suspicious_order_reason(order)
+            if _hold_why:
+                order["status"] = site_order_guard.HOLD_STATUS      # утримати: order_router не передасть (orders_db.get_orders_ready_to_forward), власник вирішує в панелі
         except DupShadow as e:
             return self._json(409, {"code": "dup_shadow", "error": "Цей товар уже є на іншій сторінці (Toysi): оновіть кошик.", "lines": e.lines})
         except StockChanged as e:
@@ -1128,6 +1141,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(400, {"error": "Змішане замовлення поки недоступне: оформіть товари окремими замовленнями"})   # страховка: build_order уже відсік, сюди не доходить
             try:
                 children = split_mixed_children(order, total)
+                if order.get("status") == site_order_guard.HOLD_STATUS:
+                    for _c, _ct in children:
+                        _c["status"] = site_order_guard.HOLD_STATUS
             except OrderError as e:
                 print(f"[site_order_api] split: {e}", file=sys.stderr)
                 return self._json(400, {"error": str(e)})
@@ -1176,7 +1192,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(500, {"error": "не вдалося зберегти замовлення"})
         if not created:
             return self._json(409, {"error": "замовлення вже існує"})
-        if order["payment_method"] == "cod":
+        if order.get("status") == site_order_guard.HOLD_STATUS:
+            _notify(f"🛑 Підозріле замовлення сайту УТРИМАНО (нікуди не передано): {order.get('public_number') or order['order_id']}, {total} ₴, {order['payment_method']} — {_hold_why}. "
+                    "Справжнє — відпустіть, фейк — скасуйте: панель → Замовлення.")
+        elif order["payment_method"] == "cod":
             _notify_new_order(order, total)     # передоплата — після підтвердження оплати в колбеку (неоплачене не є «надходженням»)
 
         resp = {"order_id": order["order_id"], "total": total,

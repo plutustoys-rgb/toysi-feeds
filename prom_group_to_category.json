@@ -157,7 +157,7 @@
  "155145047": {
   "g_slug": "sanki",
   "impressions_90d": 24,
-  "category": null
+  "category": "lodianky"
  },
  "155145023": {
   "g_slug": "pazli-toys",
@@ -568,5 +568,20 @@
   "g_slug": "konstruktori",
   "impressions_90d": 0,
   "category": "konstruktory"
+ },
+ "155145016": {
+  "g_slug": "dityachij-transport",
+  "impressions_90d": 2,
+  "category": "katalky-tolokar"
+ },
+ "155144994": {
+  "g_slug": "skvishi",
+  "impressions_90d": 2,
+  "category": "skvishi"
+ },
+ "155145307": {
+  "g_slug": "tvarini",
+  "impressions_90d": 1,
+  "category": "tvaryny"
  }
 }

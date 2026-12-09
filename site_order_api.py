@@ -1251,6 +1251,11 @@ class Handler(SimpleHTTPRequestHandler):
             if is_test:
                 conn.execute("UPDATE orders SET status = 'sandbox_test' WHERE internal_order_id = ? AND forwarded_to_toysi_at IS NULL", (internal,))
         conn.commit()
+        if fresh and not is_test and any((k.get("status") in (site_order_guard.HOLD_STATUS, "cancelled")) or k.get("cancelled_at") for k in fresh):
+            # як у звичайному колбеку: оплачене УТРИМАНЕ/СКАСОВАНЕ замовлення не має виглядати як звичайне надходження (аудит #2716, повторний, п.3)
+            _notify(f"🛑 ОПЛАЧЕНО, але змішане замовлення {fresh[0].get('public_number') or fresh[0]['order_id']} ({expected} ₴) УТРИМАНЕ як підозріле або СКАСОВАНЕ: до постачальників НЕ піде. "
+                    "Потрібне рішення: справжнє — відпустіть у панелі; фейк/скасоване — повернення коштів LiqPay (Код).")
+            return self._text(200, "ok")
         for k in fresh:
             part = "RT" if any(is_rt_id(i["toysi_code"]) for i in k["items"]) else "Toysi"
             ktotal = k.get("site_charged_total")

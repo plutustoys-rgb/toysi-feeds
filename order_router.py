@@ -998,8 +998,27 @@ def _has_legacy_dropt_items(order: dict) -> bool:
     return any(str((it or {}).get("toysi_code") or "").strip().lower().startswith("dropt-") for it in (order.get("items") or []))
 
 
+def _site_still_routable(conn, order: dict) -> bool:
+    """Замовлення САЙТУ перечитується з БД безпосередньо перед передачею: власник міг скасувати його в панелі (orders_admin.act) або воно утримане як підозріле (site_order_guard, status 'held_review')
+    ПІСЛЯ того, як get_orders_ready_to_forward віддав кандидата (аудит #2716, п.2). Збій читання = не блокуємо (як було до цього)."""
+    if order.get("platform") != "site":
+        return True
+    try:
+        row = conn.execute("SELECT status, cancelled_at FROM orders WHERE internal_order_id = ?", (order.get("internal_order_id"),)).fetchone()
+    except Exception:  # noqa: BLE001
+        return True
+    if row is None:
+        return True
+    if row[0] in ("cancelled", "held_review") or row[1]:
+        print(f"[order_router] {order.get('internal_order_id')}: скасовано/утримано — НЕ передаю (status={row[0]})")
+        return False
+    return True
+
+
 def route_order(conn, order: dict, test_mode: bool = False, toysi_catalog: dict = None) -> None:
     if not _ensure_site_prepaid_receipt(conn, order, test_mode):
+        return
+    if not _site_still_routable(conn, order):
         return
     if not _check_prom_not_cancelled(conn, order):
         return

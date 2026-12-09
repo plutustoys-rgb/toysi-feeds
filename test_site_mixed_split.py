@@ -71,7 +71,7 @@ BASE = f"http://127.0.0.1:{port}"
 
 def call(method, path, body=None, form=None):
     data = None
-    headers = {}
+    headers = {"User-Agent": "Mozilla/5.0 (test)", "Origin": "https://plutustoys.com.ua", "Referer": "https://plutustoys.com.ua/cart.html"}      # 09.12: site_order_guard пускає POST /api/order лише зі сторінки сайту
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -89,7 +89,7 @@ def call(method, path, body=None, form=None):
 
 
 def payload(items, pm="prepaid"):
-    return {"items": items, "name": "Іван Петренко", "phone": "0501234567", "city_name": "Київ", "warehouse_name": "Відділення 5", "payment_method": pm}
+    return {"items": items, "name": "Іван Петренко", "phone": "0501829364", "city_name": "Київ", "warehouse_name": "Відділення 5", "payment_method": pm}
 
 
 def rows():

@@ -119,6 +119,94 @@ def fetch(days: int = 30, runner=None, with_np: bool = True) -> dict:
     return d
 
 
+# ── ДІЇ ВЛАСНИКА над замовленнями САЙТУ (запит 09.12.2026: «в адмінці кнопка скасування замовлення»; приводом були фейкові COD-замовлення, одне з яких пішло в Toysi).
+# ЄДИНЕ місце, де панель ПИШЕ в orders.db. Дозволено лише для platform='site' (Prom/Rozetka/EVA скасовуються у своїх кабінетах — запис лише в нашу базу ввів би в оману).
+# Скрипт фіксований (лише ASCII, id замовлення — аргумент, перевірений регуляркою ORDER_ID_RE), одна транзакція BEGIN IMMEDIATE з умовним UPDATE: «скасовано» не ляже поверх уже відправленого (ТТН). Протилежний порядок
+# (кандидата вже вибрано, але ще не передано) закриває order_router._site_still_routable — перечитує статус безпосередньо перед передачею; залишкове вікно — секунди між перечитуванням і mark_forwarded_to_toysi (мережеві кроки: каталог, ТТН, submit_order у Toysi); тоді статус перезапишеться на forwarded_to_supplier — власник побачить у панелі й напише Toysi. Скасоване не форвардиться: orders_db.get_orders_ready_to_forward виключає cancelled/cancelled_at/held_review.
+import re  # noqa: E402
+
+ORDER_ID_RE = re.compile(r"^site_[A-Za-z0-9_\-]{6,60}$")
+ACTIONS = ("cancel", "release")
+ACTION_SCRIPT = r"""
+import sqlite3, sys, json, datetime
+act, oid = sys.argv[1], sys.argv[2]
+def out(ok, code, extra=""):
+    print(json.dumps({"ok": ok, "code": code, "extra": extra}, ensure_ascii=True))
+    sys.exit(0)
+c = sqlite3.connect("orders.db", timeout=30)
+c.row_factory = sqlite3.Row
+c.execute("BEGIN IMMEDIATE")
+r = c.execute("select platform, status, payment_method, payment_confirmed, forwarded_to_toysi_at, toysi_order_id, toysi_ttn, delivery_status, cancelled_at, rt_state, kv_state from orders where internal_order_id = ?", (oid,)).fetchone()
+if r is None:
+    out(False, "not_found")
+if r["platform"] != "site":
+    out(False, "not_site")
+now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+if act == "release":
+    if r["status"] != "held_review":
+        out(False, "not_held")
+    n = c.execute("update orders set status = 'new' where internal_order_id = ? and status = 'held_review'", (oid,)).rowcount
+    c.commit()
+    out(n == 1, "released" if n == 1 else "changed")
+if r["status"] == "cancelled" or r["cancelled_at"]:
+    out(True, "already_cancelled")
+if r["payment_method"] == "prepaid" and r["payment_confirmed"]:
+    out(False, "paid")
+if (r["toysi_ttn"] or "").strip() or (r["delivery_status"] or "") in ("shipped", "delivered", "returned", "expired", "packed"):
+    out(False, "shipped")
+if (r["rt_state"] or "").strip() or (r["kv_state"] or "").strip():
+    out(False, "supplier")
+n = c.execute("update orders set status = 'cancelled', delivery_status = 'cancelled', cancelled_at = ?, cancel_reason = 'owner cancelled in panel' where internal_order_id = ? and cancelled_at is null and (toysi_ttn is null or toysi_ttn = '')", (now, oid)).rowcount
+c.commit()
+if n != 1:
+    out(False, "changed")
+if r["forwarded_to_toysi_at"]:
+    out(True, "cancelled_forwarded", str(r["toysi_order_id"] or ""))
+out(True, "cancelled")
+"""
+_ACTION_MSG = {
+    "not_found": (False, "Замовлення не знайдено в базі."),
+    "not_site": (False, "Скасування з панелі — лише для замовлень сайту. Prom/Rozetka/EVA скасовуються в їхніх кабінетах."),
+    "not_held": (False, "Це замовлення не в статусі «утримано»."),
+    "released": (True, "Відпущено: замовлення піде в роботу як звичайне."),
+    "changed": (False, "Стан замовлення щойно змінився (конвеєр встиг). Оновіть список і перевірте."),
+    "already_cancelled": (True, "Вже скасовано."),
+    "paid": (False, "Замовлення ОПЛАЧЕНЕ карткою: спершу повернення коштів (LiqPay), потім скасування — це робить Код."),
+    "shipped": (False, "Уже є ТТН / відправлено: скасувати з панелі не можна — потрібне повернення."),
+    "supplier": (False, "Замовлення вже в роботі в постачальника (RoyalToys/KIDDISVIT): скасування — через Код."),
+    "cancelled": (True, "Скасовано: до Toysi не піде."),
+    "cancelled_forwarded": (True, "Скасовано в нашій базі, АЛЕ уже передано в Toysi (замовлення {x}): напишіть Toysi скасувати його окремо."),
+}
+
+
+def act(action: str, internal_order_id: str, runner=None) -> dict:
+    """→ {"ok": bool, "code": str, "msg": str}. Лише cancel/release для замовлень сайту; усе інше — відмова ДО ssh. runner — для тестів."""
+    action = str(action or "")
+    oid = str(internal_order_id or "").strip()
+    if action not in ACTIONS:
+        return {"ok": False, "code": "bad_action", "msg": "Невідома дія."}
+    if not ORDER_ID_RE.match(oid):
+        return {"ok": False, "code": "bad_id", "msg": "Некоректний номер замовлення."}
+    cmd = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", SSH_HOST, f"cd /opt/plutustoys && venv/bin/python3 - {action} {oid}"]
+    try:
+        r = (runner or subprocess.run)(cmd, input=ACTION_SCRIPT.encode("ascii"), capture_output=True, timeout=SSH_TIMEOUT_SEC)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "code": "timeout", "msg": f"VPS не відповів за {SSH_TIMEOUT_SEC} с — стан невідомий, оновіть список і перевірте."}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "code": "ssh", "msg": f"ssh не запустився: {type(e).__name__}"}
+    out = (r.stdout or b"").decode("utf-8", errors="replace").strip()
+    if r.returncode != 0 or not out:
+        err = (r.stderr or b"").decode("utf-8", errors="replace").strip().splitlines()[-1:] or ["?"]
+        return {"ok": False, "code": "ssh", "msg": f"Не вдалося (ssh код {r.returncode}): {err[0][:160]} — оновіть список і перевірте."}
+    try:
+        d = json.loads(out.splitlines()[-1])
+        code = str(d.get("code") or "")
+    except ValueError:
+        return {"ok": False, "code": "bad_reply", "msg": "VPS віддав не JSON — оновіть список і перевірте."}
+    ok, text = _ACTION_MSG.get(code, (False, "Невідома відповідь VPS: " + code[:40]))
+    return {"ok": bool(d.get("ok")) and ok, "code": code, "msg": text.replace("{x}", str(d.get("extra") or "?")[:20])}
+
+
 def _parse(ts):
     try:
         return datetime.fromisoformat(str(ts))
@@ -173,6 +261,8 @@ def _stage_base(row: dict, now: datetime) -> tuple:
         return "error", f"ПОМИЛКА ({st})", True
     if row.get("cancelled_at") or ds == "cancelled" or st == "cancelled" or st.endswith("_cancelled_before_forward"):      # скасовані до форварду маркетплейси (order_router.py:643/693/737; cancellation_audit.py:29-30)
         return "cancelled", "скасовано" + (f" ({row['cancel_reason']})" if row.get("cancel_reason") else ""), False
+    if st == "held_review":      # site_order_guard.py: підозріле замовлення сайту утримано, до рішення власника нікуди не передається
+        return "held", "УТРИМАНО: підозріле замовлення — скасуйте або відпустіть, якщо справжнє", True
     if ds == "returned":
         return "returned", "повернення", True
     if ds == "delivered":

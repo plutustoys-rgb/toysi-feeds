@@ -689,6 +689,8 @@ def _open_orders_detail_section(conn) -> str:
         # загальною prepaid-гілкою, інакше він ніколи не показався б окремо.
         if status == "toysi_error":
             reason = "🔴 помилка Toysi"
+        elif status == "held_review":
+            reason = "🛑 утримано (підозріле замовлення сайту), чекає рішення власника"
         elif status == "awaiting_manual_confirmation":
             reason = "очікує ручного підтвердження"
         elif pm == "prepaid" and not pc:

@@ -133,6 +133,66 @@ with tempfile.TemporaryDirectory() as d:
 chk("літеральні &amp;/&gt; з джерела розекрановуються і екрануються один раз", "Art & Clay" in g.clean_text("Art &amp; Clay") and "&amp;amp;" not in ET.tostring(g.build_price_ua([item(51, title="Art &amp; Clay")], now), encoding="unicode"))
 chk("«реакція/інтеракція» не вважається рекламою, «акція» — так", g._desc(item(52, desc="Набір для дослідів: хімічна реакція")) != "" and g._desc(item(53, desc="Акція! тільки сьогодні")) == "")
 
+# ── KIDDISVIT / RoyalToys (add_supplier_items)
+import types
+calls = []
+fake = types.ModuleType("google_rt_feed")
+def _bi(gf, kind="rt"):
+    calls.append(kind)
+    if kind == "rt" and os.environ.get("_FAKE_RT_FAIL"):
+        raise RuntimeError("boom")
+    return [dict(item(f"{kind}-1", brand="Funko", cat="Фігурки"), id=f"{kind[0]}1")], {"ok": 1}
+fake.build_items = _bi
+fake.describe = lambda st: "ok"
+sys.modules["google_rt_feed"] = fake
+base = [item(1)]
+r = g.add_supplier_items(base, object(), env={})
+chk("KV додається за замовчуванням, RT — ні", [i["pid"] for i in r] == ["1", "kv-1"] and calls == ["kv"])
+calls.clear()
+r = g.add_supplier_items(base, object(), env={"HOTLINE_KV_IN_FEED": "0"})
+chk("HOTLINE_KV_IN_FEED=0 вимикає KV", len(r) == 1 and calls == [])
+r = g.add_supplier_items(base, object(), env={"HOTLINE_RT_IN_FEED": "1"})
+chk("HOTLINE_RT_IN_FEED=1 додає і RT", [i["pid"] for i in r] == ["1", "kv-1", "rt-1"])
+os.environ["_FAKE_RT_FAIL"] = "1"
+r = g.add_supplier_items(base, object(), env={"HOTLINE_RT_IN_FEED": "1"})
+chk("збій RT не валить фід і не губить KV", [i["pid"] for i in r] == ["1", "kv-1"])
+del os.environ["_FAKE_RT_FAIL"]
+okk = g.eligible([dict(item("kv-765867"), id="k765867"), dict(item("kv-1", brand="Funko"), id="k1")], adult=real, stats={})
+chk("kv-765867 (18+) відсіюється за pid, kv-1 з вендором проходить", [i["pid"] for i in okk] == ["kv-1"])
+
+# ── аудит #2723: у публічних XML немає внутрішнього id постачальника (kv-/rt-), лише slug; 18+ за pid І за slug
+kvi = item("kv-111", brand="Funko", cat="Фігурки", id="k111", link="https://plutustoys.com.ua/product-k111.html", image_link="https://plutustoys.com.ua/img/p/k111-K.jpg")
+tv = item(777, brand="Hasbro")
+tv["id"] = "INTERNAL-VENDOR-CODE"           # Toysi: id може бути vendor_code — НЕ публікуємо, лишається pid
+okx = g.eligible([kvi, tv], adult=real, stats={})
+hx2 = ET.tostring(g.build_hotline(okx, {"Фігурки": next(iter(g.parse_hotline_tree()))}, now), encoding="unicode")
+px2 = ET.tostring(g.build_price_ua(okx, now), encoding="unicode")
+chk("KV: у Hotline <id> = slug k111, без «kv-»", "<id>k111</id>" in hx2 and "kv-111" not in hx2)
+chk("KV: у Price.ua item id = slug k111, без «kv-»", 'item id="k111"' in px2 and "kv-111" not in px2)
+chk("Toysi: id = pid (vendor_code не публікуємо)", 'item id="777"' in px2 and "INTERNAL-VENDOR-CODE" not in px2 + hx2)
+bad = item("kv-5", brand="Funko")
+chk("supplier-pid без публічного id → відсіюється (bad_id)", g.eligible([bad], adult=real, stats={}) == [])
+kv18 = item("kv-765867", brand="Funko")
+kv18["id"] = "k765867"
+chk("18+: kv-765867 відсіюється за pid", g.eligible([kv18], adult=real, stats={}) == [])
+kv18b = item("kv-999999", brand="Funko")
+kv18b["id"] = "k765867"
+adult2 = ({"k765867"}, real[1])
+chk("18+: відсів і за публічним slug", g.eligible([kv18b], adult=adult2, stats={}) == [])
+import builtins
+_oi = builtins.__import__
+def _noimp(name, *a, **k):
+    if name == "google_rt_feed":
+        raise ImportError("x")
+    return _oi(name, *a, **k)
+sys.modules.pop("google_rt_feed", None)
+builtins.__import__ = _noimp
+try:
+    r = g.add_supplier_items([item(1)], object(), env={})
+finally:
+    builtins.__import__ = _oi
+chk("ImportError google_rt_feed не валить: items без змін", [i["pid"] for i in r] == ["1"])
+
 if FAILS:
     print("FAILED:", FAILS)
     sys.exit(1)

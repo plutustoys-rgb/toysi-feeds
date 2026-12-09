@@ -7,7 +7,7 @@
 ПРАВИЛА (ті самі, що в Google-фіді) — їх дає build_feed_items() generate_google_feed.py БЕЗ ЗМІН: ТМ-фільтр, заборонені товари, ліцензійний
 чорний список (MIC/Bambi), «Уцінка», лише товари з залишком (s=1: stock>0), лише товари з карткою на сайті, ціни як на сайті (retail з index.json),
 доросла тематика за назвою. ДОДАТКОВО тут: (а) розділ 18+ сайту — id і категорії з site/adult_18.json (Google-фід його не читає); (б) без вендора
-(brand = запасне «PlutusToys») — НЕ публікуємо: vendor обов'язковий в обох площадках, вигадувати виробника не можна; (в) RoyalToys/KIDDISVIT не додаємо.
+(brand = запасне «PlutusToys») — НЕ публікуємо: vendor обов'язковий в обох площадках, вигадувати виробника не можна; (в) RoyalToys не додаємо (лише за HOTLINE_RT_IN_FEED=1), KIDDISVIT додаємо (HOTLINE_KV_IN_FEED=0 вимикає).
 
 ФОРМАТИ (довідки площадок, прочитано 09.12.2026):
  • Hotline (https://hotline.ua/ua/about/pricelists_specs/): корінь <price>, <date>, <firmName>, [<firmId> — лише коли відомий, env HOTLINE_FIRM_ID],
@@ -44,6 +44,18 @@ _TAG_RX = re.compile(r"<[^>]+>")
 _ID_RX = re.compile(r"[A-Za-z0-9_-]{1,20}")
 # Price.ua забороняє в описі рекламу (доставка, знижки, акції) і контакти/посилання (довідка, 09.12.2026): такий опис НЕ пишемо (він необов'язковий), нічого не вигадуємо замість
 _AD_RX = re.compile(r"доставк|знижк|\bакці[яїйює]|https?://|www\.|₴|\bгрн\b|\+?380\d{9}", re.I)
+
+
+_SUPPLIER_PID_PREFIXES = ("kv-", "kvu-", "rt-")
+
+
+def public_id(it) -> str:
+    """Публічний id позиції в XML. Для RT/KIDDISVIT внутрішній pid («kv-123») містить ім'я постачальника — у фіді лише публічний slug (it["id"], напр. «k123»; google_rt_feed.py:6,224).
+    Для Toysi лишаємо pid: там it["id"] може бути vendor_code (внутрішній код), його не публікуємо."""
+    pid = str(it.get("pid") or "")
+    if pid.lower().startswith(_SUPPLIER_PID_PREFIXES):
+        return str(it.get("id") or "")
+    return pid
 
 
 def clean_text(s) -> str:
@@ -124,10 +136,11 @@ def eligible(items: list, adult: tuple, stats: dict | None = None) -> list:
     out = []
     for it in items:
         pid = str(it.get("pid") or "")
-        if not _ID_RX.fullmatch(pid):
+        pub = public_id(it)
+        if not _ID_RX.fullmatch(pub) or pub.lower().startswith(_SUPPLIER_PID_PREFIXES):
             stats["bad_id"] = stats.get("bad_id", 0) + 1
             continue
-        if pid in adult_ids or (it.get("category_name") or "").strip().casefold() in adult_cats:
+        if pid in adult_ids or pub in adult_ids or (it.get("category_name") or "").strip().casefold() in adult_cats:
             stats["adult_18"] = stats.get("adult_18", 0) + 1
             continue
         brand = clean_text(it.get("brand"))
@@ -174,7 +187,7 @@ def build_price_ua(items: list, now: datetime | None = None) -> ET.Element:
     el_items = ET.SubElement(root, "items")
     for it in items:
         c = clean_text(it.get("category_name")) or "Іграшки"
-        e = ET.SubElement(el_items, "item", id=str(it["pid"]))
+        e = ET.SubElement(el_items, "item", id=public_id(it))
         ET.SubElement(e, "categoryId").text = str(cats[c])
         ET.SubElement(e, "vendor").text = clean_text(it["brand"])
         ET.SubElement(e, "name").text = _name(it)
@@ -220,7 +233,7 @@ def build_hotline(items: list, cmap: dict, now: datetime | None = None, firm_id:
     el_items = ET.SubElement(root, "items")
     for it, path in mapped:
         e = ET.SubElement(el_items, "item")
-        ET.SubElement(e, "id").text = str(it["pid"])
+        ET.SubElement(e, "id").text = public_id(it)
         ET.SubElement(e, "categoryId").text = str(ids[path])
         if it.get("gtin"):
             ET.SubElement(e, "barcode").text = str(it["gtin"])
@@ -245,8 +258,30 @@ def write_xml(root: ET.Element, path: str) -> None:
     os.replace(tmp, path)          # атомарно: збій посеред запису не лишає обірваного файлу
 
 
+def add_supplier_items(items: list, gf, env=None) -> list:
+    """KIDDISVIT (kv-) — додаємо за замовчуванням (рішення власника 17.11.2026 «додаєш їхні товари у всі фіди»; SEO 09.12: договори/ліцензії є), вимкнути: HOTLINE_KV_IN_FEED=0.
+    RoyalToys (rt-) — лише за HOTLINE_RT_IN_FEED=1 (рішення власника про RT стосувалося Google/Meta/Bing, для Hotline/Price.ua його нема).
+    Той самий конвеєр і ті самі фільтри, що в Google-фіді (google_rt_feed.build_items); збій → items без змін, основний фід не страждає."""
+    env = os.environ if env is None else env
+    try:
+        import google_rt_feed
+    except Exception as e:  # noqa: BLE001
+        print(f"[Hotline/Price.ua] google_rt_feed не імпортовано ({type(e).__name__}) — фід без KIDDISVIT/RoyalToys.", file=sys.stderr)
+        return items
+    for kind, label, on in (("kv", "KIDDISVIT", env.get("HOTLINE_KV_IN_FEED") != "0"), ("rt", "RoyalToys", env.get("HOTLINE_RT_IN_FEED") == "1")):
+        if not on:
+            continue
+        try:
+            extra, st = google_rt_feed.build_items(gf, kind=kind)
+            print(f"[Hotline/Price.ua] {label}: " + google_rt_feed.describe(st))
+            items = items + extra
+        except Exception as e:  # noqa: BLE001
+            print(f"[Hotline/Price.ua] {label} пропущено ({type(e).__name__}: {str(e)[:120]}) — фід без цього постачальника.", file=sys.stderr)
+    return items
+
+
 def collect_items() -> list:
-    """Той самий потік, що й generate_bing_feed (Toysi-каталог → select_feed_catalog → build_feed_items), без RoyalToys."""
+    """Той самий потік, що й generate_bing_feed (Toysi-каталог → select_feed_catalog → build_feed_items) + KIDDISVIT (add_supplier_items)."""
     import generate_bing_feed as gb
     from generate_google_feed import (build_feed_items, prefetch_feed_photo_sizes, select_feed_catalog, load_site_product_ids,
                                       load_prom_products_cache, fetch_prom_products_resilient)
@@ -265,7 +300,8 @@ def collect_items() -> list:
     prefetch_feed_photo_sizes(feed_catalog, by_ext)
     items, _stats = build_feed_items(feed_catalog, by_ext, links, load_fresh_prom_price_overrides(),
                                      load_fresh_prom_competitor_prices(), load_site_product_ids())
-    return items
+    import generate_google_feed as gf
+    return add_supplier_items(items, gf)
 
 
 def main() -> int:

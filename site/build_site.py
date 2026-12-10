@@ -867,10 +867,10 @@ class CatalogShrinkError(RuntimeError):
 # «Азартні» (звичайні настільні ігри: лото, карти, Sequence — Google читав як «азартні ігри») і «Арбалети і луки» (іграшкова зброя — політика «зброя»; зброю 07.10 уже прибрали). Сторінка категорії ЖИВА (прямий адрес),
 # але noindex,follow і поза sitemap-categories/priority, хабом /categories.html, групами/сайдбаром, чипами, «Схожими категоріями», фільтром категорій. Значення: чи ховати й ТОВАРИ
 # (True — noindex і поза sitemap-products; False — товари звичайні, лишаються в sitemap). Ключ — casefold назви категорії Toysi.
-NOINDEX_CATEGORIES = {"азартні": False, "арбалети і луки": True}
+NOINDEX_CATEGORIES = {"азартні": False, "арбалети і луки": True, "❄новорічні товари❄": False}   # 10.12 (SEO): «НОВОРІЧНІ ТОВАРИ❄» — 1 живий товар, порожня сезонна сторінка в меню; сезон закриває «Новорічний декор»/«Іграшки на ялинку»
 
 
-NOINDEX_CATEGORIES_NAMES = ["Азартні", "Арбалети і луки"]   # відображувані назви (для фільтра категорій у браузері; casefold-ключі — NOINDEX_CATEGORIES)
+NOINDEX_CATEGORIES_NAMES = ["Азартні", "Арбалети і луки", "❄НОВОРІЧНІ ТОВАРИ❄"]   # відображувані назви (для фільтра категорій у браузері; casefold-ключі — NOINDEX_CATEGORIES)
 
 
 def category_hidden(name) -> bool:

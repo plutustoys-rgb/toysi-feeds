@@ -43,7 +43,7 @@ def toysi(pid, name, cat, price=300):
 
 catalog = {}
 n = 1
-for cat, cnt in (("Азартні", 4), ("Арбалети і луки", 3), ("Ляльки", 8), ("Машинки", 8), ("Настільні ігри", 6)):
+for cat, cnt in (("Азартні", 4), ("Арбалети і луки", 3), ("Ляльки", 8), ("Машинки", 8), ("Настільні ігри", 6), ("❄НОВОРІЧНІ ТОВАРИ❄", 1)):
     for i in range(cnt):
         catalog[str(n)] = toysi(n, f"{cat} товар {i}", cat, price=200 + n)
         n += 1
@@ -61,27 +61,28 @@ def read(name):
 
 
 az, ar, lyal = bs.slugify("Азартні"), bs.slugify("Арбалети і луки"), bs.slugify("Ляльки")
+ny = bs.slugify("❄НОВОРІЧНІ ТОВАРИ❄")
 # (1) сторінки живі й noindex
-for slug, label in ((az, "Азартні"), (ar, "Арбалети і луки")):
+for slug, label in ((az, "Азартні"), (ar, "Арбалети і луки"), (ny, "❄НОВОРІЧНІ ТОВАРИ❄")):
     h = read(f"category-{slug}.html")
     chk(f"«{label}»: сторінка категорії жива, meta robots noindex,follow", 'name="robots" content="noindex,follow"' in h and "<h1" in h)
 chk("«Ляльки» (звичайна категорія): без noindex", "noindex" not in read(f"category-{lyal}.html"))
 # (2) sitemap
 smc = read("sitemap-categories.xml") if (out / "sitemap-categories.xml").exists() else ""
 smp = read("sitemap-priority.xml") if (out / "sitemap-priority.xml").exists() else ""
-chk("sitemap-categories і sitemap-priority: «Азартні» й «Арбалети і луки» немає", all(f"category-{x}.html" not in smc + smp for x in (az, ar)))
+chk("sitemap-categories і sitemap-priority: «Азартні» й «Арбалети і луки» немає", all(f"category-{x}.html" not in smc + smp for x in (az, ar, ny)))
 chk("звичайна категорія (Ляльки) у sitemap-categories на місці", f"category-{lyal}.html" in smc + smp)
 # (3) навігація
 hub = read("categories.html")
-chk("хаб /categories.html: обох категорій нема, звичайні є", all(f"category-{x}.html" not in hub for x in (az, ar)) and f"category-{lyal}.html" in hub)
+chk("хаб /categories.html: обох категорій нема, звичайні є", all(f"category-{x}.html" not in hub for x in (az, ar, ny)) and f"category-{lyal}.html" in hub)
 cat = read("catalog.html")
-chk("catalog.html (сайдбар груп, cat-urls, чипи): посилань на обидві категорії нема", all(f"category-{x}.html" not in cat for x in (az, ar)))
-chk("фільтр категорій: data-hide містить обидві назви (браузер не покаже їх у списку)", 'data-hide=\'["Азартні", "Арбалети і луки"]\'' in cat)
+chk("catalog.html (сайдбар груп, cat-urls, чипи): посилань на обидві категорії нема", all(f"category-{x}.html" not in cat for x in (az, ar, ny)))
+chk("фільтр категорій: data-hide містить обидві назви (браузер не покаже їх у списку)", 'data-hide=\'["Азартні", "Арбалети і луки", "❄НОВОРІЧНІ ТОВАРИ❄"]\'' in cat)
 for slug in (lyal, bs.slugify("Машинки")):
     h = read(f"category-{slug}.html")
-    chk(f"сторінка категорії {slug}: чипи/«Схожі»/cat-urls без прихованих", all(f"category-{x}.html" not in h for x in (az, ar)))
+    chk(f"сторінка категорії {slug}: чипи/«Схожі»/cat-urls без прихованих", all(f"category-{x}.html" not in h for x in (az, ar, ny)))
 groups_pages = "".join(p.read_text(encoding="utf-8") for p in out.glob("group-*.html"))
-chk("сторінки груп: прихованих категорій у сайдбарі нема", all(f"category-{x}.html" not in groups_pages for x in (az, ar)))
+chk("сторінки груп: прихованих категорій у сайдбарі нема", all(f"category-{x}.html" not in groups_pages for x in (az, ar, ny)))
 # (4) товари
 smprod = read("sitemap-products.xml") if (out / "sitemap-products.xml").exists() else ""
 small = smprod + smp + (read("sitemap-oos.xml") if (out / "sitemap-oos.xml").exists() else "")

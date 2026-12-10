@@ -1,6 +1,6 @@
-"""rt_desc_fixes.py — точкові виправлення ОПИСУ постачальника RoyalToys (SEO 07.12.2026 за відповіддю менеджера RT).
+"""rt_desc_fixes.py — точкові виправлення ОПИСУ постачальника RoyalToys (SEO 07.12.2026 за відповіддю менеджера RT) і Toysi (10.12.2026: числовий id, застосовується в parser.fetch_toysi_catalog — тож бачать сайт і ВСІ фіди).
 
-site/rt_desc_fixes.json: {"rt-<id>": [{"from": дослівний фрагмент опису, "to": правильний}]}. Застосовується в ДВОХ місцях з одним кодом:
+site/rt_desc_fixes.json: {"rt-<id>" або "<числовий id Toysi>": [{"from": дослівний фрагмент опису, "to": правильний}]}. Застосовується в ДВОХ місцях з одним кодом:
   * rt_supplier_export.build_item — виправлений опис потрапляє в supplier_rt.json, тож його бачать УСІ споживачі (сайт, Google/Meta/Bing, EVA, Prom);
   * site/build_site.py — на випадок, коли supplier_rt.json ще не перезаписаний (виправлення на сайті діє одразу після збірки).
 Правила: фрагмент from є в описі → замінюємо всі входження; нема, але вже є to → мовчки (уже виправлено вище по ланцюгу); нема ні того, ні того → один WARN на пару (id, фрагмент) і опис без змін
@@ -12,7 +12,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX_FILE = os.path.join(HERE, "site", "rt_desc_fixes.json")
-_ID_RX = re.compile(r"rt-[0-9A-Za-z_]+")
+_ID_RX = re.compile(r"rt-[0-9A-Za-z_]+|[1-9][0-9]{0,11}")      # rt-… (RoyalToys) або числовий id Toysi (10.12.2026, SEO: «від Toysi» в описі 311550)
 _fixes = None          # None = ще не завантажено (лінивe завантаження для rt_supplier_export)
 _warned = set()
 

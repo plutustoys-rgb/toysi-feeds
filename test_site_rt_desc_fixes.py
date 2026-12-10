@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """test_site_rt_desc_fixes.py — 07.12.2026 (SEO за відповіддю менеджера RT): site/rt_desc_fixes.json {"rt-<id>": [{"from","to"}]} — точкові виправлення ОПИСУ постачальника.
 (1) юніт: завантажувач (поганий id/не-список/порожній from/from==to/службовий ключ), apply_rt_desc_fixes (збіг, відсутній фрагмент → WARN і опис без змін, інші id не чіпає, ідемпотентність);
-(2) справжній файл: валідний, 7 карток, усі «rt-…»; фрагменти застосовуються до ДОСЛІВНИХ уривків опису з supplier_rt.json (VPS 07.12) і дають очікуваний результат, решта тексту не змінюється."""
+(2) справжній файл: валідний, 7 карток «rt-…» + 1 Toysi (з 10.12.2026); фрагменти застосовуються до ДОСЛІВНИХ уривків опису з supplier_rt.json (VPS 07.12) і дають очікуваний результат, решта тексту не змінюється."""
 import contextlib
 import io
 import json
@@ -68,7 +68,7 @@ e = io.StringIO()
 with contextlib.redirect_stderr(e):
     real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_desc_fixes.json: 7 карток, усі «rt-…», жоден запис не відкинуто", len(real) == 7 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")})
+chk("справжній rt_desc_fixes.json: 7 карток rt-… + 1 картка Toysi (311550), жоден запис не відкинуто", len(real) == 8 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 1)
 SRC = {
     "rt-67599": "зорість.\n\nМіцна основа: Задня стінка виготовлена з щільного картону, що гарантує надійну фіксацію вмісту",
     "rt-58696": "педалей 45 см\n\nДопустиме навантаження За вагою до 50 кг\n\n За віком 3-7 років",
@@ -78,7 +78,7 @@ SRC = {
     "rt-63501": "користувачів від 16 років і витримує навантаження до 82 кг, забезпечуючи ... Допустиме навантаження:\n\nЗа вагою: до 82 кг\n\nЗа віком: від 16 років",
     "rt-63135": "Фактичний діаметр: 366 см\n\nВисота басейну: 100 см\n\nОбсяг / місткість води : 8592 літрів",
 }
-chk("усі 7 карток покриті уривками", set(SRC) == set(real))
+chk("усі 7 карток rt- покриті уривками (Toysi 311550 перевіряється нижче)", set(SRC) == {k for k in real if k.startswith("rt-")})
 for k, src in SRC.items():
     e = io.StringIO()
     with contextlib.redirect_stderr(e):
@@ -101,6 +101,27 @@ it = ex.build_item("rt-58696", V, ["https://x/rt-58696-1.jpg"])
 chk("export.build_item: rt-58696 → опис із «до 30 кг», «50 кг» нема (споживачі feed-ів бачать виправлення)", it is not None and "За вагою до 30 кг" in it["description"] and "50 кг" not in it["description"])
 it2 = ex.build_item("rt-99999", dict(V), ["https://x/rt-99999-1.jpg"])
 chk("export.build_item: id без запису виправлень → опис без змін («до 50 кг»)", it2 is not None and "До 50 кг".lower() in it2["description"].lower())
+
+# (4) Toysi (10.12.2026, SEO): «Mini Kitchen від Toysi подарує» → «Mini Kitchen подарує» (Toysi — постачальник, не бренд); застосовується в parser.fetch_toysi_catalog і в build_site
+rdf.FIX_FILE = REAL
+rdf.load_fixes()
+T_SRC = "Виготовлено в Китаї.Mini Kitchen від Toysi подарує дитині години творчої гри: спочатку складання."
+T_OUT = rdf.apply_fixes("311550", T_SRC)
+chk("Toysi 311550: «від Toysi» прибрано, речення цілісне", "Mini Kitchen подарує дитині" in T_OUT and "Toysi" not in T_OUT)
+chk("Toysi: інший числовий id без запису → опис без змін", rdf.apply_fixes("311551", T_SRC) == T_SRC)
+chk("Toysi: повторне застосування ідемпотентне (без WARN)", rdf.apply_fixes("311550", T_OUT) == T_OUT)
+import tempfile, json as _json
+with tempfile.TemporaryDirectory() as _d:
+    _p = os.path.join(_d, "f.json")
+    open(_p, "w", encoding="utf-8").write(_json.dumps({"0123": [{"from": "a", "to": "b"}], "abc": [{"from": "a", "to": "b"}], "311550": [{"from": "a", "to": "b"}]}))
+    _e = io.StringIO()
+    with contextlib.redirect_stderr(_e):
+        _fx = rdf.load_fixes(_p)
+    chk("валідація id: «0123» і «abc» відкинуто, числовий 311550 прийнято", list(_fx) == ["311550"])
+rdf.FIX_FILE = REAL
+rdf.load_fixes()
+_ps = open(os.path.join(HERE, "parser.py"), encoding="utf-8").read()
+chk("parser.fetch_toysi_catalog викликає rt_desc_fixes.apply_fixes для опису (єдина точка для сайту й усіх фідів)", "rt_desc_fixes.apply_fixes(product_id, description)" in _ps and "import rt_desc_fixes" in _ps)
 
 print()
 print("FAIL:" if F else "усі перевірки пройдені", len(F) if F else "")

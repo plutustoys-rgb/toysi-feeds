@@ -8,6 +8,7 @@ from typing import Dict
 from dotenv import load_dotenv
 from name_normalize import normalize_display_name
 from name_overrides import apply_name_override
+import rt_desc_fixes      # точкові виправлення описів (RT і Toysi, site/rt_desc_fixes.json)
 
 load_dotenv()
 
@@ -213,6 +214,7 @@ def _parse_xml(xml_content: bytes, lang: str = "ukr") -> Dict[str, dict]:
 
         pictures    = [p.text.strip() for p in offer.findall("picture") if p.text and p.text.strip()]
         description = offer.findtext("description", "").strip()
+        description = rt_desc_fixes.apply_fixes(product_id, description)      # точкові виправлення опису Toysi (site/rt_desc_fixes.json, ключ — числовий id; SEO 10.12.2026)
         barcode     = offer.findtext("barcode", "").strip()
         category_id = offer.findtext("categoryId", "").strip()
         params      = [(p.get("name", ""), p.text or "") for p in offer.findall("param") if p.get("name")]

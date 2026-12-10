@@ -19,6 +19,10 @@ ROW_LIMIT = 3000
 STALE_UNPAID_MIN = 30        # передоплата без оплати довше цього = «зависла»
 STALLED_MIN = 60             # оплачене/накладене, ще не передане ні Toysi, ні постачальнику довше цього = «стоїть»
 STALLED_MAX_DAYS = 3         # старіше — це історія, не тривога (не підсвічуємо)
+_KV_LABELS = {"kv_created": "KIDDISVIT: замовлення створено, чекаємо ТТН", "ttn_created": "KIDDISVIT: ТТН створено", "docs_ready": "KIDDISVIT: документи готові", "docs_sent": "KIDDISVIT: документи передано, чекаємо відправлення",
+              "kv_unknown": "KIDDISVIT: результат створення невідомий — звірити вручну", "manual": "KIDDISVIT: потрібне ручне втручання"}
+_KV_ATTN = ("kv_unknown", "manual")      # інші kv_state — штатні проміжні стани (не тривога)
+
 _RT_LABELS = {"ttn_creating": "створюється ТТН (результат невідомий, якщо довго)", "ttn_created": "ТТН створено", "marking_ready": "наліпка готова",
               "rt_ordering": "оформлюється у постачальника (результат невідомий, якщо довго)", "rt_ordered": "замовлено у постачальника", "manual": "виконано вручну"}
 
@@ -32,7 +36,7 @@ c = sqlite3.connect("file:orders.db?mode=ro", uri=True)
 c.row_factory = sqlite3.Row
 cols = {r[1] for r in c.execute("pragma table_info(orders)")}
 want = ["internal_order_id", "platform", "order_id", "public_number", "created_at", "status", "payment_method", "payment_confirmed", "site_charged_total",
-        "customer_name", "phone", "np_branch", "items", "forwarded_to_toysi_at", "toysi_order_id", "toysi_ttn", "delivery_status", "delivered_at", "cancelled_at", "cancel_reason", "carrier", "rt_state", "rt_error", "rt_confirmed_at"]
+        "customer_name", "phone", "np_branch", "items", "forwarded_to_toysi_at", "toysi_order_id", "toysi_ttn", "delivery_status", "delivered_at", "cancelled_at", "cancel_reason", "carrier", "rt_state", "rt_error", "rt_confirmed_at", "kv_state", "kv_error"]
 sel = [w for w in want if w in cols]
 since = (datetime.datetime.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
 rows = []
@@ -283,6 +287,11 @@ def _stage_base(row: dict, now: datetime) -> tuple:
         return "rt_" + rs, _RT_LABELS[rs] + (f" · ТТН {row['toysi_ttn']}" if row.get("toysi_ttn") else ""), rs in ("ttn_creating", "rt_ordering")
     if ds in _DELIVERY:
         return ds, _DELIVERY[ds] + (f" · ТТН {row['toysi_ttn']}" if row.get("toysi_ttn") else ""), False
+    ks = str(row.get("kv_state") or "").strip()      # маршрут KIDDISVIT (10.12.2026): замовлення йде в KIDDISVIT, а не в Toysi, тож forwarded_to_toysi_at порожнє ЗА ЗАДУМОМ — без цього блоку панель показувала хибне «нікуди не передано»
+    if ks:
+        kv_err = str(row.get("kv_error") or "").strip()
+        label = _KV_LABELS.get(ks, f"KIDDISVIT: {ks}")
+        return "kv_" + ks, label + (f" · ТТН {row['toysi_ttn']}" if row.get("toysi_ttn") else "") + (f" · {kv_err[:120]}" if kv_err and ks in _KV_ATTN else ""), ks in _KV_ATTN
     if row.get("forwarded_to_toysi_at"):
         return "forwarded", "передано в Toysi" + (f" #{row['toysi_order_id']}" if row.get("toysi_order_id") else "") + (f" · ТТН {row['toysi_ttn']}" if row.get("toysi_ttn") else ""), False
     if (row.get("payment_method") == "prepaid") and not row.get("payment_confirmed"):

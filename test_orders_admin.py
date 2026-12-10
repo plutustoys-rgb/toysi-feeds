@@ -269,6 +269,16 @@ oa._np_cache["info"], oa._np_cache["ts"] = {}, 0.0
 chk("НП віддала статус лише для 3 з 5 → попередження про неповні дані", "3 із 5" in oa.payload(7, now=NOW2, force_np=True)["summary"]["np_warning"])
 oa.fetch = orig_fetch
 
+# ── KIDDISVIT-замовлення сайту (10.12.2026): kv_state замість хибного «нікуди не передано»
+KV = dict(platform="site", status="new", payment_method="prepaid", payment_confirmed=1, created_at="2026-11-01T10:00:00", forwarded_to_toysi_at=None, rt_state=None, kv_state="docs_sent", toysi_ttn="2045")
+c_, l_, a_ = oa.stage(KV, NOW)
+chk("KV docs_sent (вік 9 діб): не «stalled», підпис KIDDISVIT, без тривоги", c_ == "kv_docs_sent" and "KIDDISVIT" in l_ and "нікуди не передано" not in l_ and a_ is False)
+chk("KV kv_unknown/manual → тривога (навіть старе замовлення)", oa.stage({**KV, "kv_state": "kv_unknown", "kv_error": "x"}, NOW)[2] is True and oa.stage({**KV, "kv_state": "manual"}, NOW)[2] is True)
+chk("KV ttn_created/kv_created — без тривоги", oa.stage({**KV, "kv_state": "ttn_created"}, NOW)[2] is False and oa.stage({**KV, "kv_state": "kv_created"}, NOW)[2] is False)
+chk("KV: скасоване/повернене лишається скасованим/поверненням (kv_state не затирає)", oa.stage({**KV, "cancelled_at": "2026-11-02T10:00:00"}, NOW)[0] == "cancelled" and oa.stage({**KV, "delivery_status": "returned"}, NOW)[0] == "returned")
+chk("без kv_state: прострочене оплачене без форварду → як було («stalled»)", oa.stage({**KV, "kv_state": None, "created_at": "2026-11-10T08:00:00"}, NOW)[0] == "stalled")
+chk("REMOTE_SCRIPT читає kv_state і kv_error", '"kv_state", "kv_error"' in oa.REMOTE_SCRIPT)
+
 srv.shutdown(); oa.fetch = orig
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

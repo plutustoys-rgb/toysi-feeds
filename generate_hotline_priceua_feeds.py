@@ -176,7 +176,7 @@ def _desc(it) -> str:
 # але «приз» і «аналог» лише як ціле слово зі стандартними закінченнями, щоб не зачепити «призначений», «аналоговий».
 _W = r"[а-яіїєґʼ’']*"
 HOTLINE_FORBIDDEN_RX = re.compile(
-    r"\bподарун" + _W
+    r"\bподар(?:ун|ув|уй|уєш|уєм|уєт|уют|ує|ую|ок|ку|ком|ки|кі|ків|оч|ков|ка)" + _W      # корінь «подар»: подарунок, подарує, подарувати, подаруйте, рос. подарок/подарочки (SEO 10.12: п.1.5г забороняє варіанти написання)
     + r"|\bпід\s+ялинк" + _W
     + r"|\bзнижк" + _W
     + r"|\bрозпродаж" + _W
@@ -185,7 +185,7 @@ HOTLINE_FORBIDDEN_RX = re.compile(
     + r"|\bакці(?:я|ї|ю|єю|ям|ями|ях)(?![а-яіїєґ])"
     + r"|\bспеціальн" + _W + r"\s+цін" + _W
     + r"|\bновинк" + _W
-    + r"|\bnew(?![a-z])"
+    + r"|\bnew(?![a-z])(?!\s+(?-i:[A-ZА-ЯІЇЄҐ]))"      # лише окреме рекламне «new»; якщо далі слово з великої літери (New Holland, New Bright, NEW CANNA…) — марка/назва, не чіпаємо (SEO 10.12)
     + r"|\bзамовлен" + _W
     + r"|\bаналог(?:и|ів|ом|ами|ам|ах|у|а|і)?(?![а-яіїєґ\w])"
     + r"|\bприз(?:и|ів|ом|ами|ам|ах|у|а|і)?(?![а-яіїєґ\w])",
@@ -194,13 +194,38 @@ HOTLINE_FORBIDDEN_RX = re.compile(
 _SENT_SPLIT_RX = re.compile(r"(?<=[.!?…])\s+|\s+(?=[A-ZА-ЯІЇЄҐ][a-zа-яіїєґ][^\s.!?:]{0,24}(?:\s[a-zа-яіїєґ][^\s.!?:]{0,19}){0,3}:\s)")
 
 
+# Hotline п.1.5б (SEO 10.12.2026): слова ВЕЛИКИМИ — лише абревіатури й марки. Кириличні слова з ≥4 великих літер у назві й описі → звичайний регістр
+# (з великої — лише на початку речення); винятки — слова з <vendor> та абревіатури зі списку. Латиницю не чіпаємо (серії/моделі = марки; п.1.10).
+_CAPS_RX = re.compile(r"(?<![\wʼ’'])[А-ЯІЇЄҐ][А-ЯІЇЄҐʼ’'\-]{3,}(?![\wʼ’'])")
+_CAPS_KEEP = {"АВЕС"}
+
+
+def decaps_cyr(text: str, vendor: str = "") -> str:
+    keep = set(_CAPS_KEEP) | {w.upper() for w in re.findall(r"[\wʼ’'\-]+", vendor or "")}
+
+    def fix(m):
+        w = m.group(0)
+        if w in keep or len(re.sub(r"[^А-ЯІЇЄҐ]", "", w)) < 4:
+            return w
+        low = w.lower()
+        before = text[:m.start()].rstrip()
+        if not before or before[-1] in ".!?…":
+            return low[0].upper() + low[1:]
+        return low
+    return _CAPS_RX.sub(fix, text)
+
+
+def hotline_name(it) -> str:
+    return decaps_cyr(_name(it), clean_text(it.get("brand")))
+
+
 def hotline_desc(it) -> str:
-    """Опис для фіду Hotline без речень/полів із забороненими словами (HOTLINE_FORBIDDEN_RX). Порожній результат → <description> не пишемо."""
+    """Опис для фіду Hotline без речень/полів із забороненими словами (HOTLINE_FORBIDDEN_RX) і без кириличних слів ВЕЛИКИМИ. Порожній результат → <description> не пишемо."""
     d = _desc(it)
-    if not d or not HOTLINE_FORBIDDEN_RX.search(d):
-        return d
-    parts = [x for x in _SENT_SPLIT_RX.split(d) if x]
-    return " ".join(x for x in parts if not HOTLINE_FORBIDDEN_RX.search(x)).strip()
+    if d and HOTLINE_FORBIDDEN_RX.search(d):
+        parts = [x for x in _SENT_SPLIT_RX.split(d) if x]
+        d = " ".join(x for x in parts if not HOTLINE_FORBIDDEN_RX.search(x)).strip()
+    return decaps_cyr(d, clean_text(it.get("brand"))) if d else d
 
 
 def build_price_ua(items: list, now: datetime | None = None) -> ET.Element:
@@ -270,7 +295,7 @@ def build_hotline(items: list, cmap: dict, now: datetime | None = None, firm_id:
         if it.get("gtin"):
             ET.SubElement(e, "barcode").text = str(it["gtin"])
         ET.SubElement(e, "vendor").text = clean_text(it["brand"])
-        ET.SubElement(e, "name").text = _name(it)
+        ET.SubElement(e, "name").text = hotline_name(it)
         hd = hotline_desc(it)
         if hd:
             ET.SubElement(e, "description").text = hd

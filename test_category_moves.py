@@ -62,6 +62,7 @@ OLD = {
     'rostomiry': ('Ростоміри', ['267253', '194379', '194378']),
     'matematyka': ('Математика', ['201903', '213128', '161107']),
     'naduvni-miachi': ("Надувні м'ячі", ['37009', '294372', '102268']),
+    'antystres-ta-slay-my': ('Антистрес та слайми', ['294466', '303121', '296933']),   # 11.12 (SEO): дублює «Іграшки антистрес», 301 + товари в приймач
 }
 # категорії, які власник вирішив НЕ чіпати (не мають потрапити в мапу переїздів)
 UNTOUCHED = ("Для ванної", "Догляд за волоссям", "Прання та миття посуду", "NEW: ПОБУТОВА ХІМІЯ", "ПАТРІОТИЧНА ТЕМА", "НОВОРІЧНІ ТОВАРИ❄", "Хлопавки", "Фінгерборди")
@@ -306,7 +307,7 @@ def data_and_build_checks():
     moves_raw = json.loads(MOVES_PATH.read_text(encoding="utf-8-sig"))
     moves = {k: v for k, v in moves_raw.items() if not k.startswith("_")}
     chk("category_moves.json: є службовий «_що це» з поясненням", isinstance(moves_raw.get("_що це"), str) and len(moves_raw["_що це"]) > 50)
-    chk("category_moves.json: рівно 22 переїзди, ключі = 22 злиті slug", set(moves) == set(OLD) and len(moves) == 22)
+    chk("category_moves.json: рівно 23 переїзди, ключі = 23 злиті slug", set(moves) == set(OLD) and len(moves) == 23)
     chk("category_moves.json: усі slug [a-z0-9-]{1,200}, старий ≠ приймач, без ланцюжків (приймач не є ключем)",
         all(g.SLUG_RE.fullmatch(k) and isinstance(v, str) and g.SLUG_RE.fullmatch(v) and k != v and v not in moves for k, v in moves.items()))
     chk("slug старих категорій = slugify(назва) збірки", all(bs.slugify(name) == s for s, (name, _ids) in OLD.items()))
@@ -392,7 +393,7 @@ def data_and_build_checks():
         not [l for l in warn_lines if any(re.search(r"'" + re.escape(s) + r"'", l) for s in moves)])
     chk("збірка: жоден із 41 нового запису category_overrides.json не відкинуто", not [i for i in moved_ids if f"'{i}'" in "".join(l for l in err.splitlines() if "category_overrides.json" in l)])
 
-    # генератор на зібраній теці: 22 рядки без попереджень; симулятор веде кожну стару адресу на живий приймач
+    # генератор на зібраній теці: 23 рядки без попереджень; симулятор веде кожну стару адресу на живий приймач
     g.INDEX_FILE = out / "index.json"
     g.CATMOVES_JSON = MOVES_PATH
     g.OUT_FILE_CATMOVES_APACHE = out.parent / (out.name + "_cm.map")
@@ -400,7 +401,7 @@ def data_and_build_checks():
     with contextlib.redirect_stderr(e2), contextlib.redirect_stdout(io.StringIO()):
         rc = g.write_catmoves_map()
     lines = read_map_lines(g.OUT_FILE_CATMOVES_APACHE)
-    chk(f"генератор на зібраному сайті: 22 рядки, без попереджень (rc={rc}, {e2.getvalue()[:200]!r})", rc == 22 and len(lines) == 22 and "УВАГА" not in e2.getvalue())
+    chk(f"генератор на зібраному сайті: 23 рядки, без попереджень (rc={rc}, {e2.getvalue()[:200]!r})", rc == 23 and len(lines) == 23 and "УВАГА" not in e2.getvalue())
     cm = dict(l.split(" ") for l in lines)
     bad_sim = [s for s in moves if simulate(SCRIPT_SRC, f"/category-{s}.html", "", {"catmoved": cm}) != (301, f"/category-{moves[s]}.html")
                or simulate(SCRIPT_SRC, f"/category-{s}_2.html", "", {"catmoved": cm}) != (301, f"/category-{moves[s]}.html")

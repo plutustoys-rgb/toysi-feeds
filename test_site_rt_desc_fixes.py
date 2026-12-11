@@ -68,7 +68,7 @@ e = io.StringIO()
 with contextlib.redirect_stderr(e):
     real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_desc_fixes.json: 7 карток rt-… + 4 картки Toysi (311550, 289270, 252511, 223812), жоден запис не відкинуто", len(real) == 11 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 4)
+chk("справжній rt_desc_fixes.json: 7 карток rt-… + 6 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229), жоден запис не відкинуто", len(real) == 13 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 6)
 SRC = {
     "rt-67599": "зорість.\n\nМіцна основа: Задня стінка виготовлена з щільного картону, що гарантує надійну фіксацію вмісту",
     "rt-58696": "педалей 45 см\n\nДопустиме навантаження За вагою до 50 кг\n\n За віком 3-7 років",
@@ -134,6 +134,13 @@ _o223 = rdf.apply_fixes("223812", _d223)
 chk("223812: у описі й комплектації немає «краб», є восьминіг; речення про шнурок збережено", "краб" not in _o223.lower() and "восьминога" in _o223 and "Восьминіг може рухатися по суші й плавати у воді." in _o223 and "поводочка" in _o223 and "<b>Комплектація:</b> Восьминіг<br/>" in _o223)
 import name_overrides as _no
 chk("name_overrides 223812: «Cute crab» → восьминіг (без «заводний»); рос. поле не чіпається", _no.apply_name_override("223812", 'Заводна іграшка "Cute crab" (бірюзовий)') == 'Іграшка-восьминіг "Octopus" (бірюзовий)' and _no.apply_name_override("223812", "Заводная игрушка", ukr_spelling=False) == "Заводная игрушка")
+# 11.12.2026 (SEO аудит T5): 31323 — на фото зелені Й сірі фігурки; 287229 — опис від іншого варіанта (напис «Слава нації…»), на фото «SUPER STAR»
+_d313 = "<b>Бренд:</b> Colorplast<br/><b>Колір:</b> Зелений<br/><b>Вага з упаковкою:</b> 360 г<br/>"
+_o313 = rdf.apply_fixes("31323", _d313)
+chk("31323: колір «Зелений» → «Зелений, сірий»; бренд не чіпаємо; повторне застосування не множить", _o313 == _d313.replace("Зелений<br/>", "Зелений, сірий<br/>") and "Colorplast" in _o313 and rdf.apply_fixes("31323", _o313) == _o313)
+_d287 = 'Має присоски на лапках. Котик із написом "Слава нації! Смерть ворогам!". Розмір іграшки 30х15х7 см.<br/><b>Бренд:</b> Копиця<br/>'
+_o287 = rdf.apply_fixes("287229", _d287)
+chk("287229: напис «Слава нації…» замінено на «Super Star», решта опису без змін", "Слава нації" not in _o287 and 'Котик із написом "Super Star".' in _o287 and "присоски" in _o287 and "<b>Бренд:</b> Копиця" in _o287)
 _ps = open(os.path.join(HERE, "parser.py"), encoding="utf-8").read()
 chk("parser.fetch_toysi_catalog викликає rt_desc_fixes.apply_fixes для опису (єдина точка для сайту й усіх фідів)", "rt_desc_fixes.apply_fixes(product_id, description)" in _ps and "import rt_desc_fixes" in _ps)
 

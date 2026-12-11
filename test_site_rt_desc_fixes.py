@@ -68,7 +68,7 @@ e = io.StringIO()
 with contextlib.redirect_stderr(e):
     real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_desc_fixes.json: 7 карток rt-… + 3 картки Toysi (311550, 289270, 252511), жоден запис не відкинуто", len(real) == 10 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 3)
+chk("справжній rt_desc_fixes.json: 7 карток rt-… + 4 картки Toysi (311550, 289270, 252511, 223812), жоден запис не відкинуто", len(real) == 11 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 4)
 SRC = {
     "rt-67599": "зорість.\n\nМіцна основа: Задня стінка виготовлена з щільного картону, що гарантує надійну фіксацію вмісту",
     "rt-58696": "педалей 45 см\n\nДопустиме навантаження За вагою до 50 кг\n\n За віком 3-7 років",
@@ -120,15 +120,20 @@ with tempfile.TemporaryDirectory() as _d:
     chk("валідація id: «0123» і «abc» відкинуто, числовий 311550 прийнято", list(_fx) == ["311550"])
 rdf.FIX_FILE = REAL
 rdf.load_fixes()
-# 11.12.2026 (SEO аудит D1/D2): вік слайму 289270 (на етикетці 8+) і помилкові габарити 252511 — з живого опису meta_feed
-_d289 = 'Бренд: Strateg Вік: 3 роки Упаковка: Баночка Колір: Різнобарв\'я'
-_d252 = 'Вага з упаковкою: 68 г Габарити в упаковці: 35 x 175 x 3 см Країна виробник: Китай'
-chk("289270: «Вік: 3 роки» → «Вік: 8 років», решта опису без змін", rdf.apply_fixes("289270", _d289) == _d289.replace("Вік: 3 роки", "Вік: 8 років") and "8 років" in rdf.apply_fixes("289270", _d289))
-chk("289270: ідемпотентно (повторне застосування не міняє)", rdf.apply_fixes("289270", rdf.apply_fixes("289270", _d289)) == rdf.apply_fixes("289270", _d289))
+# 11.12.2026 (SEO аудит D1/D2): СИРИЙ формат Toysi (<b>Мітка:</b> значення<br/>) — як у toysi_catalog_cache.json (252511 — реальний фрагмент)
+_d289 = "Слайм.<br/><br/><b>Бренд:</b> Strateg<br/><b>Вік:</b> 3 роки<br/><b>Упаковка:</b> Баночка<br/>"
+_d252 = "<b>Вага з упаковкою:</b> 68 г<br/><b>Габарити в упаковці:</b> 35 x 175 x 3 см<br/><b>Країна виробник:</b> Китай<br/>"
+_o289 = rdf.apply_fixes("289270", _d289)
+chk("289270: «<b>Вік:</b> 3 роки» → «8 років», решта без змін; ідемпотентно", _o289 == _d289.replace("3 роки", "8 років") and rdf.apply_fixes("289270", _o289) == _o289)
 _o252 = rdf.apply_fixes("252511", _d252)
-chk("252511: помилковий рядок габаритів прибрано, вага й країна лишились", "175" not in _o252 and "Габарити" not in _o252 and "68 г" in _o252 and "Країна виробник: Китай" in _o252)
+chk("252511: рядок габаритів прибрано разом із <br/>, вага й країна лишились", "175" not in _o252 and "Габарити" not in _o252 and "<b>Вага з упаковкою:</b> 68 г<br/><b>Країна" in _o252)
+_d223 = ("Оригінальна заводна іграшка-каталка у вигляді краба, з яким можна грати різними способами. За допомогою коліщатків краб пересувається боком, забавно пересуваючи лапки. "
+         "Іграшку можна рухати як руками, так і прикріпивши її до спеціального поводочка, який є в комплекті. Також краба можна завести за допомогою важеля у нього на спині – тоді іграшка пересуватиметься самостійно.<br/>"
+         "<b>Комплектація:</b> Заводний краб<br/>")
+_o223 = rdf.apply_fixes("223812", _d223)
+chk("223812: у описі й комплектації немає «краб», є восьминіг; речення про шнурок збережено", "краб" not in _o223.lower() and "восьминога" in _o223 and "Восьминіг може рухатися по суші й плавати у воді." in _o223 and "поводочка" in _o223 and "<b>Комплектація:</b> Восьминіг<br/>" in _o223)
 import name_overrides as _no
-chk("name_overrides 223812: «Cute crab» → восьминіг; рос. поле не чіпається", _no.apply_name_override("223812", 'Заводна іграшка "Cute crab" (бірюзовий)') == 'Заводний восьминіг "Octopus" (бірюзовий)' and _no.apply_name_override("223812", "Заводная игрушка", ukr_spelling=False) == "Заводная игрушка")
+chk("name_overrides 223812: «Cute crab» → восьминіг (без «заводний»); рос. поле не чіпається", _no.apply_name_override("223812", 'Заводна іграшка "Cute crab" (бірюзовий)') == 'Іграшка-восьминіг "Octopus" (бірюзовий)' and _no.apply_name_override("223812", "Заводная игрушка", ukr_spelling=False) == "Заводная игрушка")
 _ps = open(os.path.join(HERE, "parser.py"), encoding="utf-8").read()
 chk("parser.fetch_toysi_catalog викликає rt_desc_fixes.apply_fixes для опису (єдина точка для сайту й усіх фідів)", "rt_desc_fixes.apply_fixes(product_id, description)" in _ps and "import rt_desc_fixes" in _ps)
 

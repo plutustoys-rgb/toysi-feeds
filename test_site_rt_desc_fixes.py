@@ -68,7 +68,7 @@ e = io.StringIO()
 with contextlib.redirect_stderr(e):
     real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_desc_fixes.json: 7 карток rt-… + 8 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229, 252510, 177885, 268077), жоден запис не відкинуто", len(real) == 16 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 9)
+chk("справжній rt_desc_fixes.json: 7 карток rt-… + 8 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229, 252510, 177885, 268077, 310464), жоден запис не відкинуто", len(real) == 17 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 10)
 SRC = {
     "rt-67599": "зорість.\n\nМіцна основа: Задня стінка виготовлена з щільного картону, що гарантує надійну фіксацію вмісту",
     "rt-58696": "педалей 45 см\n\nДопустиме навантаження За вагою до 50 кг\n\n За віком 3-7 років",
@@ -152,6 +152,10 @@ chk("177885: «Блакатний» → «Блакитний»; ідемпоте
 _d268 = "<b>Упаковка:</b> Коробка<br/><b>Колір:</b> Синіій<br/><b>Тип ел-тів живлення:</b> батарейки<br/>"
 _o268 = rdf.apply_fixes("268077", _d268)
 chk("268077: «Синіій» → «Синій»; ідемпотентно", _o268 == _d268.replace("Синіій", "Синій") and rdf.apply_fixes("268077", _o268) == _o268)
+# 11.12.2026 (SEO): 310464 — «Вік: 10 років» хибно; на коробці «4+», в описі «від 4 років» (фото звірено Кодом)
+_d310 = "Підходить від 4 років.<br/><b>Вік:</b> 10 років<br/><b>Упаковка:</b> Коробка<br/>"
+_o310 = rdf.apply_fixes("310464", _d310)
+chk("310464: «Вік: 10 років» → «4 роки», опис «від 4 років» не чіпаємо; ідемпотентно", _o310 == _d310.replace("10 років", "4 роки") and rdf.apply_fixes("310464", _o310) == _o310)
 _ps = open(os.path.join(HERE, "parser.py"), encoding="utf-8").read()
 chk("parser.fetch_toysi_catalog викликає rt_desc_fixes.apply_fixes для опису (єдина точка для сайту й усіх фідів)", "rt_desc_fixes.apply_fixes(product_id, description)" in _ps and "import rt_desc_fixes" in _ps)
 

@@ -68,7 +68,7 @@ e = io.StringIO()
 with contextlib.redirect_stderr(e):
     real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_desc_fixes.json: 7 карток rt-… + 6 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229), жоден запис не відкинуто", len(real) == 13 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 6)
+chk("справжній rt_desc_fixes.json: 7 карток rt-… + 8 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229, 252510, 177885), жоден запис не відкинуто", len(real) == 15 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 8)
 SRC = {
     "rt-67599": "зорість.\n\nМіцна основа: Задня стінка виготовлена з щільного картону, що гарантує надійну фіксацію вмісту",
     "rt-58696": "педалей 45 см\n\nДопустиме навантаження За вагою до 50 кг\n\n За віком 3-7 років",
@@ -141,6 +141,13 @@ chk("31323: колір «Зелений» → «Зелений, сірий»; б
 _d287 = 'Має присоски на лапках. Котик із написом "Слава нації! Смерть ворогам!". Розмір іграшки 30х15х7 см.<br/><b>Бренд:</b> Копиця<br/>'
 _o287 = rdf.apply_fixes("287229", _d287)
 chk("287229: напис «Слава нації…» замінено на «Super Star», решта опису без змін", "Слава нації" not in _o287 and 'Котик із написом "Super Star".' in _o287 and "присоски" in _o287 and "<b>Бренд:</b> Копиця" in _o287)
+# 11.12.2026 (SEO аудит): 252510 — той самий хибний рядок габаритів, що 252511; 177885 — «Блакатний» → «Блакитний» (сирі рядки з toysi_catalog_cache.json)
+_d252b = "<b>Вага з упаковкою:</b> 68 г<br/><b>Габарити в упаковці:</b> 35 x 175 x 3 см<br/><b>Країна виробник:</b> Китай<br/>"
+_o252b = rdf.apply_fixes("252510", _d252b)
+chk("252510: рядок габаритів прибрано, решта на місці", _o252b == "<b>Вага з упаковкою:</b> 68 г<br/><b>Країна виробник:</b> Китай<br/>")
+_d177 = "<b>Упаковка:</b> Коробка<br/><b>Колір:</b> Блакатний<br/><b>Тип ел-тів живлення:</b> Батарейки (АА)<br/>"
+_o177 = rdf.apply_fixes("177885", _d177)
+chk("177885: «Блакатний» → «Блакитний»; ідемпотентно", _o177 == _d177.replace("Блакатний", "Блакитний") and rdf.apply_fixes("177885", _o177) == _o177)
 _ps = open(os.path.join(HERE, "parser.py"), encoding="utf-8").read()
 chk("parser.fetch_toysi_catalog викликає rt_desc_fixes.apply_fixes для опису (єдина точка для сайту й усіх фідів)", "rt_desc_fixes.apply_fixes(product_id, description)" in _ps and "import rt_desc_fixes" in _ps)
 

@@ -475,6 +475,10 @@ def test_match_rules():
            all(emm.code_is_weak(x) for x in ("999-3", "3896-5", "КП-005"))
            and not any(emm.code_is_weak(x) for x in ("10696", "HW54906", "6308EBLR-4", "KHO6663"))
            and not emm.code_is_weak("9802", marked=True))
+    r = best([O(1, "Дошка двостороння LimoToy MD 0815C")], [C("a", "Дошка двостороння LimoToy MD 0815", "Limo Toy")])
+    _check("варіант з іншою буквою коду (MD 0815C ↔ MD 0815) → НЕ confirmed", "1" not in r or r["1"]["confidence"] != "confirmed")
+    r = best([O(1, "Фрісбі Battat BX1354Z")], [C("a", "Фрісбі Battat BX1354Z-ks", "Battat")])
+    _check("службовий суфікс -ks не заважає збігу коду", r["1"]["confidence"] == "confirmed")
     r = best([O(1, "Автомодель Ferrari SF-24 (1:24)")], [C("a", "Конструктор LEGO Speed Champions Ferrari SF-24", "LEGO")])
     _check("слабкий код SF-24 між різними типами товарів → не вживається", "1" not in r or r["1"]["confidence"] == "unsure")
     # кілька продавців

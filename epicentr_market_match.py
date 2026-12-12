@@ -308,15 +308,26 @@ def _w(tokens, keys):
 
 
 def _keys_equal(ko, kc):
-    """Коди однакові, або один = інший + суфікс з ≤2 літер (BX1354Z ↔ BX1354Z-ks, SON2010J ↔ SON2010J-ks)."""
+    """Коди однакові, або один = інший + службовий суфікс «-ks» (BX1354Z ↔ BX1354Z-ks, SON2010J ↔ SON2010J-ks); інша буква = інший варіант (MD 0815C ≠ MD 0815)."""
     if ko & kc:
         return True
     for a in ko:
         for b in kc:
             if len(a) >= 5 and a != b:
                 short, long_ = (a, b) if len(a) < len(b) else (b, a)
-                if len(short) >= 5 and long_.startswith(short) and re.fullmatch(r"[a-z]{1,2}", long_[len(short):]):
+                if len(short) >= 5 and long_.startswith(short) and long_[len(short):] == "ks":
                     return True
+    return False
+
+
+def _letter_variant(ko, kc):
+    """Той самий код, але в одного додано 1–2 літери (MD 0815C ↔ MD 0815): це інший варіант товару."""
+    for a in ko:
+        for b in kc:
+            short, long_ = (a, b) if len(a) < len(b) else (b, a)
+            if len(short) >= 5 and a != b and long_.startswith(short) and re.fullmatch(r"[a-z]{1,2}", long_[len(short):]) \
+                    and long_[len(short):] != "ks":
+                return True
     return False
 
 
@@ -363,7 +374,7 @@ def compare(o, c, brand_lexicon_present=None):
                 for kc in c.keys:
                     so = {_code_shape(x) for x in ko}
                     sc = {_code_shape(x) for x in kc}
-                    if so & sc:
+                    if so & sc or _letter_variant(ko, kc):
                         code_conflict = True
     # кількості
     qty_conflict = False

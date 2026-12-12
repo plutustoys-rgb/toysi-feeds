@@ -119,9 +119,12 @@ r = hc.check_tasks(ctx(tasks=lambda: tasks))
 chk("задачі: 0/running/ще не запускалась — тихо; помилка — warn; Disabled — info; Keepalive — owner", ids(r) == {"task:fail:PlutusToys_C", "task:fail:PlutusToys_EvaCabinetKeepalive", "task:disabled:PlutusToys_D"}
     and [i for i in r if i["id"].endswith("Keepalive")][0]["owner"] and not [i for i in r if i["id"].endswith("_C")][0]["owner"])
 
+r = hc.check_tasks(ctx(tasks=lambda: [{"n": "PlutusToys_PanelAutostart", "s": "Running", "r": 2147946720}, {"n": "PlutusToys_Z", "s": "Ready", "r": 2147946721}]))
+chk("0x800710E0 (IgnoreNew: повторний запуск пропущено, процес живий) — не збій; сусідній невідомий код — збій", ids(r) == {"task:fail:PlutusToys_Z"})
+
 r = hc.check_tasks(ctx(tasks=lambda: [{"n": "PlutusToys_AgentWatch", "s": "Disabled", "r": 0}, {"n": "PlutusToys_Nova", "s": "Disabled", "r": 0}]))
 chk("навмисно вимкнені (реєстр SYSTEM_MAP local_tasks_disabled) мовчать, інші вимкнені — info", ids(r) == {"task:disabled:PlutusToys_Nova"}
-    and {"PlutusToys_AgentWatch", "PlutusToys_SellerWatchdog", "PlutusToys_BackupCoworkToVps"} <= hc.intentionally_disabled())
+    and {"PlutusToys_AgentWatch", "PlutusToys_SellerWatchdog"} <= hc.intentionally_disabled() and "PlutusToys_BackupCoworkToVps" not in hc.intentionally_disabled())   # BackupCoworkToVps увімкнено власником 29.11.2026 (SYSTEM_MAP.md:164) — більше не в «навмисно вимкнених»
 
 # --- критичний календар ---
 crit = {"generated_at": iso(0.1), "events": [{"id": "x", "name": "NovaPay", "state": "critical", "detail": "прострочено", "renewal": "перелогінитись", "blocks": "зупиняє звірку"},

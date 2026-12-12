@@ -653,8 +653,10 @@ def convert_epicentr_order(order: dict) -> dict:
        (normalize_order його відкидає; для показу в Telegram потрібна колонка — див. план).
     8. Повна адреса (вулиця/будинок) для НП-відділення не потрібна; для courier_delivery/mwl+
        поля house/street/zipCode є, але ці перевізники не підтримуються.
-    Статус завжди "new" (як EVA); скасування перед форвардом перевіряє окремий крок через
-    get_order → statusCode/cancel (epicentr_status/epicentr_cancelled)."""
+    Статус завжди "new" (як EVA), АЛЕ якщо statusCode≠«new» або є cancel — додається manual_reason
+    (замовлення не нове/скасоване); так само для ціни позиції ≤0/відсутньої і порожнього sku.
+    Скасування перед форвардом додатково перевіряє окремий крок через get_order → statusCode/cancel
+    (epicentr_status/epicentr_cancelled)."""
     address = order.get("address") if isinstance(order.get("address"), dict) else {}
     shipment = address.get("shipment") if isinstance(address.get("shipment"), dict) else {}
     recipient = address.get("recipient") if isinstance(address.get("recipient"), dict) else {}
@@ -684,6 +686,12 @@ def convert_epicentr_order(order: dict) -> dict:
     pay_provider = _clean(shipment.get("paymentProvider"))
     payment_method = _COD if pay_provider == "pay_on_delivery" else _PREPAID
 
+    # статус: конвертер не вирішує, чи можна форвардити, але скасоване/не-нове замовлення не має
+    # виглядати «безпечним» (аудит PR #2759, прогалина б). Нове = statusCode «new» і cancel порожнє.
+    status_code = _clean(order.get("statusCode"))
+    if status_code != "new" or order.get("cancel") is not None:
+        reasons.append(f"замовлення не нове або скасоване (statusCode={status_code!r}, cancel={'так' if order.get('cancel') is not None else 'ні'}) — не форвардити без перевірки")
+
     # адреса
     np_branch = _epicentr_branch_text(order)
     if not np_branch:
@@ -706,6 +714,12 @@ def convert_epicentr_order(order: dict) -> dict:
             price = float(it.get("price") or 0)
         except (TypeError, ValueError):
             price = 0.0
+        if price <= 0:
+            # ціна позиції — основа накладеного платежу (order_router рахує Σ price*qty): 0/відсутня
+            # не має мовчки йти далі як «безпечне» значення (аудит PR #2759, прогалина а)
+            reasons.append(f"позиція {_clean(it.get('sku'))!r}: ціна відсутня або ≤0 ({it.get('price')!r}) — перевірити вручну")
+        if not _clean(it.get("sku")):
+            reasons.append(f"позиція {_clean(it.get('title'))!r}: порожній sku (артикул) — код Toysi невідомий")   # прогалина в
         items.append({
             "toysi_code": _clean(it.get("sku")),
             "name": _clean(it.get("title")),

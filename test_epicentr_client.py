@@ -622,6 +622,30 @@ def test_convert():
     q["items"][0]["quantity"] = 1.5
     _check("нецілий quantity → manual_reason", ec.convert_epicentr_order(q)["manual_reason"] is not None)
 
+    # аудит PR #2759: ціна ≤0/відсутня, порожній sku, не-нове/скасоване замовлення
+    base = ec.convert_epicentr_order(order_fixture())
+    _check("еталонне замовлення без manual_reason (контроль)", base["manual_reason"] is None)
+    for bad in (None, 0, -5, "abc"):
+        q = order_fixture()
+        q["items"][0]["price"] = bad
+        r = ec.convert_epicentr_order(q)
+        _check(f"ціна {bad!r} → manual_reason", "ціна" in (r["manual_reason"] or ""))
+    q = order_fixture()
+    q["items"][0]["sku"] = ""
+    _check("порожній sku → manual_reason", "sku" in (ec.convert_epicentr_order(q)["manual_reason"] or ""))
+    q = order_fixture()
+    q["statusCode"] = "canceled"
+    _check("statusCode=canceled → manual_reason", "не нове" in (ec.convert_epicentr_order(q)["manual_reason"] or ""))
+    q = order_fixture()
+    q["statusCode"] = "confirmed"
+    _check("statusCode=confirmed (не new) → manual_reason", "не нове" in (ec.convert_epicentr_order(q)["manual_reason"] or ""))
+    q = order_fixture()
+    q["cancel"] = {"reason": "x"}
+    _check("cancel заповнене → manual_reason", "не нове" in (ec.convert_epicentr_order(q)["manual_reason"] or ""))
+    q = order_fixture()
+    del q["statusCode"]
+    _check("statusCode відсутній → manual_reason", "не нове" in (ec.convert_epicentr_order(q)["manual_reason"] or ""))
+
     # порожні items
     e = order_fixture()
     e["items"] = []

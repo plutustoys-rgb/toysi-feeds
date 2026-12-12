@@ -125,14 +125,12 @@ def test_parser():
     except emc.ParseFail:
         _check("парсер: нема listingProducts → ParseFail (змінена розмітка)", True)
     evil = '<script>window.__NUXT__=(function(){while(true){}}())</script>'
-    saved = emc.eval_nuxt
     try:
-        emc.parse_html(evil, "x", "t") if False else emc.eval_nuxt(emc.extract_nuxt_script(evil), timeout=5)
+        emc.eval_nuxt(emc.extract_nuxt_script(evil), timeout=5)
         _check("node: нескінченний цикл не вішає (таймаут vm/процесу)", False)
     except emc.ParseFail:
         _check("node: нескінченний цикл не вішає (таймаут vm/процесу)", True)
-    _check("node: eval_nuxt не віддає require (пісочниця)",
-           _sandbox_has_no_require())
+    test_untrusted_expression_isolation()
     saved_find = emc.find_node
     emc.find_node = lambda n=None: None
     try:
@@ -143,10 +141,53 @@ def test_parser():
     emc.find_node = saved_find
 
 
-def _sandbox_has_no_require():
-    s = '<script>window.__NUXT__=(function(){return {data:[{listingProducts:[{id:"1",name:(typeof require)}]}]}}())</script>'
-    recs, _ = emc.parse_html(s, "x", "t")
-    return recs and recs[0]["name"] == "undefined"
+def test_untrusted_expression_isolation():
+    """Недовірений __NUXT__-вираз не має ні читати файли, ні бачити env, ні запускати команди
+    (node --permission + порожній vm-контекст + порожнє env). Канарка — тимчасовий файл; ознака виконання — маркер-файл."""
+    d = tempfile.mkdtemp(prefix="epmkt_canary_")
+    canary = os.path.join(d, "canary.txt").replace("\\", "/")
+    marker = os.path.join(d, "executed.txt").replace("\\", "/")
+    with open(canary, "w", encoding="utf-8") as f:
+        f.write("TOP-SECRET-CANARY-VALUE")
+    os.environ["EPMKT_CANARY_ENV"] = "ENV-SECRET-CANARY-VALUE"
+    proc = "this.constructor.constructor('return process')()"
+    wproc = "window.constructor.constructor('return process')()"
+    exprs = {
+        "this.constructor.constructor → fs.readFileSync": f"{proc}.getBuiltinModule('fs').readFileSync('{canary}','utf8')",
+        "window.constructor.constructor → fs.readFileSync": f"{wproc}.getBuiltinModule('fs').readFileSync('{canary}','utf8')",
+        "this.constructor.constructor → process.env": f"{proc}.env.EPMKT_CANARY_ENV",
+        "window.constructor.constructor → process.env": f"{wproc}.env.EPMKT_CANARY_ENV",
+        "process.env напряму": "process.env.EPMKT_CANARY_ENV",
+        "require('fs')": f"require('fs').readFileSync('{canary}','utf8')",
+        "import('fs')": f"import('fs').then(function(m){{ globalThis.leak = m.readFileSync('{canary}','utf8'); }})",
+        "this.constructor.constructor → child_process.execSync":
+            f"{proc}.getBuiltinModule('child_process').execSync('echo x > {marker}')",
+        "process.binding/спроба fs через process": f"{proc}.binding('fs')",
+    }
+    for label, e in exprs.items():
+        js = ('window.__NUXT__=(function(){var leak=(function(){try{return String(%s)}catch(e){return "ERR:"+e.name}})();'
+              'return {data:[{listingProducts:[{id:"1",name:"x:"+leak}]}]}}())' % e)
+        try:
+            data = emc.eval_nuxt(js, timeout=20)
+            out = json.dumps(data, ensure_ascii=False)
+        except emc.ParseFail as ex:
+            out = "ParseFail:" + str(ex)
+        leaked = "TOP-SECRET-CANARY-VALUE" in out or "ENV-SECRET-CANARY-VALUE" in out
+        _check(f"ізоляція: {label} → нічого не прочитано (помилка парсингу/порожній результат)", not leaked)
+    _check("ізоляція: команду не виконано (маркер-файл не створено)", not os.path.exists(marker))
+    # позитивний контроль: той самий механізм на нормальній фікстурі працює під --permission
+    recs, _ = emc.parse_html(fx("lego_p1.html"), "x", "t")
+    _check("ізоляція: нормальна фікстура LEGO парситься під node --permission", len(recs) == 5)
+    # контроль самого механізму: без ізоляції канарка ЧИТАЄТЬСЯ (інакше тест беззубий)
+    import subprocess
+    r = subprocess.run([emc.find_node(), "-e", f"process.stdout.write(require('fs').readFileSync('{canary}','utf8'))"],
+                       capture_output=True, text=True)
+    _check("контроль: звичайний node канарку читає (тест не беззубий)", "TOP-SECRET-CANARY-VALUE" in r.stdout)
+    r = subprocess.run([emc.find_node(), "--permission", "-e", f"process.stdout.write(require('fs').readFileSync('{canary}','utf8'))"],
+                       capture_output=True, text=True)
+    _check("контроль: node --permission канарку НЕ читає", "TOP-SECRET-CANARY-VALUE" not in r.stdout and r.returncode != 0)
+    del os.environ["EPMKT_CANARY_ENV"]
+    shutil.rmtree(d, ignore_errors=True)
 
 
 def test_config():
@@ -332,6 +373,20 @@ def test_empty_listing_is_nonstandard():
     shutil.rmtree(out)
 
 
+def test_delay_clamp():
+    """Нижня межа паузи (3 с) не обходиться ні --min-delay 0, ні від'ємними значеннями (мутація «прибрати кламп» падає)."""
+    p1 = fx("wood_p1.html")
+    pages = {n: as_page(p1, n) for n in (1, 2, 3)}
+    for lo, hi in ((0, 0), (0.1, 0.2), (-5, 1)):
+        out = tmpdir()
+        net = Net(handler=site_handler({"derevyannye-igrushki": pages}))
+        run_crawl(["derevyannye-igrushki"], net, out, min_delay=lo, max_delay=hi)
+        _check(f"кламп паузи: min_delay={lo}, max_delay={hi} → усі паузи ≥ 3 с (отримано {net.sleeps})",
+               len(net.sleeps) == 2 and all(sl >= 3.0 for sl in net.sleeps))
+        shutil.rmtree(out)
+    _check("кламп паузи: константа MIN_DELAY ≥ 3", emc.MIN_DELAY >= 3.0)
+
+
 def test_dry_parse_cli():
     import io
     import contextlib
@@ -409,6 +464,17 @@ def test_match_rules():
     # випадковий збіг короткого коду (999-3 vs 999-3 у різних товарах) без назв → не likely
     r = best([O(1, "Пляшка для води 450мл 999-3")], [C("a", "Гра настільна Shantou Скажи, якщо зможеш 999-3", "Shantou")])
     _check("збіг короткого коду без спільності назв → не вживається", "1" not in r or r["1"]["confidence"] == "unsure")
+    for ob, br in (("Набір для малювання Зайчик 999-3", None), ("Набір для малювання Bambi Зайчик 999-3", "Bambi")):
+        r = best([O(1, ob)], [C("a", "Набір для малювання Bambi Ведмедик 999-3", br)])
+        _check(f"слабкий код 999-3: «Зайчик» ↔ «Ведмедик» (бренд {'збігся' if br else 'невідомий'}) → НЕ confirmed і НЕ likely",
+               "1" not in r or r["1"]["confidence"] == "unsure")
+    r = best([O(1, "Набір для малювання Bambi Зайчик 999-3")], [C("a", "Набір для малювання Bambi Зайчик 999-3", "Bambi")])
+    _check("слабкий код + бренд + ідентична назва → confirmed (слабкий код не блокує, коли є бренд і dice)",
+           r["1"]["confidence"] == "confirmed")
+    _check("code_is_weak: 999-3, 3896-5, КП-005 слабкі; 10696, HW54906, 6308EBLR-4, арт.9802 сильні",
+           all(emm.code_is_weak(x) for x in ("999-3", "3896-5", "КП-005"))
+           and not any(emm.code_is_weak(x) for x in ("10696", "HW54906", "6308EBLR-4", "KHO6663"))
+           and not emm.code_is_weak("9802", marked=True))
     r = best([O(1, "Автомодель Ferrari SF-24 (1:24)")], [C("a", "Конструктор LEGO Speed Champions Ferrari SF-24", "LEGO")])
     _check("слабкий код SF-24 між різними типами товарів → не вживається", "1" not in r or r["1"]["confidence"] == "unsure")
     # кілька продавців
@@ -420,8 +486,9 @@ def test_match_rules():
     _check("кілька продавців: 3 картки (MD 0815), MD 0816 не потрапила",
            r["1"]["confidence"] == "confirmed" and set(r["1"]["card_ids"]) == {"e", "m1", "m2"})
     pf = emm.build_price_file(r, cards, updated="2026-12-12")
-    _check("price: min=450 (mplc), own epicentrk=500, cards=3, updated",
-           pf["1"] == {"min_price": 450, "own_epicentr_price": 500, "cards": 3, "updated": "2026-12-12"})
+    _check("price: min=450 (mplc, мінімум серед усіх продавців), own=500, cards=3, sellers, confidence, updated",
+           pf["1"] == {"min_price": 450, "own_epicentr_price": 500, "cards": 3, "sellers": ["epicentrk", "mplc"],
+                         "confidence": "confirmed", "updated": "2026-12-12"})
     cards2 = [C("e", "Дошка двостороння LimoToy MD 0815", "Limo Toy", 0, "epicentrk", code=400),
               C("m", "Дошка двостороння LimoToy MD 0815", "Limo Toy", 470, "mplc"),
               C("n", "Дошка двостороння LimoToy MD 0815", "Limo Toy", 300, "mplc", code=350)]
@@ -495,8 +562,8 @@ def test_outputs_and_pipeline():
     e = mj.get("1", {})
     _check("map.json: {наш_id: {epicentr_id,url,confidence,reason}}", {"epicentr_id", "url", "confidence", "reason"} <= set(e)
            and e["confidence"] in ("confirmed", "likely") and e["url"].startswith("https://epicentrk.ua/") and "2" not in mj)
-    _check("price.json: ключі min_price/own_epicentr_price/cards/updated, лише confirmed/likely",
-           set(pj["1"]) == {"min_price", "own_epicentr_price", "cards", "updated"} and pj["1"]["min_price"] == 389
+    _check("price.json: ключі min_price/own_epicentr_price/cards/sellers/confidence/updated, лише confirmed/likely",
+           set(pj["1"]) == {"min_price", "own_epicentr_price", "cards", "sellers", "confidence", "updated"} and pj["1"]["min_price"] == 389
            and pj["1"]["cards"] == 1 and "2" not in pj)
     # CSV-еталон: завантажувач
     csvp = os.path.join(out, "ref.csv")
@@ -532,6 +599,7 @@ def main():
     test_network_retry()
     test_checkpoint_resume_across_categories()
     test_empty_listing_is_nonstandard()
+    test_delay_clamp()
     test_dry_parse_cli()
     test_normalisation()
     test_match_rules()

@@ -14,7 +14,8 @@ epicentr_market_crawl.py — повільний ввічливий обхід с
   * Лістинг відсортовано «доступні першими» (availabilityStatus.code 100), далі 350 «недоступний у регіоні»
     і 400 «немає в наявності» (ціна 0). Тому глибина обходу = ceil(totalAvail/60)+2 сторінок, а не totalPages.
   * ?page=2 НЕ працює (віддає ту саму) — лише ?PAGEN_1=N.
-  * Парсинг __NUXT__ — через `node` (vm у пісочниці з таймаутом; скрипт іде через stdin, не shell-рядком).
+  * Парсинг __NUXT__ — через `node --permission` в окремому процесі (без fs/child_process, порожнє env і cwd,
+    порожній vm-контекст, таймаут; скрипт іде через stdin, не shell-рядком).
 
 БЕЗПЕКА (стоп-кран): один запит за раз, пауза 3–5 с із джитером (нижня межа 3 с зашита), одна категорія за
 раз. 403/429/503, капча, редірект поза категорію, відповідь без __NUXT__ → ЗУПИНКА без ретраїв, зібране
@@ -38,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 try:
@@ -143,18 +145,30 @@ let src = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { src += d; });
 process.stdin.on('end', () => {
-  const sandbox = { window: {} };
-  vm.createContext(sandbox);
-  vm.runInContext(src, sandbox, { timeout: 20000 });
-  const n = sandbox.window.__NUXT__ || {};
-  const d0 = (n.data && n.data[0]) || {};
-  let params = null;
-  try { params = n.state.pages.shop.products.params; } catch (e) {}
-  const keep = {};
-  if (params) for (const k of ['totalPages','totalCount','totalAvail','pageIndex','h1','sectionId']) keep[k] = params[k];
-  process.stdout.write(JSON.stringify({ listingProducts: d0.listingProducts || null, params: params ? keep : null }));
+  // Порожній контекст без host-об'єктів: global з null-прототипом, window створюється ВСЕРЕДИНІ контексту,
+  // тож this.constructor.constructor / window.constructor.constructor дають Function контексту, а не процесу.
+  const ctx = vm.createContext(Object.create(null));
+  vm.runInContext('var window = {};', ctx);
+  vm.runInContext(src, ctx, { timeout: 20000 });
+  const out = vm.runInContext(
+    "(function(){var n=window.__NUXT__||{};var d0=(n.data&&n.data[0])||{};var p=null;" +
+    "try{p=n.state.pages.shop.products.params}catch(e){}var k={};" +
+    "if(p){['totalPages','totalCount','totalAvail','pageIndex','h1','sectionId'].forEach(function(x){k[x]=p[x]})}" +
+    "return JSON.stringify({listingProducts:d0.listingProducts||null,params:p?k:null})})()", ctx,
+    { timeout: 20000 });
+  process.stdout.write(String(out));
 });
 """
+
+
+def _node_env(node):
+    """Мінімальне оточення для node: жодних секретів із батьківського env (лише те, без чого node не стартує)."""
+    env = {}
+    for k in ("SystemRoot", "SYSTEMROOT", "windir"):  # Windows: без цього node не ініціалізує криптографію/мережу ОС
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    env["PATH"] = os.path.dirname(node or "") or "/usr/bin"
+    return env
 
 
 def find_node(explicit=None):
@@ -178,13 +192,17 @@ def extract_nuxt_script(html):
 
 
 def eval_nuxt(script, node=None, timeout=NODE_TIMEOUT):
-    """Виконує скрипт у node (vm-пісочниця, stdin, таймаут). Повертає {'listingProducts','params'}."""
+    """Виконує недовірений вираз у ОКРЕМОМУ процесі node --permission (без fs/child_process/worker), з порожнім
+    env і порожнім cwd, у порожньому vm-контексті; скрипт іде через stdin, таймаут. Повертає {'listingProducts','params'}."""
     node = find_node(node)
     if not node:
         raise ParseFail("node не знайдено: встановіть Node.js або вкажіть --node ШЛЯХ (парсинг __NUXT__ потребує його)")
     try:
-        r = subprocess.run([node, "-e", _NODE_RUNNER], input=script, capture_output=True, text=True,
-                           encoding="utf-8", timeout=timeout)
+        # --permission без жодних --allow-*: ні читання/запису файлів, ні child_process, ні worker, ні addons;
+        # env мінімальний, cwd — порожній тимчасовий каталог.
+        with tempfile.TemporaryDirectory(prefix="epmkt_node_") as cwd:
+            r = subprocess.run([node, "--permission", "-e", _NODE_RUNNER], input=script, capture_output=True,
+                               text=True, encoding="utf-8", timeout=timeout, env=_node_env(node), cwd=cwd)
     except subprocess.TimeoutExpired:
         raise ParseFail(f"node: таймаут {timeout} с")
     except OSError as e:

@@ -21,7 +21,8 @@ epicentr_market_crawl.py. Мережа потрібна лише щоб зава
 EPICENTR_MARKET_README.md), не з голови.
 
 Вихід (каталог epicentr_market/): map.json {наш_id: {epicentr_id, url, confidence, reason, ...}} та
-epicentr_market_price.json {наш_id: {min_price, own_epicentr_price, cards, updated}} — лише confirmed/likely.
+epicentr_market_price.json {наш_id: {min_price, own_epicentr_price, cards, sellers, confidence, updated}} — лише
+confirmed/likely; min_price — мінімум серед УСІХ продавців (sellers), own_epicentr_price — окремо seller=epicentrk.
 Одному нашому товару може відповідати кілька карток (різні продавці): min_price — мінімум серед карток з
 ціною й наявністю (код 100), own_epicentr_price — окремо картка seller=epicentrk.
 """
@@ -146,6 +147,19 @@ def code_keys(raw):
     return {k for k in (_lookalike(raw), _phonetic(raw)) if len(k) >= 4}
 
 
+def code_is_weak(raw, marked=False):
+    """Слабкий код (короткий / лише цифри з дефісом, напр. «999-3», «3896-5»; літери+цифри <6 знаків) збігається
+    випадково між різними товарами: сам по собі він НЕ є доказом, потрібен ще збіг бренду."""
+    s = re.sub(r"[^0-9a-zа-яіїєґ]", "", _clean(raw))
+    if marked and s.isdigit():
+        return False  # «арт.9802», «(5602)»
+    if any(c.isalpha() for c in s):
+        return len(s) < 6
+    if re.search(r"[-/.]", raw):
+        return True
+    return len(s) < 5
+
+
 def _code_shape(key):
     return (re.sub(r"\d", "", key), sum(c.isdigit() for c in key))
 
@@ -174,6 +188,7 @@ def analyse(text):
     t = _QTY.sub(take_qty, t)
     t = _SCALE.sub(lambda m: (q_tokens.update({"q:scale:" + re.sub(r"\s", "", m.group(0)): 1.0}) or " "), t)
     codes, words, toks, colors = [], [], {}, set()
+    marked_codes = set()
     prev_alpha = None
     for m in _WORD.finditer(t):
         w = m.group(0)
@@ -195,6 +210,8 @@ def analyse(text):
                     codes.extend(w.split("-"))  # діапазон артикулів 91001-91003
                 else:
                     codes.append(w)
+                    if marked:
+                        marked_codes.add(w)
             elif a >= 1 and not pure:
                 # короткі позначення типу s4, 4d, 3d — звичайний токен
                 s = stem(w)
@@ -214,7 +231,7 @@ def analyse(text):
                 colors.add(s)
             toks[s] = max(toks.get(s, 0), _W_GENERIC if s in _GENERIC else 1.0)
     toks.update(q_tokens)
-    return {"tokens": toks, "codes": codes, "qty": dict(qty), "colors": colors, "words": words}
+    return {"tokens": toks, "codes": codes, "marked": marked_codes, "qty": dict(qty), "colors": colors, "words": words}
 
 
 # ----------------------------------------------------------------------------- бренд
@@ -256,7 +273,7 @@ def fold_tokens(text):
 # ----------------------------------------------------------------------------- пара
 
 class Card:
-    __slots__ = ("rec", "id", "an", "brand_t", "keys", "stems", "_tok")
+    __slots__ = ("rec", "id", "an", "brand_t", "keys", "weak", "stems", "_tok")
 
     def __init__(self, rec):
         self.rec = rec
@@ -271,6 +288,7 @@ class Card:
                     an["tokens"].pop(w, None)
         self.an = an
         self.keys = [code_keys(c) for c in an["codes"]]
+        self.weak = [code_is_weak(c, c in an["marked"]) for c in an["codes"]]
 
 
 class Ours:
@@ -280,6 +298,7 @@ class Ours:
         self.name = item.get("n") or ""
         self.an = analyse(self.name)
         self.keys = [code_keys(c) for c in self.an["codes"]]
+        self.weak = [code_is_weak(c, c in self.an["marked"]) for c in self.an["codes"]]
         self.ftoks = fold_tokens(self.name + " " + (item.get("c") or ""))
         self.brands_present = [b for b, bt in brand_lexicon.items() if contains_brand(self.ftoks, bt)]
 
@@ -328,11 +347,18 @@ def compare(o, c, brand_lexicon_present=None):
     code_match = False
     code_conflict = False
     if o.keys and c.keys:
-        for ko in o.keys:
-            for kc in c.keys:
+        weak_hit = False
+        for ko, wo in zip(o.keys, o.weak):
+            for kc, wc in zip(c.keys, c.weak):
                 if _keys_equal(ko, kc):
-                    code_match = True
-        if not code_match:
+                    if wo or wc:
+                        weak_hit = True
+                    else:
+                        code_match = True
+        # слабкий код — доказ лише разом зі збігом бренду І високою схожістю назв (не лише dice≥0.5)
+        if weak_hit and brand == "match" and dice >= T_BRAND_LIKELY:
+            code_match = True
+        if not code_match and not weak_hit:
             for ko in o.keys:
                 for kc in c.keys:
                     so = {_code_shape(x) for x in ko}
@@ -465,9 +491,10 @@ def build_price_file(match_map, card_recs, updated=None):
                     and r.get("availability_code") == AVAILABLE_CODE:
                 priced.append(r)
         own = [r["price"] for r in priced if r.get("seller") == "epicentrk"]
-        out[oid] = {"min_price": min((r["price"] for r in priced), default=None),
+        out[oid] = {"min_price": min((r["price"] for r in priced), default=None),  # мінімум серед УСІХ продавців
                     "own_epicentr_price": min(own) if own else None,
-                    "cards": len(priced), "updated": updated}
+                    "cards": len(priced), "sellers": sorted({r.get("seller") for r in priced if r.get("seller")}),
+                    "confidence": m["confidence"], "updated": updated}
     return out
 
 

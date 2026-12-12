@@ -60,7 +60,7 @@ DISK_FULL_PCT = 95
 EVA_SESSION_WARN_DAYS = 3        # як lead_days події eva_session у critical_events.json
 SELF_TASK = "PlutusToys_HealthCheck"
 SELF_OK_RC = (10, 11)             # власні коди виходу main(): 10 = знайшла warn, 11 = знайшла crit. НЕ 1/2: їх дає сам Python (необроблений виняток = 1, argparse/«can't open file» = 2) — інакше падіння сторожа лишилось би непомітним (аудит #1105)
-OK_TASK_RESULTS = {0, 267008, 267009, 267011}   # 0 успіх; 0x41300 готова; 0x41301 виконується; 0x41303 ще не запускалась
+OK_TASK_RESULTS = {0, 267008, 267009, 267011, 2147946720}   # 0 успіх; 0x41300 готова; 0x41301 виконується; 0x41303 ще не запускалась; 0x800710E0 планувальник ПРОПУСТИВ повторний запуск (IgnoreNew, процес ще живий: так сторож PlutusToys_PanelAutostart «стукає» щоп'ять хв) — не збій
 SEV_ORDER = {"crit": 0, "warn": 1, "info": 2}
 SEV_ICON = {"crit": "🔴", "warn": "🟠", "info": "ℹ️"}
 FEED_KEYS = ("google_merchant_feed.xml", "meta_feed.xml", "bing_feed.xml", "prom_feed_top.xml")

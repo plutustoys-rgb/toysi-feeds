@@ -12,7 +12,8 @@
     python eva_mixed_split.py --order 8-086580537 receipt --expect-total 3282 [--apply] # 2) ОДИН чек на всю оплату (усі позиції) — ДО передачі товару
     python eva_mixed_split.py --order 8-086580537 toysi --eva-ttn-from toysi|rt [--apply]   # 3) у Toysi — ЛИШЕ Toysi-позиції
     python eva_mixed_split.py --order 8-086580537 rt-ttn [--apply]                      # 4) ТТН НП + наліпка для RT-частини (лише rt-позиції)
-    python eva_mixed_split.py --order 8-086580537 rt-order [--apply] [--cabinet-check]  # 5) резерв у кабінеті RoyalToys («З балансу» — ВРУЧНУ в кабінеті)
+    python eva_mixed_split.py --order 8-086580537 rt-order [--apply] [--cabinet-check]  # 5) резерв у кабінеті RoyalToys
+    python eva_mixed_split.py --order 8-086580537 rt-confirm [--apply]                    # 5б) «З балансу» (лише коли в кабінеті «Очікує оплати»; ворота RT_ORDER_SUBMIT=1 і RT_AUTO_CONFIRM=1)
     python eva_mixed_split.py --order 8-086580537 eva-ttn [--eva-ttn-from auto|toysi|rt] [--apply]  # 6) ОДНА ТТН в EVA (статус 12; консервативно вважаємо НЕЗВОРОТНИМ)
     python eva_mixed_split.py --order 8-086580537 confirm [--apply]                      # окремо: EVA 1→11 (лише якщо живий статус 1)
 ВИБІР ТТН ДЛЯ EVA (рішення власника): --eva-ttn-from auto (за замовчуванням) = ТТН тієї посилки, чия ВАРТІСТЬ БІЛЬША (сума price×qty позицій частини з items замовлення — ті самі ціни, що йдуть у чек);
@@ -41,13 +42,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 HERE = Path(__file__).resolve().parent
 SPLIT_DIR = Path(os.environ.get("EVA_SPLIT_DIR", str(HERE / ".secrets" / "eva_split")))
-STEPS = ("plan", "park", "confirm", "receipt", "toysi", "rt-ttn", "rt-reseat", "rt-order", "eva-ttn")
+STEPS = ("plan", "park", "confirm", "receipt", "toysi", "rt-ttn", "rt-reseat", "rt-order", "rt-confirm", "eva-ttn")
 EVA_TTN_FROM = ("toysi", "rt")
 EVA_TTN_CHOICES = ("auto",) + EVA_TTN_FROM
 EVA_CANCELLED = (9, 10)
 EVA_OK_BEFORE_SHIP = (1, 11, 12)          # живі статуси EVA, за яких крок має сенс (9/10 скасовано, 5/7 вже відправлено/отримано — не наш випадок)
 EVA_OK_FOR_TTN = (1, 11)                   # 12 дозволено лише з 11 (зі статусу 1 скрипт спершу ставить 11 — eva_push_ttn); за таблицею переходів 12 ще не виставлено
-LOCKED_STEPS = ("confirm", "receipt", "toysi", "rt-ttn", "rt-reseat", "rt-order", "eva-ttn")      # кроки з платною/незворотною дією: --apply береться під lock-файл
+LOCKED_STEPS = ("confirm", "receipt", "toysi", "rt-ttn", "rt-reseat", "rt-order", "rt-confirm", "eva-ttn")      # кроки з платною/незворотною дією: --apply береться під lock-файл
 _PII_KEYS = {"shipping_firstname", "shipping_lastname", "shipping_middlename", "shipping_phone", "shipping_address", "comment", "first_name", "last_name", "middle_name", "phone"}
 TTN_RE = re.compile(r"^\d{14}$")                 # номер ТТН НП: 14 цифр
 EVA_TTN_MAX = 255                                  # tracking_number в EVA — один рядок (maxLength із запису власника; локально не звірено)
@@ -221,6 +222,10 @@ def _res(step: str, apply: bool) -> dict:
 
 # ───────────────────────── зовнішні виклики (підміняються в тестах) ─────────────────────────
 
+class NotClicked(Exception):
+    """rt_confirm: збій ДО кліку «З балансу» — гроші не рухались, claim можна зняти."""
+
+
 class LiveDeps:
     """Справжні виклики на VPS. Усе — ЧЕРЕЗ наявні функції pipeline (нових API-викликів нема)."""
 
@@ -308,6 +313,14 @@ class LiveDeps:
     def rt_final_ok(self):
         import rt_cabinet
         return rt_cabinet.final_implemented(self.rr._order_mode())
+
+    def rt_confirm(self, ref, total, apply):
+        """«З балансу» — та сама функція, що й в автопідтвердженні rt_order_runner (_confirm_step → d.rt_confirm): лише статус «Очікує оплати», збіг суми, достатній баланс, рівно одне посилання, один клік."""
+        import rt_cabinet
+        try:
+            return rt_cabinet.confirm_from_balance(ref, total, apply=apply)
+        except rt_cabinet.OrderError as e:       # усі raise OrderError у confirm_from_balance — ДО кліку (формат, сума, ворота, сесія); клік і його наслідки повертаються через res, а не винятком
+            raise NotClicked(str(e)) from e
 
     # EVA
     def eva_push_ttn(self, order_id, ttn):
@@ -596,7 +609,7 @@ def step_rt_ttn(conn, order, args, deps, ledger) -> dict:
     price = deps.ttn_dry_run(ttn_order) if (args.apply or args.live) else {}
     r["preview"].update({"rt_items": [(m["toysi_code"], m["vendor_code"], m["qty"]) for m in mapped], "recipient": mask_name(recipient[0]), "delivery_price": price.get("cost") if price else "(не запитувалось; --live)"})
     r["actions"].append("створити ТТН НП (відправник RT, ОДНЕ місце на всі rt-позиції) для rt-позицій + зберегти наліпку PDF")
-    r["actions"].append("ДАЛІ RT-ЧАСТИНУ ВЕДЕ ЛИШЕ ВЛАСНИК: резерв RoyalToys живе ~2 доби, «З балансу» і відстеження ТТН — вручну; стан лежить у .secrets/eva_split/<internal_id>.json — НЕ ВТРАЧАТИ файл")
+    r["actions"].append("ДАЛІ RT-ЧАСТИНУ ВЕДЕ ЛИШЕ ВЛАСНИК: резерв RoyalToys живе ~2 доби, «З балансу» — крок rt-confirm, відстеження ТТН — вручну; стан лежить у .secrets/eva_split/<internal_id>.json — НЕ ВТРАЧАТИ файл")
     if not args.apply:
         return r
     if not _ttn_apply_gates(deps, r, mapped, recipient):
@@ -667,6 +680,8 @@ def step_rt_reseat(conn, order, args, deps, ledger) -> dict:
         return r
     if led.get("rt_order_state") == "ordering":
         r["problems"].append("попередній rt-order почав оформлення в RoyalToys, результат невідомий — звірте кабінет RoyalToys (Код)")
+    if led.get("rt_confirmed_at") or led.get("rt_confirm_state"):
+        r["problems"].append(f"резерв {led.get('rt_order_ref')} уже підтверджено з балансу (або підтвердження почато: {led.get('rt_confirm_state')}) — заміна ТТН недоречна, гроші списано/невідомо (Код)")
     if led.get("rt_order_ref") and not args.ack_old_reserve:
         r["problems"].append(f"у RoyalToys є резерв {led['rt_order_ref']}, прив'язаний до СТАРОЇ ТТН {led['rt_ttn']}. Після заміни його НЕ оплачувати («З балансу»): скасуйте/залиште спливати. Підтвердіть: --ack-old-reserve")
     if order.get("eva_ttn_pushed_at") or led.get("eva_ttn_pushed"):
@@ -711,7 +726,7 @@ def step_rt_reseat(conn, order, args, deps, ledger) -> dict:
     except OSError:
         pass
     ledger.update(rt_ttn=str(res["number"]), rt_ttn_ref=res.get("ref"), rt_ttn_state="created", rt_ttn_cost=res.get("cost"), rt_ttn_seats=1, rt_reseat_state="done",
-                  marking_path=None, rt_order_ref_replaced=led.get("rt_order_ref"), rt_order_ref=None, rt_order_state=None)
+                  marking_path=None, rt_order_ref_replaced=led.get("rt_order_ref"), rt_order_ref=None, rt_order_state=None, rt_total=None, rt_confirm_state=None, rt_confirmed_at=None)
     r["actions"].append(f"нова ТТН створена {res['number']} (1 місце)")
     _fetch_marking(order, ledger, deps, res.get("ref"), r)
     _delete_prev_ttn(deps, ledger, r)
@@ -722,7 +737,7 @@ def step_rt_order(conn, order, args, deps, ledger) -> dict:
     r = _res("rt-order", args.apply)
     led = ledger.load()
     if led.get("rt_order_ref"):
-        r["actions"].append(f"замовлення RoyalToys уже є: {led['rt_order_ref']} — нічого не робимо (підтвердження «З балансу» — вручну в кабінеті)")
+        r["actions"].append(f"замовлення RoyalToys уже є: {led['rt_order_ref']} — нічого не робимо (підтвердження «З балансу» — крок rt-confirm)")
         return r
     if led.get("rt_order_state") == "ordering":
         r["problems"].append("попередній запуск почав оформлення в RoyalToys, результат невідомий — звірте кабінет RoyalToys (Код); автоповтору НЕ буде")
@@ -741,8 +756,8 @@ def step_rt_order(conn, order, args, deps, ledger) -> dict:
     if not eva_gate(deps, order, r, args.apply):
         return r
     r["preview"].update({"rt_items": [(m["toysi_code"], m["vendor_code"], m["qty"]) for m in mapped], "ttn": led["rt_ttn"], **({"wholesale_sum": round(sum(m["cost"] * m["qty"] for m in mapped), 2)} if args.show_costs else {})})
-    r["actions"].append("ДАЛІ RT-ЧАСТИНУ ВЕДЕ ЛИШЕ ВЛАСНИК: резерв RoyalToys живе ~2 доби, «З балансу» і відстеження ТТН — вручну; стан лежить у .secrets/eva_split/<internal_id>.json — НЕ ВТРАЧАТИ файл")
-    r["actions"].append("оформити «Резерв» у кабінеті RoyalToys (По своїй ТТН). Далі ВРУЧНУ: поповнити баланс і натиснути «З балансу» до 14:00 пн–пт (резерв живе 2 дні)")
+    r["actions"].append("ДАЛІ RT-ЧАСТИНУ ВЕДЕ ЛИШЕ ВЛАСНИК: резерв RoyalToys живе ~2 доби, «З балансу» — крок rt-confirm, відстеження ТТН — вручну; стан лежить у .secrets/eva_split/<internal_id>.json — НЕ ВТРАЧАТИ файл")
+    r["actions"].append("оформити «Резерв» у кабінеті RoyalToys (По своїй ТТН). Далі: поповнити баланс і крок rt-confirm («З балансу», коли менеджер RT виставить «Очікує оплати»; відсікання 14:00 пн–пт; резерв живе 2 дні)")
     if args.cabinet_check:
         rt = deps.rt_dry_run(mapped, recipient)
         r["preview"]["cabinet"] = {"ready": rt.get("ready"), "cart_total": rt.get("cart_total"), "problems": rt.get("problems")}
@@ -761,11 +776,73 @@ def step_rt_order(conn, order, args, deps, ledger) -> dict:
     res = deps.rt_order(mapped, led["rt_ttn"], led["marking_path"], recipient)
     if res.get("submitted") and res.get("rt_order_ref"):
         ledger.update(rt_order_state="ordered", rt_order_ref=str(res["rt_order_ref"]), rt_total=res.get("total_on_checkout"))
-        r["actions"].append(f"замовлення RoyalToys {res['rt_order_ref']} (резерв). Не забудь «З балансу» в кабінеті")
+        r["actions"].append(f"замовлення RoyalToys {res['rt_order_ref']} (резерв). Далі — крок rt-confirm («З балансу»)")
         return r
     if res.get("not_submitted_certain") is True and not res.get("submitted"):
         ledger.update(rt_order_state=None)                                  # однозначно НЕ відправлено — крок можна повторити
     r["problems"].append(f"оформлення в RoyalToys не підтверджено: {res.get('problems')}")
+    return r
+
+
+def step_rt_confirm(conn, order, args, deps, ledger) -> dict:
+    """Резерв RoyalToys → «З балансу (На відправку)». Та сама перевірена функція, що й в автопідтвердженні rt_order_runner (rt_cabinet.confirm_from_balance): dry-run (без --apply) нічого не тисне, але відкриває кабінет RT і за потреби робить автовхід (rt_cabinet.ensure_session); діє ЛИШЕ коли статус у кабінеті «Очікує оплати» (поки менеджер RT не опрацював резерв — «Новий»/«В обробці» — нічого не тисне), сума в кабінеті = rt_total із журналу, баланс ≥ суми, рівно одне посилання. Claim у журналі ДО кліку; невідомий результат → без автоповтору. Ворота: RT_ORDER_SUBMIT=1 і RT_AUTO_CONFIRM=1 (рішення власника 20.10), EVA живий статус у дозволених."""
+    r = _res("rt-confirm", args.apply)
+    led = ledger.load()
+    ref = str(led.get("rt_order_ref") or "")
+    if led.get("rt_confirmed_at"):
+        r["actions"].append(f"резерв {ref} уже підтверджено з балансу ({led['rt_confirmed_at']}) — повторно не тиснемо")
+        return r
+    if led.get("rt_confirm_state") == "confirming":
+        r["problems"].append("попередній запуск натиснув «З балансу», результат невідомий — звірте кабінет і баланс RoyalToys (Код); автоповтору НЕ буде")
+    r["problems"] += [p for p in order_blockers(order) if not p.startswith("замовлення не змішане")]
+    if order.get("rt_state") not in ("manual", None):
+        r["problems"].append(f"rt_state='{order.get('rt_state')}' — RT-раннер веде це замовлення і сам підтверджує «З балансу»; вручну (Код)")
+    if not re.fullmatch(r"RT\d{6,}", ref):
+        r["problems"].append("нема номера резерву RoyalToys у журналі (крок rt-order)")
+    total = led.get("rt_total")
+    if isinstance(total, bool) or not isinstance(total, (int, float)) or not 0 < float(total) < 1e6:
+        r["problems"].append("нема суми резерву rt_total у журналі — без звірки суми «З балансу» не тискаємо")
+    if r["problems"]:
+        return r
+    if not eva_gate(deps, order, r, args.apply):
+        return r
+    r["preview"].update({"rt_order_ref": ref, "rt_total": float(total)})
+    r["actions"].append(f"«З балансу» для {ref} на {float(total):.2f} грн: спишеться з балансу RoyalToys, замовлення піде на відправку (відсікання RT 14:00 пн–пт). Діє лише коли статус у кабінеті «Очікує оплати»")
+    pre = deps.rt_confirm(ref, float(total), False)            # лише перевірки, нічого не натискається
+    r["preview"]["cabinet"] = {"ready": pre.get("ready"), "status": pre.get("status_block"), "balance": pre.get("balance_before"), "problems": pre.get("problems")}
+    if not pre.get("ready"):
+        if pre.get("already"):
+            r["actions"].append("статус у кабінеті вже не «Очікує оплати» (підтверджене) — нічого не робимо")
+        elif pre.get("unknown_status"):
+            r["actions"].append("менеджер RoyalToys ще не виставив «Очікує оплати» (статус «Новий»/«В обробці») — чекаємо, повторіть пізніше (у робочі години RT)")
+        else:
+            r["problems"].append(f"«З балансу» зараз неможливе: {pre.get('problems')}")
+        return r
+    if not args.apply:
+        return r
+    if os.environ.get("RT_ORDER_SUBMIT") != "1":
+        r["problems"].append("RT_ORDER_SUBMIT≠1: списання з балансу RoyalToys не дозволено (ворота власника)")
+        return r
+    if os.environ.get("RT_AUTO_CONFIRM") != "1":
+        r["problems"].append("RT_AUTO_CONFIRM≠1: автопідтвердження «З балансу» не ввімкнене (рішення власника 20.10)")
+        return r
+    ledger.update(rt_confirm_state="confirming", rt_confirm_claim_at=_now())      # claim ДО кліку
+    try:
+        res = deps.rt_confirm(ref, float(total), True)
+    except NotClicked as e:                                                       # сесія/ворота/формат: однозначно ДО кліку
+        ledger.update(rt_confirm_state=None)                                      # claim знято — крок можна повторити
+        r["problems"].append(f"«З балансу»: клік не робився ({str(e)[:160]}) — можна повторити")
+        return r
+    except Exception as e:  # noqa: BLE001 — будь-що інше: клік міг статися, результат невідомий
+        r["problems"].append(f"«З балансу»: виняток {type(e).__name__}: {str(e)[:160]} — результат НЕВІДОМИЙ: звірте кабінет і баланс RoyalToys (Код); автоповтору нема")
+        return r
+    if res.get("confirmed"):
+        ledger.update(rt_confirm_state="confirmed", rt_confirmed_at=_now(), rt_balance_before=res.get("balance_before"), rt_balance_after=res.get("balance_after"))
+        r["actions"].append(f"«З балансу»: підтверджено {ref} — передано на відправку")
+        return r
+    if not res.get("clicked"):
+        ledger.update(rt_confirm_state=None)                                      # клік не робився — крок можна повторити
+    r["problems"].append(f"«З балансу» не підтверджено: {res.get('problems')}")
     return r
 
 
@@ -821,7 +898,7 @@ def step_eva_ttn(conn, order, args, deps, ledger) -> dict:
     return r
 
 
-STEP_FUNCS = {"plan": step_plan, "park": step_park, "confirm": step_confirm, "receipt": step_receipt, "toysi": step_toysi, "rt-ttn": step_rt_ttn, "rt-reseat": step_rt_reseat, "rt-order": step_rt_order, "eva-ttn": step_eva_ttn}
+STEP_FUNCS = {"plan": step_plan, "park": step_park, "confirm": step_confirm, "receipt": step_receipt, "toysi": step_toysi, "rt-ttn": step_rt_ttn, "rt-reseat": step_rt_reseat, "rt-order": step_rt_order, "rt-confirm": step_rt_confirm, "eva-ttn": step_eva_ttn}
 
 
 def run_step(step: str, args, deps, db_path=None, ledger_dir=None) -> dict:

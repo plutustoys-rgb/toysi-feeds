@@ -23,7 +23,7 @@
 вважаємо передачу ТТН незворотною (скрипт відмовляє на повтор).
 DRY-RUN гарантований (нічого не пишеться й не відправляється) для всіх кроків, КРІМ rt-order --cabinet-check (той чіпає спільний кошик акаунта RoyalToys навіть без --apply; кошик потім чиститься).
 Для ТТН Toysi (--eva-ttn-from toysi або auto→toysi) утримання не ставиться: ТТН Toysi в EVA передасть сам order_status_tracker — як у звичайному потоці. Утримання (eva_ttn_pushed_at) — лише при виборі rt.
-БЛОКУВАННЯ: кожен --apply-крок, що робить платну/незворотну дію (confirm, receipt, toysi, rt-ttn, rt-order, eva-ttn), бере ексклюзивний lock-файл <журнал>/<internal_id>.lock (O_CREAT|O_EXCL) на ВЕСЬ крок;
+БЛОКУВАННЯ: кожен --apply-крок, що робить платну/незворотну дію (confirm, receipt, toysi, rt-ttn, rt-reseat, rt-order, rt-confirm, eva-ttn), бере ексклюзивний lock-файл <журнал>/<internal_id>.lock (O_CREAT|O_EXCL) на ВЕСЬ крок;
 друга одночасна сесія відмовляє одразу. Lock знімається у finally. ЗАСТАРІЛИЙ lock (процес помер/обрив) автоматично НЕ знімається (fail-closed): скрипт покаже шлях і вік — перевірте, що інший запуск не йде, і видаліть файл вручну.
 Стан RT-частини лежить у .secrets/eva_split/<internal_id>.json — не втрачати цей файл (без нього скрипт не знає про створену ТТН/замовлення RoyalToys).
 Кожен крок ідемпотентний (повторний запуск нічого не дублює); реальні дії — лише з --apply І власними воротами модулів (NP_TTN_APPLY=1, RT_ORDER_SUBMIT=1).
@@ -794,6 +794,10 @@ def step_rt_confirm(conn, order, args, deps, ledger) -> dict:
         return r
     if led.get("rt_confirm_state") == "confirming":
         r["problems"].append("попередній запуск натиснув «З балансу», результат невідомий — звірте кабінет і баланс RoyalToys (Код); автоповтору НЕ буде")
+    if led.get("rt_reseat_state") == "creating":
+        r["problems"].append("попередній reseat почав створення ТТН, результат невідомий — «З балансу» не тискаємо, щоб не списати резерв під стару/невідому ТТН; звірте НП вручну (Код)")
+    if led.get("rt_ttn_state") == "creating":
+        r["problems"].append("журнал: створення ТТН не завершено (rt_ttn_state=creating) — «З балансу» не тискаємо; звірте НП вручну (Код)")
     r["problems"] += [p for p in order_blockers(order) if not p.startswith("замовлення не змішане")]
     if order.get("rt_state") not in ("manual", None):
         r["problems"].append(f"rt_state='{order.get('rt_state')}' — RT-раннер веде це замовлення і сам підтверджує «З балансу»; вручну (Код)")

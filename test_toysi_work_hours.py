@@ -30,5 +30,38 @@ check("пн 09:00 → пт 17:00 (5 повних днів)", sw.toysi_working_mi
 check("end<=start", sw.toysi_working_minutes(D(2026, 12, 11, 12, 0), D(2026, 12, 11, 11, 0)), 0.0)
 check("поріг 120 не досягнуто вихідними", float(sw.toysi_working_minutes(D(2026, 12, 11, 19, 39), D(2026, 12, 13, 12, 0)) >= sw.TOYSI_RECONCILE_THRESHOLD_MINUTES), 0.0)
 
+# --- підключення в check_toysi_reconciliation (ретро-аудит #2766): мутація age_minutes=calendar_minutes має ловитись ---
+import contextlib
+
+def _run_reconcile(now_dt, forwarded_iso):
+    calls = {"fetch": 0}
+
+    class FakeDT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now_dt
+
+    saved = (sw.datetime, sw.get_connection, sw.get_active_toysi_orders, sw.fetch_order_statuses, sw._load_state, sw._save_state, sw.send_telegram_message)
+    try:
+        sw.datetime = FakeDT
+        sw.get_connection = lambda: contextlib.nullcontext(object())
+        sw.get_active_toysi_orders = lambda conn: [{"internal_order_id": "T1", "toysi_order_id": "1", "forwarded_to_toysi_at": forwarded_iso}]
+        def fake_fetch(ids):
+            calls["fetch"] += 1
+            return {}
+        sw.fetch_order_statuses = fake_fetch
+        sw._load_state = lambda: {}
+        sw._save_state = lambda st: None
+        sw.send_telegram_message = lambda m: True
+        with contextlib.redirect_stdout(io.StringIO()):
+            sw.check_toysi_reconciliation()
+    finally:
+        (sw.datetime, sw.get_connection, sw.get_active_toysi_orders, sw.fetch_order_statuses, sw._load_state, sw._save_state, sw.send_telegram_message) = saved
+    return calls["fetch"]
+
+import io
+check("звірка: пт 19:39 → нд 12:00 (>120 календарних, 0 робочих) → Toysi не опитуємо, алерту нема", float(_run_reconcile(D(2026, 12, 13, 12, 0), "2026-12-11T19:39:00")), 0.0)
+check("звірка: пт 19:39 → пн 11:00 (120 робочих) → опитуємо Toysi", float(_run_reconcile(D(2026, 12, 14, 11, 0), "2026-12-11T19:39:00")), 1.0)
+
 print(f"\n{'ВСІ OK' if not fails else f'ПРОВАЛІВ: {fails}'}")
 sys.exit(1 if fails else 0)

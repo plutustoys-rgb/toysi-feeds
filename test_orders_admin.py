@@ -136,6 +136,9 @@ chk("fetch: ssh код 255 → ok False з текстом", oa.fetch(7, runner=l
 def to(cmd, **kw): raise subprocess.TimeoutExpired(cmd, 1)
 chk("fetch: таймаут → ok False", oa.fetch(7, runner=to)["ok"] is False)
 chk("fetch: не-JSON → ok False", oa.fetch(7, runner=lambda c, **k: R(0, b"garbage"))["ok"] is False)
+_nw = {}
+oa.fetch(7, runner=lambda c, **k: (_nw.update(k), R(0, b"garbage"))[1])
+chk("fetch: на Windows ssh стартує БЕЗ вікна консолі (creationflags=CREATE_NO_WINDOW; панель під pythonw, 13.12.2026)", (_nw.get("creationflags") == subprocess.CREATE_NO_WINDOW) if os.name == "nt" else "creationflags" not in _nw)
 
 # ── маршрут панелі
 import control_panel as cp  # noqa: E402

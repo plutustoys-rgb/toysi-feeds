@@ -22,7 +22,8 @@ function Stop-Here($msg) { Write-Output "СТОП: $msg"; exit 1 }
 if (-not (Test-Path $src)) { Stop-Here "нема $src - спершу python eva_cabinet_scraper.py --login" }
 # python на цьому ПК пише RuntimeWarning у stderr: з Stop це була б термінальна помилка, тому на цей виклик Continue і фільтр по формату дати
 $ErrorActionPreference = 'Continue'
-$pyOut = python -c "import json,datetime,sys; s=json.load(open(sys.argv[1],encoding='utf-8')); c=[x for x in s['cookies'] if x['name']=='sessionid']; print(datetime.datetime.fromtimestamp(c[0]['expires']).strftime('%Y-%m-%d %H:%M') if c else 'NONE')" $src 2>&1
+$py = if (Test-Path 'C:\Users\smach\AppData\Local\Python\bin\python.exe') { 'C:\Users\smach\AppData\Local\Python\bin\python.exe' } else { 'python' }   # 'python' у PATH = заглушка Microsoft Store (13.12.2026: скрипт падав «нема sessionid»)
+$pyOut = & $py -c "import json,datetime,sys; s=json.load(open(sys.argv[1],encoding='utf-8')); c=[x for x in s['cookies'] if x['name']=='sessionid']; print(datetime.datetime.fromtimestamp(c[0]['expires']).strftime('%Y-%m-%d %H:%M') if c else 'NONE')" $src 2>&1
 $ErrorActionPreference = 'Stop'
 $exp = $pyOut | ForEach-Object { "$_" } | Where-Object { $_ -match '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}|NONE)$' } | Select-Object -First 1
 Write-Output "сесія на ПК дійсна до: $exp"

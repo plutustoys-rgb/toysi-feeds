@@ -96,6 +96,7 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
             if age >= RETURN_NOT_RECEIVED_ALERT_DAYS and r["np_return_alert_kind"] != "return_not_received":
                 text = (f"⚠️ Повернення НП не доїхало: {iid} ({r['platform']}), відмова за ТТН {r['toysi_ttn']}, зворотна ТТН {rt} "
                         f"досі «{(ri.get('status') or '?')[:60]}» вже {int(age)} діб. Дропшип: товар має дійти до постачальника — перевірте посилку.")
+                conn.commit()          # без відкритої write-транзакції під час Telegram/HTTP
                 if notify(text):
                     conn.execute("UPDATE orders SET np_return_alert_kind = 'return_not_received' WHERE internal_order_id = ?", (iid,))
                     stat["alerts"] += 1
@@ -103,6 +104,7 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
         elif age >= NO_RETURN_DOC_ALERT_DAYS and r["np_return_alert_kind"] != "no_return_doc":
             text = (f"⚠️ Відмова без зворотного документа: {iid} ({r['platform']}), ТТН {r['toysi_ttn']} — {int(age)} діб після відмови "
                     f"зворотної ТТН НП нема. Створіть повернення на постачальника (або перевірте заявку в кабінеті НП).")
+            conn.commit()
             if notify(text):
                 conn.execute("UPDATE orders SET np_return_alert_kind = 'no_return_doc' WHERE internal_order_id = ?", (iid,))
                 stat["alerts"] += 1

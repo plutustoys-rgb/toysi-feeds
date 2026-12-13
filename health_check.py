@@ -217,7 +217,7 @@ REEL_GUARD_MAX_AGE_H = 36        # reel-guard.timer щодня ≈12:00; ста�
 _REEL_HOLD_RE = re.compile(r"^⚠️ Reel (\S+) НЕ опубліковано")      # текст reel_autopublish.run_once; категорія warning → у group_alerts лише ℹ️ (не друкується) — підіймаємо до 🟠
 
 
-_NP_RET_RE = re.compile(r"^⚠️ (Повернення НП не доїхало|Відмова без зворотного документа): (\S+)")   # тексти np_returns_watch; при TELEGRAM_ORDERS_ONLY=1 вони лише в журнал → підіймаємо до 🟠
+_NP_RET_RE = re.compile(r"^⚠️ (Повернення НП не доїхало|Відмова без зворотного документа): (\S+)")   # тексти np_returns_watch; при TELEGRAM_ORDERS_ONLY=1 вони лише в журнал (telegram_digest класифікує їх як money/info, не друкується) → підіймаємо до 🟠
 NP_RETURN_ALERT_WINDOW_H = 72
 
 

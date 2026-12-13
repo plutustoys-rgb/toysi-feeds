@@ -144,6 +144,43 @@ with orders_db.get_connection() as c:
     st = w.run(c, lambda t: True, now=NOW, tracking=boom)
 chk("6: виняток НП проковтнуто, стан не змінено", st["candidates"] >= 1 and row(F1)["np_return_received_at"] is None)
 
+# 6b. під час notify() у БД немає відкритої write-транзакції (інакше lock на час HTTP до Telegram; аудит #2773 N1)
+import sqlite3
+L1 = mk("120", "20450000000020")   # буде закрито («отримано»)
+L2 = mk("121", "20450000000021")   # буде алерт «без зворотного документа»
+netl = Net({"20450000000020": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000020"}, "59000000000020": {"status": "Відправлення отримано", "status_code": "9"},
+            "20450000000021": {"status": "Відмова", "status_code": "102", "return_ttn": None}})
+run(netl)   # first_seen для обох
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_return_received_at=NULL WHERE internal_order_id=?", (L1,)); c.commit()
+locks = []
+def notify_probe(t):
+    probe = sqlite3.connect(os.environ["ORDERS_DB_PATH"], timeout=0.2, isolation_level=None)
+    try:
+        probe.execute("BEGIN IMMEDIATE")          # потрібен write-lock: якщо його тримає run() — OperationalError
+        probe.execute("ROLLBACK")
+    except sqlite3.OperationalError as e:
+        locks.append(str(e))
+    finally:
+        probe.close()
+    return True
+with orders_db.get_connection() as c:
+    w.run(c, notify_probe, now=NOW + timedelta(days=3), tracking=netl)
+chk("6b: у notify() БД не заблокована (немає відкритої write-транзакції)", not locks)
+
+# 6c. те саме для гілки «не доїхало» (закрите замовлення → одразу алерт на наступному)
+L4 = mk("122", "20450000000022")
+L5 = mk("123", "20450000000023")
+netm = Net({"20450000000022": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000022"}, "59000000000022": {"status": "Відправлення отримано", "status_code": "9"},
+            "20450000000023": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000023"}, "59000000000023": {"status": "Прибув у відділення", "status_code": "7"}})
+run(netm)
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_return_received_at=NULL WHERE internal_order_id=?", (L4,)); c.commit()
+locks.clear()
+with orders_db.get_connection() as c:
+    w.run(c, notify_probe, now=NOW + timedelta(days=8), tracking=netm)
+chk("6c: у notify() гілки «не доїхало» БД не заблокована", not locks and row(L5)["np_return_alert_kind"] == "return_not_received")
+
 # 7. фільтри: не returned / інший перевізник / старше 90 діб
 G1 = mk("106", "20450000000007", status="shipped")
 G2 = mk("107", "20450000000008", carrier="ukrposhta")

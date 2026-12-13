@@ -181,12 +181,19 @@ class Fake:
     def rt_final_ok(self):
         return self.final_ok
 
+    def rt_confirm(self, ref, total, apply):
+        self._c("rt_confirm_apply" if apply else "rt_confirm_check")
+        self.seen["confirm_args"] = (ref, total, apply)
+        if apply:
+            self.seen["confirm_ledger_state"] = self.ledger.load().get("rt_confirm_state") if self.ledger else None
+        return self.confirm_result(apply) if callable(getattr(self, "confirm_result", None)) else {"ready": True, "confirmed": apply, "clicked": apply, "problems": [], "balance_before": 2000.0, "balance_after": 1058.95, "status_block": "RT123456 Очікує оплати"}
+
     def eva_push_ttn(self, oid, ttn):
         self._c("eva_push_ttn")
         self.seen["push"] = (oid, ttn)
 
 
-MUTATING = {"ensure_receipt", "toysi_submit", "marketplace_accept", "create_ttn", "delete_ttn", "save_marking", "rt_order", "eva_push_ttn", "eva_confirm"}
+MUTATING = {"ensure_receipt", "toysi_submit", "marketplace_accept", "create_ttn", "delete_ttn", "save_marking", "rt_order", "rt_confirm_apply", "eva_push_ttn", "eva_confirm"}
 
 
 def run(iid, deps, step, *flags):
@@ -900,6 +907,85 @@ try:
 finally:
     _np.create_ttn, _np.delete_ttn, _np.with_supplier_dims = _orig
 chk("12ac: LiveDeps.create_ttn / ttn_dry_run передають one_seat=True, delete_ttn — apply=True", _calls == [("create", True, {"one_seat": True}), ("create", False, {"one_seat": True}), ("delete", "OLD", True)])
+
+
+# ── 13. rt-confirm («З балансу») ──
+C1 = new_order("8-086580601", receipt=True)
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET status='new' WHERE internal_order_id=?", (C1,)); c.commit()
+os.environ["RT_ORDER_SUBMIT"] = "1"
+os.environ["RT_AUTO_CONFIRM"] = "1"
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13a: без резерву в журналі → проблема, жодного виклику кабінету", rep["problems"] != [] and not [x for x in d.calls if x.startswith("rt_confirm")])
+ems.Ledger(C1, LD).update(rt_order_ref="RT123456", rt_order_state="ordered")
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13b: резерв є, а rt_total нема → не тиснемо, кабінет не чіпаємо", any("rt_total" in p for p in rep["problems"]) and not [x for x in d.calls if x.startswith("rt_confirm")])
+ems.Ledger(C1, LD).update(rt_total=941.05)
+d = Fake()
+rep = run(C1, d, "rt-confirm")
+chk("13c: dry-run — лише перевірка кабінету (apply=False), журнал без claim, сума/номер у виклик передані", d.calls.count("rt_confirm_check") == 1 and "rt_confirm_apply" not in d.calls and d.seen["confirm_args"] == ("RT123456", 941.05, False) and ems.Ledger(C1, LD).load().get("rt_confirm_state") is None and rep["problems"] == [])
+os.environ.pop("RT_ORDER_SUBMIT")
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13d: --apply без RT_ORDER_SUBMIT=1 → не тискає", any("RT_ORDER_SUBMIT" in p for p in rep["problems"]) and "rt_confirm_apply" not in d.calls)
+os.environ["RT_ORDER_SUBMIT"] = "1"
+os.environ.pop("RT_AUTO_CONFIRM")
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13e: --apply без RT_AUTO_CONFIRM=1 → не тискає", any("RT_AUTO_CONFIRM" in p for p in rep["problems"]) and "rt_confirm_apply" not in d.calls)
+os.environ["RT_AUTO_CONFIRM"] = "1"
+d = Fake()
+d.confirm_result = lambda apply: {"ready": False, "unknown_status": True, "problems": ["статус невідомий"], "status_block": "RT123456 Новий"}
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13f: статус «Новий» (менеджер RT ще не виставив оплату) → чекаємо: НЕ проблема, НЕ клік, claim нема", rep["problems"] == [] and "rt_confirm_apply" not in d.calls and ems.Ledger(C1, LD).load().get("rt_confirm_state") is None and any("чекаємо" in a for a in rep["actions"]))
+d = Fake()
+d.confirm_result = lambda apply: {"ready": False, "low_balance": True, "problems": ["недостатньо балансу: доступно 10, потрібно 941.05"]}
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13g: мало балансу → проблема, НЕ клік", rep["problems"] != [] and "rt_confirm_apply" not in d.calls)
+d = Fake()
+d.eva_status = 10
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13h: EVA скасовано (10) → не тискає", rep["problems"] != [] and "rt_confirm_apply" not in d.calls)
+d = Fake()
+d.confirm_result = lambda apply: {"ready": True, "confirmed": False, "clicked": False, "problems": ["посилання змінилось"]} if apply else {"ready": True, "confirmed": False, "clicked": False, "problems": []}
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13i: клік не виконано → проблема, claim знято (повтор можливий)", rep["problems"] != [] and ems.Ledger(C1, LD).load().get("rt_confirm_state") is None)
+d = Fake()
+d.confirm_result = lambda apply: {"ready": True, "confirmed": False, "clicked": True, "problems": ["результат невідомий"]} if apply else {"ready": True, "confirmed": False, "clicked": False, "problems": []}
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13j: клік був, результат невідомий → claim 'confirming' лишається", rep["problems"] != [] and ems.Ledger(C1, LD).load().get("rt_confirm_state") == "confirming")
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13k: після невідомого результату — автоповтору нема (жодного кліку, жодного звернення до кабінету)", any("невідомий" in p for p in rep["problems"]) and not [x for x in d.calls if x.startswith("rt_confirm")])
+ems.Ledger(C1, LD).update(rt_confirm_state=None)
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+L = ems.Ledger(C1, LD).load()
+claim_at_click = d.seen.get("confirm_ledger_state")
+chk("13l: успіх → один клік apply, rt_confirmed_at і баланси в журналі, стан confirmed", rep["problems"] == [] and d.calls.count("rt_confirm_apply") == 1 and d.seen["confirm_args"] == ("RT123456", 941.05, True) and L.get("rt_confirm_state") == "confirmed" and L.get("rt_confirmed_at") and L.get("rt_balance_after") == 1058.95)
+chk("13l2: у момент кліку «З балансу» claim уже стоїть у журналі (claim ДО кліку)", claim_at_click == "confirming")
+d = Fake()
+rep = run(C1, d, "rt-confirm", "--apply")
+chk("13m: повтор після успіху — другого списання нема", not [x for x in d.calls if x.startswith("rt_confirm")] and rep["problems"] == [])
+# 13n. два одночасні --apply → рівно один клік
+C2 = new_order("8-086580602", receipt=True)
+ems.Ledger(C2, LD).update(rt_order_ref="RT123457", rt_order_state="ordered", rt_total=500.0)
+def mk_slow_confirm():
+    d = Fake()
+    def cr(apply):
+        if apply:
+            time.sleep(0.6)
+        return {"ready": True, "confirmed": apply, "clicked": apply, "problems": [], "balance_before": 900.0, "balance_after": 400.0}
+    d.confirm_result = cr
+    return d
+out, deps2 = race(C2, "rt-confirm", mk_slow_confirm)
+chk("13n: два одночасні rt-confirm --apply → рівно ОДИН клік «З балансу» (замок кроку)", sum(x.calls.count("rt_confirm_apply") for x in deps2) == 1)
+before_c = snap(C1)
+run(C1, Fake(), "rt-confirm")
+chk("13p: rt-confirm dry-run не змінює БД замовлення", snap(C1) == before_c)
+chk("13q: rt-confirm у списку кроків і в LOCKED_STEPS (apply береться під замком)", "rt-confirm" in ems.STEPS and "rt-confirm" in ems.LOCKED_STEPS and "rt-confirm" in ems.STEP_FUNCS)
 
 # ── 9. CLI ──
 code = ems.main(["--order", "8-nonexistent", "park"], deps=Fake(), db_path=None, ledger_dir=LD)

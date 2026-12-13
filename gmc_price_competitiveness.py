@@ -380,6 +380,7 @@ def run(session=None, now: datetime | None = None, path: Path = SNAPSHOT) -> int
         _alert("gmc_price_comp_empty", msg)
         return 1
     bench, held = hold_missing_bench(bench_from_detail(detail), now, Path(path).parent)
+    st = dict(st, bench_held=held)      # скільки контрольних утримано (не свіжих) — видно в знімку для site_price_explain/звітів
     write_snapshot(labels, st, variant, now, path, bench=bench)
     if held:
         print(f"[gmc_price_competitiveness] утримано контрольних цін (зникли зі звіту ≤{BENCH_HOLD_DAYS} діб): {held}")

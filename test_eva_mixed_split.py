@@ -987,6 +987,72 @@ run(C1, Fake(), "rt-confirm")
 chk("13p: rt-confirm dry-run не змінює БД замовлення", snap(C1) == before_c)
 chk("13q: rt-confirm у списку кроків і в LOCKED_STEPS (apply береться під замком)", "rt-confirm" in ems.STEPS and "rt-confirm" in ems.LOCKED_STEPS and "rt-confirm" in ems.STEP_FUNCS)
 
+
+# 13r–13w. зауваження аудиту #2768 (F1/F2/F3/F6)
+C3 = new_order("8-086580603", receipt=True)
+ems.Ledger(C3, LD).update(rt_order_ref="RT123458", rt_order_state="ordered", rt_total=300.0)
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET rt_state='rt_ordered' WHERE internal_order_id=?", (C3,)); c.commit()
+d = Fake()
+rep = run(C3, d, "rt-confirm", "--apply")
+chk("13r (F2): rt_state='rt_ordered' (веде runner) → rt-confirm не тисне і кабінет не чіпає", any("rt_state" in p for p in rep["problems"]) and not [x for x in d.calls if x.startswith("rt_confirm")])
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET rt_state='manual' WHERE internal_order_id=?", (C3,)); c.commit()
+d = Fake()
+def raise_not_clicked(apply):
+    if apply:
+        raise ems.NotClicked("сесія не прийнята")
+    return {"ready": True, "confirmed": False, "clicked": False, "problems": []}
+d.confirm_result = raise_not_clicked
+rep = run(C3, d, "rt-confirm", "--apply")
+chk("13s (F3): збій ДО кліку (NotClicked) → claim знято, повтор можливий", rep["problems"] != [] and ems.Ledger(C3, LD).load().get("rt_confirm_state") is None)
+d = Fake()
+def raise_unknown(apply):
+    if apply:
+        raise RuntimeError("браузер впав")
+    return {"ready": True, "confirmed": False, "clicked": False, "problems": []}
+d.confirm_result = raise_unknown
+rep = run(C3, d, "rt-confirm", "--apply")
+chk("13t (F3): інший виняток під час кліку → claim 'confirming' лишається (результат невідомий)", any("НЕВІДОМИЙ" in p for p in rep["problems"]) and ems.Ledger(C3, LD).load().get("rt_confirm_state") == "confirming")
+d = Fake()
+rep = run(C3, d, "rt-confirm", "--apply")
+chk("13u: після винятку — автоповтору нема", not [x for x in d.calls if x.startswith("rt_confirm")])
+# F1: reseat не чіпає вже підтверджений/підтверджуваний резерв
+for nm, upd in (("rt_confirmed_at", {"rt_confirmed_at": "2026-12-15T10:00:00"}), ("rt_confirm_state=confirming", {"rt_confirm_state": "confirming"})):
+    C4 = new_order("8-0865806" + str(10 + len(nm) % 7) + str(len(nm)), receipt=True)
+    ems.Ledger(C4, LD).update(rt_ttn="20450000000009", rt_ttn_ref="REFX", rt_ttn_seats=4, rt_order_ref="RT123459", rt_order_state="ordered", rt_total=300.0, **upd)
+    with orders_db.get_connection() as c:
+        c.execute("UPDATE orders SET rt_state='manual', forwarded_to_toysi_at='2026-12-13T10:00:00' WHERE internal_order_id=?", (C4,)); c.commit()
+    d = Fake()
+    rep = run(C4, d, "rt-reseat", "--apply", "--ack-old-reserve")
+    chk(f"13v (F1): reseat при {nm} → відмова, нової ТТН нема", any("підтверджено" in p for p in rep["problems"]) and "create_ttn" not in d.calls)
+# F1: після успішного reseat сліди підтвердження обнулені
+C5 = new_order("8-086580620", receipt=True)
+ems.Ledger(C5, LD).update(rt_ttn="20450000000009", rt_ttn_ref="REFX", rt_ttn_seats=4, rt_order_ref="RT123460", rt_order_state="ordered", rt_total=300.0, rt_confirm_state="confirming")
+ems.Ledger(C5, LD).update(rt_confirm_state=None)
+d = Fake()
+rep = run(C5, d, "rt-reseat", "--apply", "--ack-old-reserve")
+L5 = ems.Ledger(C5, LD).load()
+chk("13w (F1): після reseat rt_total/rt_confirm_state/rt_confirmed_at обнулені разом з rt_order_ref", rep["problems"] == [] and L5.get("rt_order_ref") is None and L5.get("rt_total") is None and L5.get("rt_confirmed_at") is None and L5.get("rt_confirm_state") is None)
+# F6: LiveDeps.rt_confirm передає apply і перекладає OrderError у NotClicked
+import rt_cabinet as _rc
+_orig_cfb = _rc.confirm_from_balance
+_seen = []
+try:
+    _rc.confirm_from_balance = lambda ref, total, apply=False: (_seen.append((ref, total, apply)) or {"ready": True})
+    _ld = ems.LiveDeps.__new__(ems.LiveDeps)
+    _ld.rt_confirm("RT123456", 10.0, True)
+    def _boom(ref, total, apply=False):
+        raise _rc.OrderError("сесія не прийнята")
+    _rc.confirm_from_balance = _boom
+    try:
+        _ld.rt_confirm("RT123456", 10.0, False); _nc = False
+    except ems.NotClicked:
+        _nc = True
+finally:
+    _rc.confirm_from_balance = _orig_cfb
+chk("13x (F6): LiveDeps.rt_confirm → confirm_from_balance(ref,total,apply) і OrderError → NotClicked", _seen == [("RT123456", 10.0, True)] and _nc)
+
 # ── 9. CLI ──
 code = ems.main(["--order", "8-nonexistent", "park"], deps=Fake(), db_path=None, ledger_dir=LD)
 chk("9a: main: нема замовлення → код виходу 1", code == 1)

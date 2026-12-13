@@ -114,6 +114,28 @@ E = mk("104", "20450000000005")
 st, sent = run(Net({}), now=NOW + timedelta(days=30))
 chk("5: НП не віддала ТТН → нічого (ні алерту, ні закриття)", not sent and row(E)["np_return_received_at"] is None and st["unknown"] >= 1)
 
+# 5b. НП віддає запис зі StatusCode 3 «Номер не знайдено» (а не порожню відповідь) — теж НЕВІДОМО (аудит #2773)
+E2 = mk("110", "20450000000011")
+st, sent = run(Net({"20450000000011": {"status": "Номер не знайдено", "status_code": "3", "return_ttn": None}}), now=NOW + timedelta(days=30))
+chk("5b: код 3 на оригінальну ТТН → не алертимо, first_seen НЕ ставимо", not sent and row(E2)["np_return_first_seen_at"] is None)
+E3 = mk("111", "20450000000012")
+netc3 = Net({"20450000000012": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000012"}, "59000000000012": {"status": "Номер не знайдено", "status_code": "3"}})
+run(netc3)
+st, sent = run(netc3, now=NOW + timedelta(days=30))
+chk("5c: код 3 на зворотну ТТН → не алертимо «не доїхало»", not sent and row(E3)["np_return_received_at"] is None)
+
+# 5d. код 11 («отримано» з грошовим переказом) закриває
+E4 = mk("112", "20450000000013")
+run(Net({"20450000000013": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000013"}, "59000000000013": {"status": "Відправлення отримано. Грошовий переказ видано", "status_code": "11"}}))
+chk("5d: код 11 закриває зворотну ТТН", row(E4)["np_return_received_at"] is not None)
+
+# 5e. уже збережений np_return_ttn (автоповернення) мовчки не перезаписуємо
+E5 = mk("113", "20450000000014")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_return_ttn='AUTO-REF-1' WHERE internal_order_id=?", (E5,)); c.commit()
+run(Net({"20450000000014": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000014"}, "59000000000014": {"status": "Прибув", "status_code": "7"}}))
+chk("5e: наявний np_return_ttn не перезаписано", row(E5)["np_return_ttn"] == "AUTO-REF-1")
+
 # 6. збій НП не валить цикл
 F1 = mk("105", "20450000000006")
 def boom(_):

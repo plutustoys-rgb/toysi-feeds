@@ -13,10 +13,10 @@
   2. TrackingDocument за ТТН відправлення → номер зворотної ТТН (LastCreatedOnTheBasisNumber, тип повернення)
      → зберігаємо в np_return_ttn (НЕ чіпаючи np_return_created_at — ту мітку ставить лише автоповернення);
   3. TrackingDocument за зворотною ТТН: статус 9 «отримано» → np_return_received_at (замовлення закрите);
-  4. алерт у Telegram РАЗ на тип проблеми (np_return_alert_kind): (а) зворотного документа нема понад
+  4. алерт (send_telegram_message; при TELEGRAM_ORDERS_ONLY=1 це лише журнал VPS → health_check.check_np_return_alerts піднімає до 🟠) РАЗ на тип проблеми (np_return_alert_kind): (а) зворотного документа нема понад
      NO_RETURN_DOC_ALERT_DAYS діб від першого бачення; (б) зворотна ТТН є, але не отримана понад
      RETURN_NOT_RECEIVED_ALERT_DAYS діб. Не вдалось надіслати → мітку не ставимо (повтор наступного циклу).
-Невідомий стан (НП не віддала ТТН: ретенція ~3 міс, збій API) НЕ є проблемою: нічого не алертимо й не закриваємо.
+Невідомий стан (НП не віддала ТТН або віддала код 3 «Номер не знайдено»: ретенція ~3 міс, збій API) НЕ є проблемою: нічого не алертимо й не закриваємо.
 """
 import sys
 from datetime import datetime, timedelta
@@ -24,7 +24,8 @@ from datetime import datetime, timedelta
 NO_RETURN_DOC_ALERT_DAYS = 2
 RETURN_NOT_RECEIVED_ALERT_DAYS = 7
 LOOKBACK_DAYS = 90
-RECEIVED_CODES = ("9",)
+RECEIVED_CODES = ("9", "11")           # обидва — «Відправлення отримано…» (11 — з грошовим переказом)
+UNKNOWN_CODES = ("3", "")              # 3 «Номер не знайдено» (НП віддає запис, а не порожню відповідь) — стан НЕВІДОМИЙ, не проблема
 
 
 def _days(since_iso: str, now: datetime) -> float:
@@ -58,17 +59,18 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
     ret_of = {}
     for r in rows:
         x = orig.get(str(r["toysi_ttn"]))
-        if not x:
+        if not x or str(x.get("status_code") or "") in UNKNOWN_CODES:
             stat["unknown"] += 1
             continue
         if not r["np_return_first_seen_at"]:
             r["np_return_first_seen_at"] = now.isoformat(timespec="seconds")
             conn.execute("UPDATE orders SET np_return_first_seen_at = ? WHERE internal_order_id = ?", (r["np_return_first_seen_at"], r["internal_order_id"]))
         rt = x.get("return_ttn") or r["np_return_ttn"]
-        if x.get("return_ttn") and x["return_ttn"] != r["np_return_ttn"]:
+        if x.get("return_ttn") and not r["np_return_ttn"]:      # вже збережений номер (автоповернення) мовчки не перезаписуємо
             conn.execute("UPDATE orders SET np_return_ttn = ? WHERE internal_order_id = ?", (x["return_ttn"], r["internal_order_id"]))
             stat["doc_saved"] += 1
         ret_of[r["internal_order_id"]] = rt
+    conn.commit()          # не тримаємо write-lock БД під час мережевих викликів (НП, Telegram)
     rets = sorted({t for t in ret_of.values() if t})
     rinfo = {}
     if rets:
@@ -84,7 +86,7 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
         age = _days(r["np_return_first_seen_at"], now)
         if rt:
             ri = rinfo.get(str(rt))
-            if ri is None:
+            if ri is None or str(ri.get("status_code") or "") in UNKNOWN_CODES:
                 stat["unknown"] += 1
                 continue
             if str(ri.get("status_code")) in RECEIVED_CODES:
@@ -97,11 +99,13 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
                 if notify(text):
                     conn.execute("UPDATE orders SET np_return_alert_kind = 'return_not_received' WHERE internal_order_id = ?", (iid,))
                     stat["alerts"] += 1
+                    conn.commit()
         elif age >= NO_RETURN_DOC_ALERT_DAYS and r["np_return_alert_kind"] != "no_return_doc":
             text = (f"⚠️ Відмова без зворотного документа: {iid} ({r['platform']}), ТТН {r['toysi_ttn']} — {int(age)} діб після відмови "
                     f"зворотної ТТН НП нема. Створіть повернення на постачальника (або перевірте заявку в кабінеті НП).")
             if notify(text):
                 conn.execute("UPDATE orders SET np_return_alert_kind = 'no_return_doc' WHERE internal_order_id = ?", (iid,))
                 stat["alerts"] += 1
+                conn.commit()
     conn.commit()
     return stat

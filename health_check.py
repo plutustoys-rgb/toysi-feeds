@@ -217,6 +217,31 @@ REEL_GUARD_MAX_AGE_H = 36        # reel-guard.timer щодня ≈12:00; ста�
 _REEL_HOLD_RE = re.compile(r"^⚠️ Reel (\S+) НЕ опубліковано")      # текст reel_autopublish.run_once; категорія warning → у group_alerts лише ℹ️ (не друкується) — підіймаємо до 🟠
 
 
+_NP_RET_RE = re.compile(r"^⚠️ (Повернення НП не доїхало|Відмова без зворотного документа): (\S+)")   # тексти np_returns_watch; при TELEGRAM_ORDERS_ONLY=1 вони лише в журнал → підіймаємо до 🟠
+NP_RETURN_ALERT_WINDOW_H = 72
+
+
+def check_np_return_alerts(snap, now: datetime):
+    """Алерти контролю зворотних посилок НП (np_returns_watch, 13.12.2026) з журналу алертів VPS → 🟠 (категорія warning у group_alerts лише ℹ️ і не друкується). Остання за часом на (вид, замовлення), у вікні NP_RETURN_ALERT_WINDOW_H."""
+    seen = {}
+    for a in snap.get("alerts") or []:
+        if not isinstance(a, dict):
+            continue
+        txt = (a.get("text") or "").lstrip()
+        m = _NP_RET_RE.match(txt)
+        if not m:
+            continue
+        age = _age_h(a.get("at"), now)
+        if age is None or age > NP_RETURN_ALERT_WINDOW_H:
+            continue
+        key = (m.group(1), m.group(2))
+        if a.get("at", "") >= seen.get(key, ("", ""))[0]:
+            seen[key] = (a.get("at", ""), txt.splitlines()[0][:220])
+    return [issue(f"vps:np_return:{k[1]}:{'stuck' if 'доїхало' in k[0] else 'nodoc'}", "warn", first, f"журнал VPS {at}",
+                  "відмова НП без зворотного документа або зворотна посилка не доїхала до постачальника: створити/перевірити повернення в кабінеті НП (дропшип, товар у постачальника)")
+            for key, (at, first) in sorted(seen.items()) for k in [key]]
+
+
 def next_reel_slot(now: datetime):
     """Найближчий (строго після now) слот автопублікації: вт/чт/нд 18:30 у поясі `now`."""
     for d in range(0, 9):
@@ -337,6 +362,10 @@ def check_vps(ctx):
         out.append(issue(f"vps:feed_pipeline:{fp['last_status']}", "crit" if fp["last_status"] == "failed" else "warn",
                          f"feed-pipeline: статус {fp['last_status']}", str(fp.get("reason") or "")[:200], "причина — у полі reason; репрайсер/топ-фід провалились, фолбек публікує попередню версію"))
     out += group_alerts(snap.get("alerts") or [], "vps", ctx.now, "VPS ")
+    try:
+        out += check_np_return_alerts(snap, ctx.now)
+    except Exception as e:  # noqa: BLE001
+        out.append(issue("vps:np_return_check", "warn", f"Перевірка алертів зворотних посилок НП не відпрацювала: {type(e).__name__}", str(e)[:120], "виправити health_check.check_np_return_alerts"))
     try:
         out += check_reels(snap, ctx.now)
     except Exception as e:  # noqa: BLE001      # помилка в перевірці рілсів не має ховати решту знімка VPS

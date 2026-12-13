@@ -253,5 +253,42 @@ chk("величезні micros (OverflowError у p/b) НЕ обвалюють cl
 import daily_files_to_shared as _dl  # noqa: E402
 chk("daily_files_to_shared.PATTERNS містить gmc_price_detail_ (доїде в SEO_метрики)", "gmc_price_detail_" in _dl.PATTERNS)
 
+
+# ── утримання контрольної ціни (рішення власника 13.12.2026, BENCH_HOLD_DAYS з виміряного розподілу)
+import csv as _csvh
+def _wr(d, date, rows_):
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / f"gmc_price_detail_{date}.csv", "w", encoding="utf-8-sig", newline="") as fh:
+        w_ = _csvh.writer(fh); w_.writerow(g.DETAIL_FIELDS)
+        for oid_, b_ in rows_:
+            w_.writerow([oid_, "100.0", "" if b_ is None else b_, "", "x"])
+chk("BENCH_HOLD_DAYS = 4 (виміряне: 91,1 % зникнень ≤4 діб)", g.BENCH_HOLD_DAYS == 4)
+TD = Path(tempfile.mkdtemp()); NH = datetime(2026, 12, 13, 19, 0, 0)
+_wr(TD, "2026-12-09", [("old5", 500.0)])                                 # 4 доби тому → на межі, тримаємо
+_wr(TD, "2026-12-08", [("old5d", 500.0)])                                # 5 діб → ні
+_wr(TD, "2026-12-11", [("h", 1209.58), ("both", 300.0), ("both2", 300.0), ("emp", None)])
+_wr(TD, "2026-12-12", [("both", 310.0), ("both2", 310.0)])                                 # новіший файл виграє
+(TD / "gmc_price_detail_garbage.csv").write_text("x", encoding="utf-8")
+(TD / "gmc_price_detail_2026-12-14.csv").write_text("offer_id,our_price_uah,benchmark_price_uah,ratio,class\nfut,1,999,1,x\n", encoding="utf-8")   # майбутнє — ігнор
+out_, n_ = g.hold_missing_bench({"fresh": 10.0, "both": 320.0}, NH, TD)
+chk("утримання: зниклий h береться з CSV 11.12 (1209.58); межа 4 доби вкл.; 5 діб — ні", out_.get("h") == 1209.58 and out_.get("old5") == 500.0 and "old5d" not in out_)
+chk("утримання: свіжа контрольна перемагає утримувану (both=320, не 310/300); порожня контрольна не береться; майбутній/зіпсований файл ігноруються", out_["both"] == 320.0 and out_["both2"] == 310.0 and "emp" not in out_ and "fut" not in out_ and out_["fresh"] == 10.0)
+chk("утримання: лічильник = h, old5 (2); без утримання bench не мутується на вході", n_ == 3)
+_in = {"z": 1.0}; g.hold_missing_bench(_in, NH, TD)
+chk("утримання не мутує вхідний словник", _in == {"z": 1.0})
+chk("утримання: теки нема / збій → bench як є, 0", g.hold_missing_bench({"a": 1.0}, NH, TD / "nope") == ({"a": 1.0}, 0))
+out0, n0 = g.hold_missing_bench({"a": 1.0}, NH, TD, hold_days=0)
+chk("hold_days=0 → нічого не береться зі старих файлів", n0 == 0 and out0 == {"a": 1.0})
+# повний цикл run: зник товар, що був учора → у snapshot.bench утриманий, у свіжому CSV його НЕ має (без ланцюжка)
+TR = Path(tempfile.mkdtemp()); _wr(TR, "2026-11-12", [("zz", 777.0)])
+rcr = g.run(session=S(h_ok), now=NOW, path=TR / "snap.json")
+dr = json.loads((TR / "snap.json").read_text(encoding="utf-8"))
+csvn = (TR / "gmc_price_detail_2026-11-13.csv").read_text(encoding="utf-8-sig")
+chk("run: зниклий zz утримано у snapshot.bench (777.0), load_benchmarks його віддає", rcr == 0 and dr["bench"].get("zz") == 777.0 and g.load_benchmarks(TR / "snap.json", now=NOW).get("zz") == 777.0)
+chk("run: свіжий CSV містить лише сирі дані (zz у ньому нема) — утримання не ланцюжиться", "zz" not in csvn)
+TR2 = Path(tempfile.mkdtemp()); _wr(TR2, "2026-11-08", [("zz", 777.0)])
+g.run(session=S(h_ok), now=NOW, path=TR2 / "snap.json")
+chk("run: контрольна старша 4 діб НЕ утримується", "zz" not in json.loads((TR2 / "snap.json").read_text(encoding="utf-8")).get("bench", {}))
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

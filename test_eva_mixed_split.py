@@ -1017,6 +1017,15 @@ chk("13t (F3): інший виняток під час кліку → claim 'con
 d = Fake()
 rep = run(C3, d, "rt-confirm", "--apply")
 chk("13u: після винятку — автоповтору нема", not [x for x in d.calls if x.startswith("rt_confirm")])
+# 13y (аудит retro #2768): rt-confirm не тисне при незавершеному reseat/rt-ttn (creating)
+for nm in ("rt_reseat_state", "rt_ttn_state"):
+    C6 = new_order("8-0865807" + str(len(nm)), receipt=True)
+    ems.Ledger(C6, LD).update(rt_order_ref="RT123460", rt_order_state="ordered", rt_total=300.0, **{nm: "creating"})
+    with orders_db.get_connection() as c:
+        c.execute("UPDATE orders SET rt_state='manual', forwarded_to_toysi_at='2026-12-13T10:00:00' WHERE internal_order_id=?", (C6,)); c.commit()
+    d = Fake()
+    rep = run(C6, d, "rt-confirm", "--apply")
+    chk(f"13y: rt-confirm при {nm}=creating → проблема, кабінет не чіпаємо, клік не робиться", any("creating" in p or "ТТН" in p for p in rep["problems"]) and not [x for x in d.calls if x.startswith("rt_confirm")])
 # F1: reseat не чіпає вже підтверджений/підтверджуваний резерв
 for nm, upd in (("rt_confirmed_at", {"rt_confirmed_at": "2026-12-15T10:00:00"}), ("rt_confirm_state=confirming", {"rt_confirm_state": "confirming"})):
     C4 = new_order("8-0865806" + str(10 + len(nm) % 7) + str(len(nm)), receipt=True)

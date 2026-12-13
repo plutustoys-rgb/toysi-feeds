@@ -794,6 +794,10 @@ def step_rt_confirm(conn, order, args, deps, ledger) -> dict:
         return r
     if led.get("rt_confirm_state") == "confirming":
         r["problems"].append("попередній запуск натиснув «З балансу», результат невідомий — звірте кабінет і баланс RoyalToys (Код); автоповтору НЕ буде")
+    if led.get("rt_reseat_state") == "creating":
+        r["problems"].append("попередній reseat почав створення ТТН, результат невідомий — «З балансу» не тискаємо, щоб не списати резерв під стару/невідому ТТН; звірте НП вручну (Код)")
+    if led.get("rt_ttn_state") == "creating":
+        r["problems"].append("журнал: створення ТТН не завершено (rt_ttn_state=creating) — «З балансу» не тискаємо; звірте НП вручну (Код)")
     r["problems"] += [p for p in order_blockers(order) if not p.startswith("замовлення не змішане")]
     if order.get("rt_state") not in ("manual", None):
         r["problems"].append(f"rt_state='{order.get('rt_state')}' — RT-раннер веде це замовлення і сам підтверджує «З балансу»; вручну (Код)")

@@ -13,6 +13,8 @@ import time
 from datetime import datetime, timedelta
 
 SSH_HOST = os.environ.get("ORDERS_ADMIN_SSH_HOST", "root@45.94.157.4")
+# Без вікна консолі: панель працює під pythonw, і кожен ssh без цього прапора блимає чорним вікном (13.12.2026, власник: «вікно з'являється та зникає»).
+_NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 SSH_KEY = os.environ.get("ORDERS_ADMIN_SSH_KEY", os.path.join(os.path.expanduser("~"), ".ssh", "plutustoys_vps"))
 SSH_TIMEOUT_SEC = 60
 ROW_LIMIT = 3000
@@ -106,7 +108,7 @@ def fetch(days: int = 30, runner=None, with_np: bool = True) -> dict:
     cmd = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", SSH_HOST,
            f"cd /opt/plutustoys && venv/bin/python3 - {days} {1 if with_np else 0}"]
     try:
-        r = (runner or subprocess.run)(cmd, input=REMOTE_SCRIPT.encode("ascii"), capture_output=True, timeout=SSH_TIMEOUT_SEC)
+        r = (runner or subprocess.run)(cmd, input=REMOTE_SCRIPT.encode("ascii"), capture_output=True, timeout=SSH_TIMEOUT_SEC, **_NOWIN)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": f"VPS не відповів за {SSH_TIMEOUT_SEC} с"}
     except Exception as e:  # noqa: BLE001
@@ -193,7 +195,7 @@ def act(action: str, internal_order_id: str, runner=None) -> dict:
         return {"ok": False, "code": "bad_id", "msg": "Некоректний номер замовлення."}
     cmd = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", SSH_HOST, f"cd /opt/plutustoys && venv/bin/python3 - {action} {oid}"]
     try:
-        r = (runner or subprocess.run)(cmd, input=ACTION_SCRIPT.encode("ascii"), capture_output=True, timeout=SSH_TIMEOUT_SEC)
+        r = (runner or subprocess.run)(cmd, input=ACTION_SCRIPT.encode("ascii"), capture_output=True, timeout=SSH_TIMEOUT_SEC, **_NOWIN)
     except subprocess.TimeoutExpired:
         return {"ok": False, "code": "timeout", "msg": f"VPS не відповів за {SSH_TIMEOUT_SEC} с — стан невідомий, оновіть список і перевірте."}
     except Exception as e:  # noqa: BLE001

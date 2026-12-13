@@ -57,6 +57,8 @@ except Exception as e:  # агент_watch має імпортуватись ч�
     WATCHERS, COWORK_DIR, CLAUDE_BIN, BASE_DIR = [], Path("."), "claude", Path(".")
 
 HOST = "127.0.0.1"          # LOCALHOST-ONLY — свідомо, не для інтернету
+# Без вікна консолі для дочірніх процесів (панель під pythonw; без прапора кожен виклик блимає вікном, 13.12.2026).
+_NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 CHAT_TIMEOUT_SEC = 240
 TERM_TIMEOUT_SEC = 90
 _HEAD_RE = re.compile(r"^##\s+\[(.+?)\s*→\s*(.+?)\]\s*(\d{4}-\d{2}-\d{2})?")
@@ -216,7 +218,7 @@ def _chat(agent, message):
     # Промпт через STDIN (багаторядковий argv до claude.CMD на Windows ріжеться, 2026-09-02).
     try:
         r = subprocess.run(cmd, input=message, cwd=str(BASE_DIR), capture_output=True, text=True,
-                           env=env, timeout=CHAT_TIMEOUT_SEC, encoding="utf-8", errors="replace")
+                           env=env, timeout=CHAT_TIMEOUT_SEC, encoding="utf-8", errors="replace", **_NOWIN)
         if r.returncode != 0:
             if sid:                   # сесія могла протухнути — скидаємо, наступна почне свіжу
                 _set_sess(agent["name"], None)
@@ -270,7 +272,7 @@ def _term(cmd: str) -> dict:
     тож НОВОЇ зовнішньої поверхні атаки це не додає (див. докстрінг модуля). Вивід обрізаємо."""
     try:
         r = subprocess.run(cmd, shell=True, cwd=str(BASE_DIR), capture_output=True, text=True,
-                           timeout=TERM_TIMEOUT_SEC, encoding="utf-8", errors="replace")
+                           timeout=TERM_TIMEOUT_SEC, encoding="utf-8", errors="replace", **_NOWIN)
         out = (r.stdout or "") + (r.stderr or "")
         return {"out": out[-8000:] or "(порожній вивід)", "code": r.returncode}
     except subprocess.TimeoutExpired:

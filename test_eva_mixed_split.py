@@ -10,6 +10,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -74,6 +76,8 @@ class Fake:
         self.marking_fail = False
         self.cabinet_ready = True
         self.final_ok = True
+        self.sleep = 0.0
+        self.moneyback = 0.0
 
     def _c(self, name, *a):
         self.calls.append(name)
@@ -108,7 +112,7 @@ class Fake:
     def toysi_build(self, order):
         self._c("toysi_build")
         self.seen["build_items"] = [i["toysi_code"] for i in order["items"]]
-        return {"internal_order_id": order["internal_order_id"], "items": order["items"], "moneyback": 0.0, "first_name": "Іван", "last_name": "Іваненко", "phone": "380671112233",
+        return {"internal_order_id": order["internal_order_id"], "items": order["items"], "moneyback": self.moneyback, "first_name": "Іван", "last_name": "Іваненко", "phone": "380671112233",
                 "shipping_city_name": "Київ", "auth_key": "SECRET-MUST-NOT-LEAK"}
 
     def toysi_stock(self, order):
@@ -134,6 +138,7 @@ class Fake:
         self._c("create_ttn")
         self.seen["ttn_items"] = [i["toysi_code"] for i in o["items"]]
         self.seen["ledger_state_at_create"] = self.ledger.load().get("rt_ttn_state") if self.ledger else None
+        time.sleep(self.sleep)
         if isinstance(self.ttn_result, Exception):
             raise self.ttn_result
         return self.ttn_result
@@ -153,6 +158,7 @@ class Fake:
         self._c("rt_order")
         self.seen["rt_items"] = [i["toysi_code"] for i in items]
         self.seen["rt_ledger_state"] = self.ledger.load().get("rt_order_state") if self.ledger else None
+        time.sleep(self.sleep)
         return self.rt_result
 
     def rt_final_ok(self):
@@ -189,8 +195,10 @@ chk("1h: TTN-валідація 14 цифр", ems.eva_ttn_len_ok("20450000000001
 # ── 2. plan і DRY-RUN: нічого не змінюється ──
 before = snap(IID)
 d = Fake()
-rep = run(IID, d, "plan", "--expect-total", "3282")
+rep0 = run(IID, Fake(), "plan", "--expect-total", "3282")
+rep = run(IID, d, "plan", "--expect-total", "3282", "--show-costs")
 chk("2a: plan без проблем, статус EVA показано ЗАВЖДИ (без --live), RT-аркуш із 5 рядків, опт-сума", "eva_live_status" in d.calls and rep["preview"]["eva_status"] == 1 and rep["problems"] == [] and len(rep["preview"]["rt_worksheet"]) == 5 and rep["preview"]["rt_wholesale_sum"] == round(1800 * 0.6, 2))
+chk("2a2: plan за замовчуванням НЕ друкує опт-ціни RoyalToys", "opt_cost" not in json.dumps(rep0) and "rt_wholesale_sum" not in json.dumps(rep0))
 chk("2b: plan не викликає пишучих викликів і не міняє БД", not (set(d.calls) & MUTATING) and snap(IID) == before)
 chk("2c: plan --expect-total 3300 → проблема розбіжності", any("≠ очікувана" in p for p in run(IID, Fake(), "plan", "--expect-total", "3300")["problems"]))
 for st, fl in (("park", []), ("receipt", ["--expect-total", "3282"]), ("toysi", ["--eva-ttn-from", "toysi"]), ("rt-ttn", []), ("rt-order", []), ("eva-ttn", ["--eva-ttn-from", "rt"])):
@@ -452,6 +460,9 @@ ems.Ledger(O, LD).update(eva_ttn_from="rt", eva_ttn_hold_at="2026-12-13T10:00:00
 with orders_db.get_connection() as c:
     orders_db.mark_eva_ttn_pushed(c, O)
     c.commit()
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET forwarded_to_toysi_at='2026-12-13T09:00:00', toysi_order_id='1' WHERE internal_order_id=?", (O,))
+    c.commit()
 led_before = ems.Ledger(O, LD).load()
 d = Fake()
 rep = run(O, d, "eva-ttn", "--eva-ttn-from", "rt")
@@ -463,6 +474,9 @@ chk("10p: ті самі передумови з --apply → передано р�
 # 10q. eva-ttn rt: утримання, rt_order_ref, статус EVA
 def eva_case(oid, hold=True, ref=True, status=1):
     O = prepared(oid)
+    with orders_db.get_connection() as c:
+        c.execute("UPDATE orders SET forwarded_to_toysi_at='2026-12-13T09:00:00', toysi_order_id='1' WHERE internal_order_id=?", (O,))
+        c.commit()
     kw = {"rt_ttn": "20450000000003", "rt_ttn_ref": "R3", "eva_ttn_from": "rt"}
     if hold:
         kw["eva_ttn_hold_at"] = "2026-12-13T10:00:00"
@@ -531,6 +545,177 @@ for st in (9, 10, 12, 5, RuntimeError("down")):
 rep = run(prepared("8-100000012"), Fake(), "rt-ttn")
 chk("10zf: rt-ttn preview без ПІБ", "Іваненко" not in json.dumps(rep, ensure_ascii=False) and rep["preview"]["recipient"] == "І***")
 
+
+# ── 11. правки повторного аудиту ──
+os.environ["NP_TTN_APPLY"] = "1"
+os.environ["RT_ORDER_SUBMIT"] = "1"
+
+
+def race(iid, step, mk, n=2):
+    """n одночасних --apply одного кроку; повертає (результати, deps)."""
+    deps = [mk() for _ in range(n)]
+    out = [None] * n
+    bar = threading.Barrier(n)
+
+    def w(i):
+        bar.wait()
+        out[i] = run(iid, deps[i], step, "--apply")
+    ts = [threading.Thread(target=w, args=(i,)) for i in range(n)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    return out, deps
+
+
+# 11a. lock: два одночасні rt-ttn → рівно одна платна ТТН
+OR1 = prepared("8-100000020")
+
+
+def slow_ttn():
+    d = Fake()
+    d.sleep = 0.5
+    return d
+
+
+out, deps = race(OR1, "rt-ttn", slow_ttn)
+chk("11a: два одночасні rt-ttn --apply → рівно ОДНА створена ТТН", sum(x.calls.count("create_ttn") for x in deps) == 1)
+chk("11b: друга сесія отримала зрозумілу відмову з шляхом lock", sum(1 for o in out if any(".lock" in p and "вручну" in p for p in o["problems"])) == 1)
+chk("11c: lock знято після кроку", not (LD / f"{OR1}.lock").exists())
+# rt-order
+OR2 = prepared("8-100000021")
+mp2 = Path(os.environ["RT_MARKING_DIR"]) / "r2.pdf"
+mp2.write_bytes(b"%PDF")
+ems.Ledger(OR2, LD).update(rt_ttn="20450000000004", rt_ttn_ref="R4", marking_path=str(mp2))
+
+
+def slow_order():
+    d = Fake()
+    d.sleep = 0.5
+    return d
+
+
+out, deps = race(OR2, "rt-order", slow_order)
+chk("11d: два одночасні rt-order --apply → рівно ОДНЕ замовлення RoyalToys", sum(x.calls.count("rt_order") for x in deps) == 1 and not (LD / f"{OR2}.lock").exists())
+# lock знімається після успіху, після проблеми і після виняткy (в т.ч. KeyboardInterrupt)
+O = prepared("8-100000022")
+run(O, Fake(), "rt-ttn", "--apply")
+chk("11e: lock знято після успіху", not (LD / f"{O}.lock").exists())
+d = Fake(ttn_result=RuntimeError("boom"))
+run(prepared("8-100000023"), d, "rt-ttn", "--apply")
+chk("11f: lock знято після винятку всередині кроку", not any(LD.glob("*100000023*.lock")))
+O = prepared("8-100000024")
+d = Fake(ttn_result=KeyboardInterrupt())
+try:
+    run(O, d, "rt-ttn", "--apply")
+except KeyboardInterrupt:
+    pass
+chk("11g: lock знято після KeyboardInterrupt (finally)", not (LD / f"{O}.lock").exists())
+# застарілий lock: не знімається, крок не виконується, dry-run працює
+O = prepared("8-100000025")
+(LD / f"{O}.lock").write_text("pid=1 step=rt-ttn at=old", encoding="utf-8")
+d = Fake()
+rep = run(O, d, "rt-ttn", "--apply")
+chk("11h: застарілий lock → крок НЕ виконується, lock лишається, повідомлення зі шляхом і віком", not (set(d.calls) & MUTATING) and (LD / f"{O}.lock").exists() and any("lock-файл" in p and "вік" in p for p in rep["problems"]))
+d = Fake()
+rep = run(O, d, "rt-ttn")
+chk("11i: dry-run lock не потребує", rep["problems"] == [] and not (set(d.calls) & MUTATING))
+for st, fl in (("receipt", ["--expect-total", "3282"]), ("toysi", []), ("rt-order", []), ("eva-ttn", []), ("confirm", [])):
+    d = Fake()
+    rep = run(O, d, st, "--apply", *fl)
+    chk(f"11j: '{st}' --apply при чужому lock → нічого не пише", not (set(d.calls) & MUTATING) and any("lock-файл" in p for p in rep["problems"]))
+
+# 11k. eva-ttn rt: Toysi-частина має бути передана
+O, d = eva_case("8-100000030")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET forwarded_to_toysi_at=NULL, toysi_order_id=NULL WHERE internal_order_id=?", (O,))
+    c.commit()
+rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "rt")
+chk("11k: eva-ttn rt без forwarded_to_toysi_at → не передаємо", "eva_push_ttn" not in d.calls and any("forwarded_to_toysi_at" in p for p in rep["problems"]))
+
+# 11l. auto при нульовій сумі
+zero_rt = {"items": [{"toysi_code": "111", "qty": 1, "price": 100.0}, {"toysi_code": "rt-1", "qty": 1, "price": 0.0}]}
+chk("11l: auto: сума RT-частини 0 → None (зупинка), явний вибір працює", ems.choose_eva_ttn(zero_rt, "auto")[0] is None and ems.choose_eva_ttn(zero_rt, "toysi")[0] == "toysi")
+
+# 11m. rt-ttn без чека
+O = prepared("8-100000031", receipt=False)
+d = Fake()
+rep = run(O, d, "rt-ttn", "--apply")
+chk("11m: rt-ttn без чека → ТТН не створюється", "create_ttn" not in d.calls and any("чек" in p for p in rep["problems"]))
+
+# 11n. receipt/confirm без order_blockers: неоплачене/скасоване
+for label, sql in (("неоплачене", "UPDATE orders SET payment_confirmed=0 WHERE internal_order_id=?"), ("скасоване", "UPDATE orders SET cancelled_at='2026-12-13T08:00:00' WHERE internal_order_id=?")):
+    O = new_order("8-1000000" + ("40" if label == "неоплачене" else "41"))
+    with orders_db.get_connection() as c:
+        c.execute(sql, (O,))
+        c.commit()
+    d = Fake()
+    rep = run(O, d, "receipt", "--apply", "--expect-total", "3282")
+    chk(f"11n: receipt для {label} замовлення → чек НЕ видається", "ensure_receipt" not in d.calls and rep["problems"] != [])
+    d = Fake()
+    rep = run(O, d, "confirm", "--apply")
+    chk(f"11o: confirm для {label} замовлення → 1→11 НЕ виставляється", "eva_confirm" not in d.calls and rep["problems"] != [])
+
+# 11p. moneyback ≠ 0
+O = prepared("8-100000042")
+d = Fake()
+d.moneyback = 150.0
+rep = run(O, d, "toysi", "--apply", "--eva-ttn-from", "toysi")
+chk("11p: moneyback≠0 → Toysi НЕ викликано", "toysi_submit" not in d.calls and any("moneyback" in p for p in rep["problems"]))
+
+# 11q. _marking_ok перевіряє ІСНУВАННЯ файлу
+O = prepared("8-100000043")
+ems.Ledger(O, LD).update(rt_ttn="20450000000005", rt_ttn_ref="R5", marking_path=str(Path(os.environ["RT_MARKING_DIR"]) / "нема_такого.pdf"))
+d = Fake()
+rep = run(O, d, "rt-ttn", "--apply")
+chk("11q: marking_path є, а файла нема → rt-ttn дозавантажує наліпку (нової ТТН нема)", "create_ttn" not in d.calls and d.calls.count("save_marking") == 1)
+ems.Ledger(O, LD).update(marking_path=str(Path(os.environ["RT_MARKING_DIR"]) / "нема_такого.pdf"))
+d = Fake()
+rep = run(O, d, "rt-order", "--apply")
+chk("11r: rt-order при зниклому файлі наліпки → не оформлює", "rt_order" not in d.calls and any("наліпки" in p for p in rep["problems"]))
+
+# 11s. rt-order без ТТН — явне повідомлення
+O = prepared("8-100000044")
+d = Fake()
+rep = run(O, d, "rt-order", "--apply")
+chk("11s: rt-order без ТТН у журналі → явна відмова (не KeyError)", "rt_order" not in d.calls and any("нема ТТН RT-частини" in p for p in rep["problems"]) and not any("KeyError" in p for p in rep["problems"]))
+
+# 11t. eva-ttn у режимі toysi виставляє eva_ttn_pushed_at
+O = prepared("8-100000045")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET toysi_ttn='20450000000555', forwarded_to_toysi_at='2026-12-13T09:00:00', toysi_order_id='5' WHERE internal_order_id=?", (O,))
+    c.commit()
+d = Fake()
+rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "toysi")
+chk("11t: eva-ttn toysi: ТТН передано і eva_ttn_pushed_at виставлено", rep["problems"] == [] and d.seen.get("push") == ("8-100000045", "20450000000555") and get(O)["eva_ttn_pushed_at"])
+d = Fake()
+rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "toysi")
+chk("11u: повтор після eva-ttn toysi → друге передання не робиться", "eva_push_ttn" not in d.calls)
+
+# 11v. нагадування власнику в rt-кроках
+rep = run(prepared("8-100000046"), Fake(), "rt-ttn")
+chk("11v: rt-ttn нагадує, що RT-частину веде власник і де журнал", any("ЛИШЕ ВЛАСНИК" in a and "eva_split" in a for a in rep["actions"]))
+mp3 = Path(os.environ["RT_MARKING_DIR"]) / "r3.pdf"
+mp3.write_bytes(b"%PDF")
+O = prepared("8-100000047")
+ems.Ledger(O, LD).update(rt_ttn="20450000000006", rt_ttn_ref="R6", marking_path=str(mp3))
+rep = run(O, Fake(), "rt-order")
+chk("11w: rt-order нагадує про резерв ~2 доби й журнал; опт-ціни приховані без --show-costs", any("ЛИШЕ ВЛАСНИК" in a for a in rep["actions"]) and "wholesale_sum" not in rep["preview"] and "cost" not in json.dumps(rep["preview"]["rt_items"]))
+rep = run(O, Fake(), "rt-order", "--show-costs")
+chk("11x: rt-order --show-costs показує опт", "wholesale_sum" in rep["preview"])
+
+
+# 11y. rt-order / eva-ttn для неоплаченого або скасованого замовлення
+for label, sql in (("неоплаченого", "UPDATE orders SET payment_confirmed=0 WHERE internal_order_id=?"), ("скасованого", "UPDATE orders SET cancelled_at='2026-12-13T08:00:00' WHERE internal_order_id=?")):
+    O, d = eva_case("8-1000000" + ("50" if label == "неоплаченого" else "51"), ref=False)
+    ems.Ledger(O, LD).update(marking_path=str(mp3))
+    with orders_db.get_connection() as c:
+        c.execute(sql, (O,))
+        c.commit()
+    rep = run(O, d, "rt-order", "--apply")
+    chk(f"11y: rt-order для {label} замовлення → не оформлює", "rt_order" not in d.calls and rep["problems"] != [])
+    ems.Ledger(O, LD).update(rt_order_ref="RT1")
+    d = Fake()
+    rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "rt")
+    chk(f"11z: eva-ttn для {label} замовлення → не передає", "eva_push_ttn" not in d.calls and rep["problems"] != [])
 
 # ── 9. CLI ──
 code = ems.main(["--order", "8-nonexistent", "park"], deps=Fake(), db_path=None, ledger_dir=LD)

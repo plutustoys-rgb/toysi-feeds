@@ -199,12 +199,13 @@ def declared_cost(items: list) -> int:
     return int(max(MIN_DECLARED_COST, round(total)))
 
 
-def build_ttn_payload(order: dict, sender: dict, recipient: dict, now: datetime | None = None, cod_amount: int = 0, extra_props: dict | None = None, single_seat: bool = False) -> dict:
+def build_ttn_payload(order: dict, sender: dict, recipient: dict, now: datetime | None = None, cod_amount: int = 0, extra_props: dict | None = None, single_seat: bool = False, one_seat: bool = False) -> dict:
     """InternetDocument.save methodProperties (чиста функція). sender={'ref','contact_ref','phone','city_ref','address_ref'};
     recipient={'ref','contact_ref','phone','city_ref','address_ref'}. cod_amount>0 → зворотна доставка (накладений платіж) цілими гривнями на нас; 0 → без неї."""
     now = now or datetime.now()
     items = order.get("items") or []
-    seats = rt_seats_for_items(items) if single_seat else seats_for_items(items)
+    # one_seat=True (лише явно, напр. eva_mixed_split.py за рішенням власника 13.12.2026): ВСІ позиції в ОДНЕ місце (одна коробка), незалежно від того, скільки груп габаритів.
+    seats = single_seat_for_items(items) if one_seat else (rt_seats_for_items(items) if single_seat else seats_for_items(items))
     props = {
         "NewAddress": "1",
         "PayerType": "Recipient",
@@ -371,7 +372,7 @@ def _np_error_detail(e: Exception, limit: int = 300) -> str:
     return ": " + txt[:limit]
 
 
-def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datetime | None = None, sender_kind: str = "rt", extra_props: dict | None = None) -> dict:
+def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datetime | None = None, sender_kind: str = "rt", extra_props: dict | None = None, one_seat: bool = False) -> dict:
     """dry_run (за замовчуванням): payload із ПЛЕЙСХОЛДЕРАМИ отримувача + вартість доставки з НП (getDocumentPrice); нічого не створює.
     apply=True і NP_TTN_APPLY=1: створює отримувача й накладну; повертає {'dry_run': False, 'number', 'ref', 'cost'}.
     ІДЕМПОТЕНТНІСТЬ — на стороні виклику: зберегти number/ref у замовленні одразу після створення і передавати їх як order['ttn_ref'|'ttn_number'] (тоді live-виклик відмовить); повторний виклик без цього створить другу платну ТТН."""
@@ -386,12 +387,12 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
     sender = resolve_sender(sender_kind)
     city_ref, wh_ref = resolve_recipient_address(order)
     recipient = {"ref": "DRY-RUN", "contact_ref": "DRY-RUN", "phone": order.get("phone"), "city_ref": city_ref, "address_ref": wh_ref}
-    props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"))   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
+    props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
     if live:
         split_fio(order.get("customer_name"))
         rcp = create_recipient(order.get("customer_name"), order.get("phone"), apply=True)
         recipient.update(rcp)
-        props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"))
+        props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)
     if not live:
         pr = np_._call("InternetDocument", "getDocumentPrice", price_payload(props))
         price = pr[0] if pr else {}

@@ -41,13 +41,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 HERE = Path(__file__).resolve().parent
 SPLIT_DIR = Path(os.environ.get("EVA_SPLIT_DIR", str(HERE / ".secrets" / "eva_split")))
-STEPS = ("plan", "park", "confirm", "receipt", "toysi", "rt-ttn", "rt-order", "eva-ttn")
+STEPS = ("plan", "park", "confirm", "receipt", "toysi", "rt-ttn", "rt-reseat", "rt-order", "eva-ttn")
 EVA_TTN_FROM = ("toysi", "rt")
 EVA_TTN_CHOICES = ("auto",) + EVA_TTN_FROM
 EVA_CANCELLED = (9, 10)
 EVA_OK_BEFORE_SHIP = (1, 11, 12)          # живі статуси EVA, за яких крок має сенс (9/10 скасовано, 5/7 вже відправлено/отримано — не наш випадок)
 EVA_OK_FOR_TTN = (1, 11)                   # 12 дозволено лише з 11 (зі статусу 1 скрипт спершу ставить 11 — eva_push_ttn); за таблицею переходів 12 ще не виставлено
-LOCKED_STEPS = ("confirm", "receipt", "toysi", "rt-ttn", "rt-order", "eva-ttn")      # кроки з платною/незворотною дією: --apply береться під lock-файл
+LOCKED_STEPS = ("confirm", "receipt", "toysi", "rt-ttn", "rt-reseat", "rt-order", "eva-ttn")      # кроки з платною/незворотною дією: --apply береться під lock-файл
 _PII_KEYS = {"shipping_firstname", "shipping_lastname", "shipping_middlename", "shipping_phone", "shipping_address", "comment", "first_name", "last_name", "middle_name", "phone"}
 TTN_RE = re.compile(r"^\d{14}$")                 # номер ТТН НП: 14 цифр
 EVA_TTN_MAX = 255                                  # tracking_number в EVA — один рядок (maxLength із запису власника; локально не звірено)
@@ -284,10 +284,17 @@ class LiveDeps:
 
     # RT
     def ttn_dry_run(self, ttn_order):
-        return self._d.ttn_dry_run(ttn_order)
+        import np_ttn
+        r = np_ttn.create_ttn(np_ttn.with_supplier_dims(ttn_order), apply=False, one_seat=True)      # ОДНЕ місце (рішення власника 13.12.2026: клієнт платить доставку — зайві місця не потрібні)
+        return r.get("price") or {}
 
     def create_ttn(self, ttn_order):
-        return self._d.create_ttn(ttn_order)
+        import np_ttn
+        return np_ttn.create_ttn(np_ttn.with_supplier_dims(ttn_order), apply=True, one_seat=True)
+
+    def delete_ttn(self, ref):
+        import np_ttn
+        return np_ttn.delete_ttn(ref, apply=True)      # лише НЕвідправлена ТТН; ворота apply+NP_TTN_APPLY=1 всередині
 
     def save_marking(self, ref, path):
         return self._d.save_marking(ref, path)
@@ -533,6 +540,30 @@ def _marking_ok(led: dict) -> bool:
     return bool(led.get("marking_path")) and Path(led["marking_path"]).exists()
 
 
+def _ttn_apply_gates(deps, r, mapped, recipient) -> bool:
+    """Ворота ПЕРЕД платною ТТН (спільні для rt-ttn і rt-reseat): NP_TTN_APPLY, RT_ORDER_SUBMIT, фінал RoyalToys підключено, кабінет готовий. False → проблема вже записана."""
+    if os.environ.get("NP_TTN_APPLY") != "1":
+        r["problems"].append("NP_TTN_APPLY≠1: реальне створення ТТН не дозволено (ворота np_ttn)")
+        return False
+    # те саме, що конвеєр робить ДО платної ТТН (rt_order_runner.apply_enabled :101-118, :571-577): ворота RoyalToys і готовність кабінету
+    if os.environ.get("RT_ORDER_SUBMIT") != "1":
+        r["problems"].append("RT_ORDER_SUBMIT≠1: фінал у RoyalToys не дозволено — ТТН не створюємо (інакше ТТН-сирота)")
+        return False
+    if not deps.rt_final_ok():
+        r["problems"].append("режим фіналу RoyalToys не підключено (є лише reserve) — ТТН не створюємо")
+        return False
+    try:
+        deps.ensure_cabinet_session()
+        rt = deps.rt_dry_run(mapped, recipient)
+    except Exception as e:  # noqa: BLE001
+        r["problems"].append(f"кабінет RoyalToys недоступний ({type(e).__name__}) — ТТН не створюємо")
+        return False
+    if not rt.get("ready"):
+        r["problems"].append(f"кабінет RoyalToys не готовий до оформлення: {rt.get('problems')} — ТТН не створюємо")
+        return False
+    return True
+
+
 def step_rt_ttn(conn, order, args, deps, ledger) -> dict:
     r = _res("rt-ttn", args.apply)
     r["problems"] += [p for p in order_blockers(order) if not p.startswith("замовлення не змішане")]
@@ -564,28 +595,11 @@ def step_rt_ttn(conn, order, args, deps, ledger) -> dict:
         return r
     price = deps.ttn_dry_run(ttn_order) if (args.apply or args.live) else {}
     r["preview"].update({"rt_items": [(m["toysi_code"], m["vendor_code"], m["qty"]) for m in mapped], "recipient": mask_name(recipient[0]), "delivery_price": price.get("cost") if price else "(не запитувалось; --live)"})
-    r["actions"].append("створити ТТН НП (відправник RT, одне місце) для rt-позицій + зберегти наліпку PDF")
+    r["actions"].append("створити ТТН НП (відправник RT, ОДНЕ місце на всі rt-позиції) для rt-позицій + зберегти наліпку PDF")
     r["actions"].append("ДАЛІ RT-ЧАСТИНУ ВЕДЕ ЛИШЕ ВЛАСНИК: резерв RoyalToys живе ~2 доби, «З балансу» і відстеження ТТН — вручну; стан лежить у .secrets/eva_split/<internal_id>.json — НЕ ВТРАЧАТИ файл")
     if not args.apply:
         return r
-    if os.environ.get("NP_TTN_APPLY") != "1":
-        r["problems"].append("NP_TTN_APPLY≠1: реальне створення ТТН не дозволено (ворота np_ttn)")
-        return r
-    # те саме, що конвеєр робить ДО платної ТТН (rt_order_runner.apply_enabled :101-118, :571-577): ворота RoyalToys і готовність кабінету
-    if os.environ.get("RT_ORDER_SUBMIT") != "1":
-        r["problems"].append("RT_ORDER_SUBMIT≠1: фінал у RoyalToys не дозволено — ТТН не створюємо (інакше ТТН-сирота)")
-        return r
-    if not deps.rt_final_ok():
-        r["problems"].append("режим фіналу RoyalToys не підключено (є лише reserve) — ТТН не створюємо")
-        return r
-    try:
-        deps.ensure_cabinet_session()
-        rt = deps.rt_dry_run(mapped, recipient)
-    except Exception as e:  # noqa: BLE001
-        r["problems"].append(f"кабінет RoyalToys недоступний ({type(e).__name__}) — ТТН не створюємо")
-        return r
-    if not rt.get("ready"):
-        r["problems"].append(f"кабінет RoyalToys не готовий до оформлення: {rt.get('problems')} — ТТН не створюємо")
+    if not _ttn_apply_gates(deps, r, mapped, recipient):
         return r
     ledger.update(rt_ttn_state="creating", rt_ttn_claim_at=_now())      # claim ДО виклику НП
     try:
@@ -597,9 +611,110 @@ def step_rt_ttn(conn, order, args, deps, ledger) -> dict:
         r["problems"].append("НП не повернула номер ТТН (ворота закриті?) — claim лишається, звірте (Код)")
         return r
     print(f"[eva_mixed_split] ТТН НП створено {res['number']} (ref {res.get('ref')}) — далі запис у журнал", flush=True)      # номер у журналі процесу ДО запису у файл
-    ledger.update(rt_ttn=str(res["number"]), rt_ttn_ref=res.get("ref"), rt_ttn_state="created", rt_ttn_cost=res.get("cost"))
+    ledger.update(rt_ttn=str(res["number"]), rt_ttn_ref=res.get("ref"), rt_ttn_state="created", rt_ttn_cost=res.get("cost"), rt_ttn_seats=1)
     r["actions"].append(f"ТТН створено {res['number']}")
     _fetch_marking(order, ledger, deps, res.get("ref"), r)
+    return r
+
+
+def _delete_prev_ttn(deps, ledger, r) -> bool:
+    """Видаляє стару (НЕвідправлену) ТТН, замінену rt-reseat. Лише за ref із журналу; ніколи не видаляє поточну ТТН."""
+    led = ledger.load()
+    ref, cur = led.get("rt_ttn_prev_ref"), led.get("rt_ttn_ref")
+    if not ref or ref == cur:
+        r["problems"].append("журнал: стара ТТН без ref або збігається з поточною — не видаляємо (Код)")
+        return False
+    try:
+        ok = deps.delete_ttn(ref)
+    except Exception as e:  # noqa: BLE001
+        r["problems"].append(f"стару ТТН {led.get('rt_ttn_prev')} не видалено ({type(e).__name__}) — повторіть rt-reseat (видалить лише стару) або видаліть її в НП вручну (Код)")
+        return False
+    if not ok:
+        r["problems"].append(f"НП/ворота не видалили стару ТТН {led.get('rt_ttn_prev')} — повторіть rt-reseat або видаліть вручну (Код)")
+        return False
+    ledger.update(rt_ttn_prev_deleted=_now())
+    r["actions"].append(f"стару ТТН {led.get('rt_ttn_prev')} видалено (вона не була відправлена)")
+    return True
+
+
+def step_rt_reseat(conn, order, args, deps, ledger) -> dict:
+    """Замінює вже створену ТТН RT-частини на ТТН з ОДНИМ місцем (рішення власника 13.12.2026: товар невеликий, клієнт платить доставку — зайві місця не потрібні).
+    Порядок: claim у журналі → НОВА ТТН (одне місце) → запис у журнал → наліпка → лише потім видалення старої. Стара резерв RoyalToys (якщо є) прив'язаний до старої ТТН —
+    його не оплачувати («З балансу»); після reseat rt-order оформить НОВИЙ резерв."""
+    r = _res("rt-reseat", args.apply)
+    r["problems"] += [p for p in order_blockers(order) if not p.startswith("замовлення не змішане")]
+    led = ledger.load()
+    if not led.get("rt_ttn") or not led.get("rt_ttn_ref"):
+        r["problems"].append("у журналі нема ТТН RT-частини з ref — спершу rt-ttn")
+        return r
+    if led.get("rt_reseat_state") == "creating":
+        r["problems"].append("попередній reseat почав створення ТТН, результат невідомий — звірте НП вручну (Код); автоповтору НЕ буде (друга платна ТТН)")
+        return r
+    if led.get("rt_ttn_state") == "creating":
+        r["problems"].append("журнал: створення ТТН не завершено (rt_ttn_state=creating) — звірте НП вручну (Код)")
+        return r
+    if led.get("rt_ttn_seats") == 1:      # поточна ТТН уже з одним місцем
+        if led.get("rt_ttn_prev_ref") and not led.get("rt_ttn_prev_deleted"):
+            r["actions"].append(f"нова ТТН (1 місце) {led['rt_ttn']} є; стару {led.get('rt_ttn_prev')} ще не видалено — видаляємо")
+            if args.apply and not r["problems"]:
+                _delete_prev_ttn(deps, ledger, r)
+        else:
+            r["actions"].append(f"ТТН RT-частини {led['rt_ttn']} уже з ОДНИМ місцем — нічого не робимо")
+        if not _marking_ok(led):
+            r["actions"].append("наліпки нема/файл зник — повторно завантажуємо")
+            if args.apply and not r["problems"]:
+                _fetch_marking(order, ledger, deps, led["rt_ttn_ref"], r)
+        return r
+    if led.get("rt_order_state") == "ordering":
+        r["problems"].append("попередній rt-order почав оформлення в RoyalToys, результат невідомий — звірте кабінет RoyalToys (Код)")
+    if led.get("rt_order_ref") and not args.ack_old_reserve:
+        r["problems"].append(f"у RoyalToys є резерв {led['rt_order_ref']}, прив'язаний до СТАРОЇ ТТН {led['rt_ttn']}. Після заміни його НЕ оплачувати («З балансу»): скасуйте/залиште спливати. Підтвердіть: --ack-old-reserve")
+    if order.get("eva_ttn_pushed_at") or led.get("eva_ttn_pushed"):
+        r["problems"].append("ТТН уже передано в EVA — заміна RT-ТТН недоречна (Код)")
+    if not _receipt_done(order):
+        r["problems"].append("чек не видано — спершу крок receipt")
+    if order.get("rt_state") not in ("manual", None):
+        r["problems"].append(f"rt_state='{order.get('rt_state')}' — RT-раннер веде це замовлення; вручну (Код)")
+    if r["problems"]:
+        return r
+    try:
+        mapped, recipient, ttn_order = _rt_order_view(order, deps)
+    except Exception as e:  # noqa: BLE001
+        r["problems"].append(f"RT-частина не проходить перевірки: {e}")
+        return r
+    if not eva_gate(deps, order, r, args.apply):
+        return r
+    price = deps.ttn_dry_run(ttn_order) if (args.apply or args.live) else {}
+    r["preview"].update({"rt_items": [(m["toysi_code"], m["vendor_code"], m["qty"]) for m in mapped], "old_ttn": led["rt_ttn"], "old_seats": led.get("rt_ttn_seats", "невідомо (4 за НП 13.12)"),
+                         "delivery_price_one_seat": price.get("cost") if price else "(не запитувалось; --live)"})
+    r["actions"].append(f"створити НОВУ ТТН НП з ОДНИМ місцем на всі rt-позиції, зберегти наліпку, потім видалити стару {led['rt_ttn']} (не відправлена)")
+    if led.get("rt_order_ref"):
+        r["actions"].append(f"резерв {led['rt_order_ref']} стане осиротілим (НЕ оплачувати); rt-order потім оформить новий")
+    if not args.apply:
+        return r
+    if not _ttn_apply_gates(deps, r, mapped, recipient):
+        return r
+    ledger.update(rt_reseat_state="creating", rt_reseat_claim_at=_now(), rt_ttn_prev=led["rt_ttn"], rt_ttn_prev_ref=led["rt_ttn_ref"], rt_ttn_prev_deleted=None)      # claim ДО виклику НП
+    try:
+        res = deps.create_ttn(ttn_order)
+    except Exception as e:  # noqa: BLE001
+        r["problems"].append(f"ТТН: збій {type(e).__name__}: {str(e)[:200]} — результат може бути невідомим; повтор лише після звірки в НП (Код)")
+        return r
+    if not res.get("number"):
+        r["problems"].append("НП не повернула номер нової ТТН — claim лишається, звірте (Код)")
+        return r
+    print(f"[eva_mixed_split] НОВА ТТН НП (1 місце) {res['number']} (ref {res.get('ref')}) — далі запис у журнал", flush=True)
+    old_pdf = _marking_path(order)
+    try:
+        if old_pdf.exists():
+            os.replace(old_pdf, old_pdf.with_name(old_pdf.stem + "_prev.pdf"))      # стара наліпка не має лишитися під «чинним» іменем
+    except OSError:
+        pass
+    ledger.update(rt_ttn=str(res["number"]), rt_ttn_ref=res.get("ref"), rt_ttn_state="created", rt_ttn_cost=res.get("cost"), rt_ttn_seats=1, rt_reseat_state="done",
+                  marking_path=None, rt_order_ref_replaced=led.get("rt_order_ref"), rt_order_ref=None, rt_order_state=None)
+    r["actions"].append(f"нова ТТН створена {res['number']} (1 місце)")
+    _fetch_marking(order, ledger, deps, res.get("ref"), r)
+    _delete_prev_ttn(deps, ledger, r)
     return r
 
 
@@ -706,7 +821,7 @@ def step_eva_ttn(conn, order, args, deps, ledger) -> dict:
     return r
 
 
-STEP_FUNCS = {"plan": step_plan, "park": step_park, "confirm": step_confirm, "receipt": step_receipt, "toysi": step_toysi, "rt-ttn": step_rt_ttn, "rt-order": step_rt_order, "eva-ttn": step_eva_ttn}
+STEP_FUNCS = {"plan": step_plan, "park": step_park, "confirm": step_confirm, "receipt": step_receipt, "toysi": step_toysi, "rt-ttn": step_rt_ttn, "rt-reseat": step_rt_reseat, "rt-order": step_rt_order, "eva-ttn": step_eva_ttn}
 
 
 def run_step(step: str, args, deps, db_path=None, ledger_dir=None) -> dict:
@@ -741,6 +856,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--apply", action="store_true", help="РЕАЛЬНА дія (без нього — лише показ)")
     p.add_argument("--expect-total", type=float, default=None, help="сума реальної оплати, грн (обов'язково для receipt)")
     p.add_argument("--eva-ttn-from", choices=EVA_TTN_CHOICES, default="auto", help="чия ТТН піде в EVA (ОДНА, консервативно незворотно): auto = тієї частини, чия сума продажу БІЛЬША (рівність — зупинка); toysi|rt — явно")
+    p.add_argument("--ack-old-reserve", action="store_true", help="rt-reseat: підтверджую, що старий резерв RoyalToys (прив'язаний до старої ТТН) НЕ буде оплачено")
     p.add_argument("--show-costs", action="store_true", help="plan/rt-order: показати ОПТОВІ ціни RoyalToys (за замовчуванням приховані — вивід може потрапити в канали)")
     p.add_argument("--live", action="store_true", help="plan/rt-ttn/toysi: додаткові ЧИТАННЯ (ціна доставки НП, залишок Toysi); нічого не пише. Живий статус EVA показується завжди")
     p.add_argument("--cabinet-check", action="store_true", help="rt-order: перевірка форми кабінету RoyalToys. УВАГА: ЗМІНЮЄ спільний кошик акаунта RoyalToys НАВІТЬ БЕЗ --apply (кошик потім чиститься) — не запускати, поки власник оформлює там вручну")

@@ -323,6 +323,20 @@ try:
 except t.TtnError:
     ok = True
 chk("одне місце: порожнє замовлення → TtnError", ok)
+
+# --- one_seat=True (eva_mixed_split, рішення власника 13.12.2026): ВСЕ в одне місце навіть для різних габаритів; за замовчуванням поведінка не змінена ---
+po = t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW, single_seat=True, one_seat=True)
+chk("one_seat: різні габарити [A,B] → SeatsAmount=1, 1 місце, висота 4+5=9", po["SeatsAmount"] == "1" and len(po["OptionsSeat"]) == 1 and po["OptionsSeat"][0]["volumetricHeight"] == "9.0")
+po3 = t.build_ttn_payload(dict(ORDER, items=[_A, _B, _A2, _B]), SENDER, RCP, now=NOW, single_seat=True, one_seat=True)
+chk("one_seat: 4 позиції двох форматів → усе одно 1 місце", po3["SeatsAmount"] == "1" and len(po3["OptionsSeat"]) == 1)
+chk("one_seat=False (за замовчуванням) НЕ змінює: RT [A,B] → 2 місця, kv-шлях → 2 місця", t.build_ttn_payload(dict(ORDER, items=[_A, _B]), SENDER, RCP, now=NOW, single_seat=True)["SeatsAmount"] == "2" and pd["SeatsAmount"] == "2")
+try:
+    t.build_ttn_payload(dict(ORDER, items=[_A, {"price": 100, "qty": 1, "dims_cm": [0, 5, 5]}]), SENDER, RCP, now=NOW, single_seat=True, one_seat=True)
+    ok = False
+except t.TtnError:
+    ok = True
+chk("one_seat: некоректні габарити → TtnError (валідація не обходиться)", ok)
+
 for bad_it in ({"dims_cm": [0, 5, 5]}, {"dims_cm": [1, 2, 3], "weight_kg": float("nan")}, {"dims_cm": "123"}):
     try:
         t.single_seat_for_items([_A, dict(bad_it, price=100, qty=1)])

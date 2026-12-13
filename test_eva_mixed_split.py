@@ -78,6 +78,9 @@ class Fake:
         self.final_ok = True
         self.sleep = 0.0
         self.moneyback = 0.0
+        self.ttn_queue = []                  # якщо задано — кожен create_ttn бере наступний результат
+        self.delete_fail = None              # Exception → delete_ttn падає; False → «не видалено»
+        self.deleted = []
 
     def _c(self, name, *a):
         self.calls.append(name)
@@ -138,10 +141,23 @@ class Fake:
         self._c("create_ttn")
         self.seen["ttn_items"] = [i["toysi_code"] for i in o["items"]]
         self.seen["ledger_state_at_create"] = self.ledger.load().get("rt_ttn_state") if self.ledger else None
+        self.seen["reseat_state_at_create"] = self.ledger.load().get("rt_reseat_state") if self.ledger else None
         time.sleep(self.sleep)
+        if self.ttn_queue:
+            res = self.ttn_queue.pop(0)
+            if isinstance(res, Exception):
+                raise res
+            return res
         if isinstance(self.ttn_result, Exception):
             raise self.ttn_result
         return self.ttn_result
+
+    def delete_ttn(self, ref):
+        self._c("delete_ttn")
+        self.deleted.append(ref)
+        if isinstance(self.delete_fail, Exception):
+            raise self.delete_fail
+        return self.delete_fail is not False
 
     def save_marking(self, ref, path):
         self._c("save_marking")
@@ -157,6 +173,7 @@ class Fake:
     def rt_order(self, items, ttn, pdf, recipient):
         self._c("rt_order")
         self.seen["rt_items"] = [i["toysi_code"] for i in items]
+        self.seen["rt_ttn_arg"] = ttn
         self.seen["rt_ledger_state"] = self.ledger.load().get("rt_order_state") if self.ledger else None
         time.sleep(self.sleep)
         return self.rt_result
@@ -169,7 +186,7 @@ class Fake:
         self.seen["push"] = (oid, ttn)
 
 
-MUTATING = {"ensure_receipt", "toysi_submit", "marketplace_accept", "create_ttn", "save_marking", "rt_order", "eva_push_ttn", "eva_confirm"}
+MUTATING = {"ensure_receipt", "toysi_submit", "marketplace_accept", "create_ttn", "delete_ttn", "save_marking", "rt_order", "eva_push_ttn", "eva_confirm"}
 
 
 def run(iid, deps, step, *flags):
@@ -716,6 +733,173 @@ for label, sql in (("неоплаченого", "UPDATE orders SET payment_confi
     d = Fake()
     rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "rt")
     chk(f"11z: eva-ttn для {label} замовлення → не передає", "eva_push_ttn" not in d.calls and rep["problems"] != [])
+
+
+# ── 12. rt-reseat: заміна ТТН RT-частини на ОДНЕ місце (рішення власника 13.12.2026) ──
+os.environ["NP_TTN_APPLY"] = "1"
+os.environ["RT_ORDER_SUBMIT"] = "1"
+
+
+def legacy(oid, reserve="RT1", seats=None):
+    """Замовлення після старого rt-ttn (4 місця, без rt_ttn_seats) + наліпка, за потреби резерв RoyalToys."""
+    iid = prepared(oid)
+    mp = Path(os.environ["RT_MARKING_DIR"]) / f"{iid}_rt.pdf"
+    mp.write_bytes(b"%PDF-OLD")
+    kw = dict(rt_ttn="20450000000001", rt_ttn_ref="OLDREF", rt_ttn_state="created", marking_path=str(mp))
+    if reserve:
+        kw.update(rt_order_ref=reserve, rt_order_state="reserved")
+    if seats:
+        kw["rt_ttn_seats"] = seats
+    ems.Ledger(iid, LD).update(**kw)
+    return iid, mp
+
+
+NEWTTN = {"number": "20450000000002", "ref": "NEWREF", "cost": 60}
+RS, mp = legacy("8-100000070")
+before = (snap(RS), json.dumps(ems.Ledger(RS, LD).load(), sort_keys=True))
+d = Fake(ttn_result=NEWTTN)
+rep = run(RS, d, "rt-reseat", "--ack-old-reserve")
+chk("12a: dry-run rt-reseat нічого не створює/не видаляє, журнал і БД не змінені", rep["problems"] == [] and not (set(d.calls) & MUTATING) and (snap(RS), json.dumps(ems.Ledger(RS, LD).load(), sort_keys=True)) == before)
+chk("12a2: dry-run каже про ОДНЕ місце і стару ТТН", any("ОДНИМ місцем" in a for a in rep["actions"]) and rep["preview"]["old_ttn"] == "20450000000001")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RS, d, "rt-reseat", "--apply")
+chk("12b: є резерв RoyalToys без --ack-old-reserve → відмова, нічого не створено", any("ack-old-reserve" in p for p in rep["problems"]) and "create_ttn" not in d.calls and "delete_ttn" not in d.calls)
+d = Fake(ttn_result=NEWTTN)
+rep = run(RS, d, "rt-reseat", "--apply", "--ack-old-reserve")
+L = ems.Ledger(RS, LD).load()
+chk("12c: reseat --apply: рівно одна нова ТТН, claim reseat_state=creating ДО НП, потім старе видалено ПІСЛЯ створення", rep["problems"] == [] and d.calls.count("create_ttn") == 1 and d.seen["reseat_state_at_create"] == "creating" and d.calls.index("create_ttn") < d.calls.index("delete_ttn"))
+chk("12d: видалено саме стару ТТН (OLDREF), не нову", d.deleted == ["OLDREF"] and L.get("rt_ttn_prev_deleted"))
+chk("12e: журнал: нова ТТН/ref, rt_ttn_seats=1, reseat_state=done, старе збережено, резерв скинуто (старий — у rt_order_ref_replaced)",
+    L.get("rt_ttn") == "20450000000002" and L.get("rt_ttn_ref") == "NEWREF" and L.get("rt_ttn_seats") == 1 and L.get("rt_reseat_state") == "done" and L.get("rt_ttn_prev") == "20450000000001"
+    and L.get("rt_order_ref") is None and L.get("rt_order_ref_replaced") == "RT1" and L.get("rt_order_state") is None)
+chk("12f: наліпка нова (stub), стара збережена окремо під _prev.pdf", Path(L["marking_path"]).read_bytes() == b"%PDF-1.4 stub" and mp.with_name(mp.stem + "_prev.pdf").read_bytes() == b"%PDF-OLD")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RS, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12g: повтор — ідемпотентний: ні нової ТТН, ні повторного видалення", rep["problems"] == [] and "create_ttn" not in d.calls and "delete_ttn" not in d.calls and any("уже з ОДНИМ місцем" in a for a in rep["actions"]))
+d = Fake()
+rep = run(RS, d, "rt-order", "--apply")
+chk("12h: після reseat rt-order оформляє НОВИЙ резерв із НОВОЮ ТТН", rep["problems"] == [] and d.seen.get("rt_ttn_arg") == "20450000000002")
+
+# збій видалення старої: нова записана, повтор видаляє лише стару
+RD, _ = legacy("8-100000071")
+d = Fake(ttn_result=NEWTTN)
+d.delete_fail = RuntimeError("np down")
+rep = run(RD, d, "rt-reseat", "--apply", "--ack-old-reserve")
+L = ems.Ledger(RD, LD).load()
+chk("12i: НП не видалила стару → проблема, але нова ТТН уже в журналі, prev_deleted порожнє", any("не видалено" in p for p in rep["problems"]) and L.get("rt_ttn") == "20450000000002" and not L.get("rt_ttn_prev_deleted"))
+d = Fake(ttn_result=NEWTTN)
+rep = run(RD, d, "rt-reseat", "--apply", "--ack-old-reserve")
+L = ems.Ledger(RD, LD).load()
+chk("12j: повтор — НОВУ ТТН не створює, лише видаляє стару OLDREF", rep["problems"] == [] and "create_ttn" not in d.calls and d.deleted == ["OLDREF"] and L.get("rt_ttn_prev_deleted"))
+d = Fake()
+d.delete_fail = False
+RD2, _ = legacy("8-100000072")
+rep = run(RD2, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12k: delete_ttn повернув False (ворота/НП) → проблема, prev_deleted порожнє", any("не видалили" in p for p in rep["problems"]) and not ems.Ledger(RD2, LD).load().get("rt_ttn_prev_deleted"))
+
+# збій створення нової: claim лишається, автоповтору нема, стару НЕ видаляє
+RF, _ = legacy("8-100000073")
+d = Fake(ttn_result=RuntimeError("timeout"))
+rep = run(RF, d, "rt-reseat", "--apply", "--ack-old-reserve")
+L = ems.Ledger(RF, LD).load()
+chk("12l: збій створення → проблема; стару ТТН не видалено; журнал лишився зі старою як чинною + claim", rep["problems"] != [] and "delete_ttn" not in d.calls and L.get("rt_ttn") == "20450000000001" and L.get("rt_reseat_state") == "creating")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RF, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12m: невідомий результат → автоповтору нема (друга платна ТТН)", "create_ttn" not in d.calls and any("невідомий" in p for p in rep["problems"]))
+RN, _ = legacy("8-100000074")
+d = Fake(ttn_result={"number": None, "ref": "X"})
+rep = run(RN, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12n: НП не повернула номер → claim лишається, стару не видаляє", rep["problems"] != [] and "delete_ttn" not in d.calls and ems.Ledger(RN, LD).load().get("rt_reseat_state") == "creating")
+
+# ворота й передумови
+RG, _ = legacy("8-100000075")
+os.environ.pop("NP_TTN_APPLY")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RG, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12o: без NP_TTN_APPLY=1 — не створює, claim НЕ ставиться", any("NP_TTN_APPLY" in p for p in rep["problems"]) and "create_ttn" not in d.calls and not ems.Ledger(RG, LD).load().get("rt_reseat_state"))
+os.environ["NP_TTN_APPLY"] = "1"
+os.environ.pop("RT_ORDER_SUBMIT")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RG, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12p: без RT_ORDER_SUBMIT=1 — не створює", any("RT_ORDER_SUBMIT" in p for p in rep["problems"]) and "create_ttn" not in d.calls)
+os.environ["RT_ORDER_SUBMIT"] = "1"
+d = Fake(ttn_result=NEWTTN)
+d.cabinet_ready = False
+rep = run(RG, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12q: кабінет RoyalToys не готовий — не створює", "create_ttn" not in d.calls and rep["problems"] != [])
+for st in (9, 10, 5):
+    d = Fake(ttn_result=NEWTTN)
+    d.eva_status = st
+    rep = run(RG, d, "rt-reseat", "--apply", "--ack-old-reserve")
+    chk(f"12r: живий статус EVA {st} → не створює/не видаляє", "create_ttn" not in d.calls and "delete_ttn" not in d.calls and rep["problems"] != [])
+d = Fake(ttn_result=NEWTTN)
+d.eva_status = RuntimeError("down")
+rep = run(RG, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12s: статус EVA не прочитано (--apply) → fail-closed", "create_ttn" not in d.calls and rep["problems"] != [])
+RE, _ = legacy("8-100000076")
+ems.Ledger(RE, LD).update(eva_ttn_pushed="x")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RE, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12t: ТТН уже передано в EVA → заміна заборонена", "create_ttn" not in d.calls and any("EVA" in p for p in rep["problems"]))
+RR = prepared("8-100000077", receipt=False)
+ems.Ledger(RR, LD).update(rt_ttn="20450000000001", rt_ttn_ref="OLDREF")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RR, d, "rt-reseat", "--apply")
+chk("12u: чек не видано → не створює", "create_ttn" not in d.calls and any("чек" in p for p in rep["problems"]))
+RX = prepared("8-100000078")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RX, d, "rt-reseat", "--apply")
+chk("12v: у журналі нема ТТН → відмова (спершу rt-ttn)", "create_ttn" not in d.calls and rep["problems"] != [])
+RO, _ = legacy("8-100000079")
+ems.Ledger(RO, LD).update(rt_order_state="ordering")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RO, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12w: rt-order у стані ordering (невідомо) → не чіпаємо ТТН", "create_ttn" not in d.calls and rep["problems"] != [])
+
+# ТТН, створена вже з одним місцем (rt-ttn), reseat не чіпає; без резерву --ack не потрібен
+R1, _ = legacy("8-100000080", reserve=None, seats=1)
+d = Fake(ttn_result=NEWTTN)
+rep = run(R1, d, "rt-reseat", "--apply")
+chk("12x: ТТН уже з одним місцем — нічого не робить (ні створення, ні видалення)", rep["problems"] == [] and "create_ttn" not in d.calls and "delete_ttn" not in d.calls)
+R2, _ = legacy("8-100000081", reserve=None)
+d = Fake(ttn_result=NEWTTN)
+rep = run(R2, d, "rt-reseat", "--apply")
+chk("12y: старе замовлення без резерву — --ack-old-reserve не потрібен, заміна проходить", rep["problems"] == [] and d.calls.count("create_ttn") == 1)
+R3 = prepared("8-100000082")
+d = Fake()
+run(R3, d, "rt-ttn", "--apply")
+chk("12z: rt-ttn пише rt_ttn_seats=1 (ТТН від нашого LiveDeps — одне місце)", ems.Ledger(R3, LD).load().get("rt_ttn_seats") == 1)
+
+# захист: «стара» ТТН збігається з поточною (зіпсований журнал) → поточну НЕ видаляємо
+RC, _ = legacy("8-100000084", reserve=None, seats=1)
+ems.Ledger(RC, LD).update(rt_ttn_prev="20450000000001", rt_ttn_prev_ref="OLDREF")      # OLDREF == rt_ttn_ref
+d = Fake()
+rep = run(RC, d, "rt-reseat", "--apply")
+chk("12ad: prev_ref == поточний ref → delete_ttn НЕ викликається, є проблема", "delete_ttn" not in d.calls and any("збігається" in p for p in rep["problems"]))
+
+# lock для rt-reseat
+RL, _ = legacy("8-100000083")
+(LD / f"{RL}.lock").write_text("pid=1 step=rt-reseat at=old", encoding="utf-8")
+d = Fake(ttn_result=NEWTTN)
+rep = run(RL, d, "rt-reseat", "--apply", "--ack-old-reserve")
+chk("12aa: чужий lock → rt-reseat не стартує", any("lock" in p for p in rep["problems"]) and "create_ttn" not in d.calls)
+chk("12ab: rt-reseat у LOCKED_STEPS і STEPS", "rt-reseat" in ems.LOCKED_STEPS and "rt-reseat" in ems.STEPS)
+
+# LiveDeps: ОДНЕ місце справді передається в np_ttn (Fake це не перевіряє)
+import np_ttn as _np  # noqa: E402
+_calls = []
+_orig = (_np.create_ttn, _np.delete_ttn, _np.with_supplier_dims)
+_np.create_ttn = lambda o, apply=False, **kw: (_calls.append(("create", apply, kw)) or {"number": "1", "ref": "r", "price": {"cost": 1}})
+_np.delete_ttn = lambda ref, apply=False: (_calls.append(("delete", ref, apply)) or True)
+_np.with_supplier_dims = lambda o: o
+try:
+    ld = object.__new__(ems.LiveDeps)
+    ld.create_ttn({"items": []})
+    ld.ttn_dry_run({"items": []})
+    ld.delete_ttn("OLD")
+finally:
+    _np.create_ttn, _np.delete_ttn, _np.with_supplier_dims = _orig
+chk("12ac: LiveDeps.create_ttn / ttn_dry_run передають one_seat=True, delete_ttn — apply=True", _calls == [("create", True, {"one_seat": True}), ("create", False, {"one_seat": True}), ("delete", "OLD", True)])
 
 # ── 9. CLI ──
 code = ems.main(["--order", "8-nonexistent", "park"], deps=Fake(), db_path=None, ledger_dir=LD)

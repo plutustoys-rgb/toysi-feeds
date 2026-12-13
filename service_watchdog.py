@@ -69,6 +69,35 @@ LOOKBACK = "3 days ago"  # достатньо, щоб знайти останн�
 # реальне замовлення якийсь час лишається в статусі 0 до обробки менеджером.
 TOYSI_RECONCILE_THRESHOLD_MINUTES = 120
 
+# ГРАФІК МЕНЕДЖЕРІВ TOYSI (слово власника 13.12.2026): пн–пт 09:00–17:00, субота й неділя —
+# вихідні. Поза цим вікном замовлення в Toysi ніхто не підтверджує, тож поріг вище
+# рахується в РОБОЧИХ хвилинах Toysi (toysi_working_minutes), а не календарних — інакше
+# кожне вечірнє/вихідне замовлення давало хибний алерт «Toysi не підтверджує».
+# Час — наївний локальний (VPS = Київ, як і forwarded_to_toysi_at). Свята не враховано.
+TOYSI_WORK_DAYS = (0, 1, 2, 3, 4)  # datetime.weekday(): 0 = понеділок
+TOYSI_WORK_START_HOUR = 9
+TOYSI_WORK_END_HOUR = 17
+
+
+def toysi_working_minutes(start: datetime, end: datetime) -> float:
+    """Скільки хвилин між start і end припадає на робочий час менеджерів Toysi
+    (пн–пт 09:00–17:00). end <= start → 0."""
+    from datetime import timedelta
+    if end <= start:
+        return 0.0
+    total = 0.0
+    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    while day <= end:
+        if day.weekday() in TOYSI_WORK_DAYS:
+            w_start = day.replace(hour=TOYSI_WORK_START_HOUR)
+            w_end = day.replace(hour=TOYSI_WORK_END_HOUR)
+            lo = max(start, w_start)
+            hi = min(end, w_end)
+            if hi > lo:
+                total += (hi - lo).total_seconds() / 60
+        day += timedelta(days=1)
+    return total
+
 # ВЕРХНЯ межа вікна звірки (2026-08-11, хибний алерт «Toysi не підтверджує»):
 # order_status Toysi має ретенцію 40 днів — fetch_order_statuses() повертає застарілі
 # замовлення як ВІДСУТНІ в результаті (response_code 503 «Замовлення застаріло (>40 днів)»,
@@ -663,10 +692,12 @@ def check_toysi_reconciliation() -> None:
             forwarded_at = datetime.fromisoformat(order["forwarded_to_toysi_at"])
         except (TypeError, ValueError):
             continue
-        age_minutes = (now - forwarded_at).total_seconds() / 60
+        calendar_minutes = (now - forwarded_at).total_seconds() / 60
+        # поріг — у РОБОЧИХ хвилинах Toysi (пн–пт 9–17), див. TOYSI_WORK_DAYS
+        age_minutes = toysi_working_minutes(forwarded_at, now)
         if age_minutes < TOYSI_RECONCILE_THRESHOLD_MINUTES:
             continue
-        if age_minutes > TOYSI_RECONCILE_MAX_AGE_MINUTES:
+        if calendar_minutes > TOYSI_RECONCILE_MAX_AGE_MINUTES:
             # Понад 40-денну ретенцію Toysi order_status: info=None означало б «застаріло»,
             # а не «не створено» — звірка беззмістовна, «не знайдено»-алерт був би хибним
             # (див. TOYSI_RECONCILE_MAX_AGE_MINUTES). Такі замовлення природно випадають і
@@ -714,7 +745,7 @@ def check_toysi_reconciliation() -> None:
 
         still_unconfirmed[internal_id] = True
         reason = "не знайдено в Toysi" if info is None else "status=0, без оплати/ТТН/місць"
-        detail = f"{internal_id} (Toysi #{toysi_id}): непідтверджено {age_minutes:.0f} хв ({reason})"
+        detail = f"{internal_id} (Toysi #{toysi_id}): непідтверджено {age_minutes:.0f} робочих хв Toysi ({reason})"
         print(f"[watchdog] Звірка з Toysi: ALARM — {detail}")
         if not was_alarming:
             new_alarms.append(f"⛔ {detail}")

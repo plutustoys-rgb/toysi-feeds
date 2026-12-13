@@ -923,6 +923,23 @@ def append_rt_offers(root: ET.Element, catalog: dict, selection: dict, sup_items
     n_orph = len(set(new_listed) - active_ids)
     stats["orphans"] = n_orph
     stats["orphan_stubs"] = stubs
+    # ЗАГАЛЬНИЙ ЛІМІТ ФІДУ (рішення власника 13.12.2026: «Prom і повинен бути 6000»; лист Prom 13.12: перевищили ліміт тарифу → частину карток видалив сам).
+    # select_top_items завжди добирає рівно total_cap Toysi, тож осиротілі rt-заглушки (форсовані вище) виводили фід за ліміт (6260 при 6000). Тепер надлишок
+    # знімається з ХВОСТА Toysi-частини (найнижчий пріоритет: добрані новими) — рівно стільки, скільки в фіді rt-карток, і не більше за перевищення.
+    # Без rt-карток (або фід у межах ліміту) нічого не чіпаємо: «RT не витісняють Toysi» лишається для випадку без RT.
+    rt_n = sum(1 for o in offers_el if str(o.get("id") or "").startswith("rt-"))
+    excess = len(offers_el) - int(total_cap)
+    if excess > 0 and rt_n > 0:
+        to_trim = min(excess, rt_n)
+        removed = 0
+        for o in reversed(list(offers_el)):
+            if removed >= to_trim:
+                break
+            if not str(o.get("id") or "").startswith("rt-"):
+                offers_el.remove(o)
+                removed += 1
+        stats["toysi_trimmed"] = removed
+        print(f"[Prom RT] загальний ліміт фіду {int(total_cap)}: Toysi {toysi_n} + RT {rt_n} перевищували його на {excess} — знято {removed} карток із хвоста Toysi-частини (найнижчий пріоритет).")
     stats["slots_total"] = cap_total
     stats["free_slots"] = max(0, cap_total - len(active) - n_orph)
     print(f"[Prom RT] у фіді {len(active)} активних + {n_orph} осиротілих, вільних слотів {stats['free_slots']} (ємність RT {cap_total} = мін(слоти {int(total_cap)} − Toysi {toysi_n}, ліміт {rt_hard_max()}))", file=sys.stderr)

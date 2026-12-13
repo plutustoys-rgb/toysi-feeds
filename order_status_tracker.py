@@ -1013,3 +1013,11 @@ if __name__ == "__main__":
     from orders_db import init_db
     init_db()
     track_orders()
+    # Контроль зворотних посилок після відмови (13.12.2026): зворотна ТТН існує і доїхала до постачальника.
+    # Best-effort: збій не ламає трекер.
+    try:
+        import np_returns_watch
+        with get_connection() as _c:
+            print(f"[order_status_tracker] контроль повернень НП: {np_returns_watch.run(_c, send_telegram_message)}")
+    except Exception as _e:  # noqa: BLE001
+        print(f"[order_status_tracker] контроль повернень НП пропущено: {type(_e).__name__}: {_e}", file=sys.stderr)

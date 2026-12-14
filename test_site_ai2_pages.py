@@ -51,6 +51,24 @@ chk("пазли: пазл + тварини/звірі/ферма/зоопарк/
 chk("пазли: батько — кортеж категорій, що лінкують добірку (пазли для малюків, G-Toys, вкладиші, інші, Trefl)", isinstance(SP["pazly-z-tvarynamy"][2], tuple) and len(SP["pazly-z-tvarynamy"][2]) == 5
     and SP["pazly-z-tvarynamy"][2][0] == "pazly-dlia-maliukiv" and SP["nastilna-hra-mafiia"][2] == "nastilni-ihry")
 
+# ── SEO 14.12 (рішення A): мафія й крокодил беруть і noindex-картки, пазли — лише індексовані ──
+chk("ALLOW_NOINDEX має mafiia і krokodyl, але не pazly", "nastilna-hra-mafiia" in bs.SELECTION_ALLOW_NOINDEX and "nastilna-hra-krokodyl" in bs.SELECTION_ALLOW_NOINDEX and "pazly-z-tvarynamy" not in bs.SELECTION_ALLOW_NOINDEX)
+_n = [0]
+
+
+def _pr(name, cat, noindex, price=100):
+    _n[0] += 1
+    return {"id": str(7000 + _n[0]), "name": name, "category": cat, "price": price, "stock": 5, "photo": "p.jpg", "noindex": noindex}
+
+
+_prods = ([_pr('Настільна гра "Крокодил" вер. %d' % i, "Розважальні", i >= 6) for i in range(14)]
+          + [_pr('Настільна гра "Мафія" вер. %d' % i, "Розважальні", i >= 8) for i in range(20)]
+          + [_pr('Пазли "Зоопарк" %d' % i, "Пазли для малюків", i >= 20) for i in range(40)])
+_pl = {r[0]: r for r in bs.selection_plan(_prods, texts={s: {"intro": "т", "faq": [("п", "в")] * 4} for s in AI2})}
+chk("крокодил: 6 індексованих + 8 noindex = 14 карток → сторінку збудовано (раніше <12 → не будувалась)", "nastilna-hra-krokodyl" in _pl and len(_pl["nastilna-hra-krokodyl"][4]) == 14)
+chk("мафія: 8 індексованих + 12 noindex → 20 карток", "nastilna-hra-mafiia" in _pl and len(_pl["nastilna-hra-mafiia"][4]) == 20)
+chk("пазли: з 40 лише 20 індексованих (noindex відсіяно)", "pazly-z-tvarynamy" in _pl and len(_pl["pazly-z-tvarynamy"][4]) == 20 and all(not p["noindex"] for p in _pl["pazly-z-tvarynamy"][4]))
+
 # ── реальні тексти з selection_pages.json ──
 real = json.loads((HERE / "site" / "selection_pages.json").read_text(encoding="utf-8-sig"))
 chk("тексти трьох сторінок є, intro 100–180 слів, FAQ 4–5, без ₴/грн/ціна/<>", all(s in real and 100 <= len(real[s]["intro"].split()) <= 180 and 4 <= len(real[s]["faq"]) <= 5 for s in AI2)

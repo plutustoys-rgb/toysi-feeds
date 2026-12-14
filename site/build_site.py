@@ -6047,7 +6047,7 @@ SELECTION_TEXTS_FILE = os.path.join(OUT, "selection_pages.json")
 SELECTION_MIN_ITEMS, SELECTION_MAX_ITEMS = 12, 48
 SELECTION_FAQ_MIN, SELECTION_FAQ_MAX = 3, 5
 _SEL_KOSA_RX = re.compile(r"(?<!\w)кос(?:а|у|ою|ої|ій|і|ий|ого|и|их|им|ими|е)?\.?\s*(?:лін|з\s*доп)|допоміжн", re.I)   # аудит #1726: «космос лінія» не ловимо, «кос. лінія» ловимо
-SELECTION_ALLOW_NOINDEX = frozenset(("zoshyty-u-kosu-liniiu", "almazna-mozaika-dlia-ditei"))   # SEO 19.11: у добір цієї сторінки беремо й noindex-картки (RT-зошити «Кенділенд» тощо), інакше лишається 6 Toysi < SELECTION_MIN_ITEMS; для решти сторінок правило «лише індексовані» незмінне
+SELECTION_ALLOW_NOINDEX = frozenset(("zoshyty-u-kosu-liniiu", "almazna-mozaika-dlia-ditei", "nastilna-hra-mafiia", "nastilna-hra-krokodyl"))   # SEO 14.12 (AI2, рішення A): мафія й крокодил — теж з noindex-RT (інакше «Крокодил» лише 7 індексованих < 12 і сторінки нема); SEO 19.11: у добір цієї сторінки беремо й noindex-картки (RT-зошити «Кенділенд» тощо), інакше лишається 6 Toysi < SELECTION_MIN_ITEMS; для решти сторінок правило «лише індексовані» незмінне
 SEL_PARENT_GIFT = "__gift"   # батько — хаб подарунків (podarunky.html), а не категорія
 # ── SL: добірки під конкретне запитання покупця й ШІ-пошуку (SEO 14.12.2026, рішення власника «Так, замовляй»; ChatGPT називав нас лише через добірки «до N грн»).
 # Механіка сторінок-добірок (не лише Toysi: індексовані RT/kv теж; уцінка, 18+, зброя й не-іграшки відсіюються): категорії + стеля ціни (або слово в назві); на сторінці ≤SELECTION_MAX_ITEMS карток РІВНОМІРНО за ціною

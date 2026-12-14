@@ -96,7 +96,7 @@ rnd = random.Random(14)
 
 
 def _cov(pool, pk, tol=0.08):
-    """Діапазон і крок сторінки покривають діапазон усіх кандидатів: мін/макс у межах tol діапазону, найбільший крок ≤ 3×середнього кроку пулу."""
+    """Діапазон і крок сторінки покривають діапазон усіх кандидатів: мін/макс у межах tol діапазону, порядок за ціною, без дублів."""
     lo, hi = min(p["price"] for p in pool), max(p["price"] for p in pool)
     ps = [p["price"] for p in pk]
     return ps == sorted(ps) and ps[0] - lo <= tol * (hi - lo) and hi - ps[-1] <= tol * (hi - lo) and len({p["id"] for p in pk}) == len(pk)

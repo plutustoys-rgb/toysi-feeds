@@ -5362,7 +5362,7 @@ def write_gift_pages(prods, texts=None, plan=None):
             f'<h1 class="page">{esc(h1)}</h1>'
             f'<div class="gift-intro">{_gift_paras(t["intro"])}</div>'
             f'<div class="gift-list" id="gift-list" data-list="{GIFT_LIST_NAME}">' + _gift_list_inner(slug, rule, items) + '</div>'
-            f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>' + art_html +
+            f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>' + art_html + (_sl_nav_html() if slug in SL_BUDGET_GIFT else "") +
             f'<nav class="gift-links" aria-label="Інші добірки подарунків"><h2>Інші добірки подарунків</h2>{_kg_note}<ul>{links}</ul>'
             f'<p><a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a> · <a href="catalog.html">Увесь каталог</a></p></nav>'
         )
@@ -5387,7 +5387,7 @@ def write_gift_pages(prods, texts=None, plan=None):
                 f'<p class="gift-hub-lead">Добірки іграшок у наявності: {esc(hub_kinds)}.</p>' +
                 (f'<p class="gift-hub-lead"><a href="{COLORING_HUB_FILE}">Безкоштовні розмальовки з Плутусом для друку</a></p>' if COLORING_BUILT else "") +
                 "".join(f'<p class="gift-hub-lead"><a href="{s}.html">{esc(h)}</a></p>' for s, h in _selection_gift_links()) +
-                f'<nav class="gift-links" aria-label="Добірки подарунків"><ul>{lis}</ul></nav>'
+                f'<nav class="gift-links" aria-label="Добірки подарунків"><ul>{lis}</ul></nav>' + _sl_nav_html()
                 + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in porady_nav_built()) + '</ul></nav>') if porady_nav_built() else ""))
     head = breadcrumb_ld(trail) + _ld_script({"@context": "https://schema.org", "@type": "ItemList", "name": "Подарунки дитині",
                                               "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": h, "url": f"{SITE_URL}/{s}.html"} for i, (s, h, _lb) in enumerate(_gb)]})
@@ -6047,8 +6047,31 @@ SELECTION_TEXTS_FILE = os.path.join(OUT, "selection_pages.json")
 SELECTION_MIN_ITEMS, SELECTION_MAX_ITEMS = 12, 48
 SELECTION_FAQ_MIN, SELECTION_FAQ_MAX = 3, 5
 _SEL_KOSA_RX = re.compile(r"(?<!\w)кос(?:а|у|ою|ої|ій|і|ий|ого|и|их|им|ими|е)?\.?\s*(?:лін|з\s*доп)|допоміжн", re.I)   # аудит #1726: «космос лінія» не ловимо, «кос. лінія» ловимо
-SELECTION_ALLOW_NOINDEX = frozenset(("zoshyty-u-kosu-liniiu",))   # SEO 19.11: у добір цієї сторінки беремо й noindex-картки (RT-зошити «Кенділенд» тощо), інакше лишається 6 Toysi < SELECTION_MIN_ITEMS; для решти сторінок правило «лише індексовані» незмінне
+SELECTION_ALLOW_NOINDEX = frozenset(("zoshyty-u-kosu-liniiu", "almazna-mozaika-dlia-ditei"))   # SEO 19.11: у добір цієї сторінки беремо й noindex-картки (RT-зошити «Кенділенд» тощо), інакше лишається 6 Toysi < SELECTION_MIN_ITEMS; для решти сторінок правило «лише індексовані» незмінне
 SEL_PARENT_GIFT = "__gift"   # батько — хаб подарунків (podarunky.html), а не категорія
+# ── SL: добірки під конкретне запитання покупця й ШІ-пошуку (SEO 14.12.2026, рішення власника «Так, замовляй»; ChatGPT називав нас лише через добірки «до N грн»).
+# Механіка сторінок-добірок (не лише Toysi: індексовані RT/kv теж; уцінка, 18+, зброя й не-іграшки відсіюються): категорії + стеля ціни (або слово в назві); на сторінці ≤SELECTION_MAX_ITEMS карток РІВНОМІРНО за ціною
+# з обмеженням на категорію (SELECTION_PICK). Тексти (вступ + FAQ) — site/selection_pages.json, як в інших добірок.
+_SL_KONSTR = ("Конструктори типу Лего", "Пластикові конструктори", "Незвичайні конструктори", "Дерев'яні конструктори", "Металеві конструктори", "Конструктори")
+_SL_ANTISTRES = ("Іграшки антистрес", "Сквіші", "Тягучки та стретчі", "Лизуни, слайми та жуйки для рук")
+_SL_CHILD_RX = re.compile(r"дитяч|для дітей", re.I)
+_SL_CHILD_PAINT_RX = re.compile(r"дитяч|для дітей|пальчик", re.I)
+
+
+def _sl_ok(p):
+    """Спільні виключення добірок SL (як _gift_ok без вимоги внеску): розділ 18+, уцінка, зброя/мілітарі, не-іграшки, книжки/манга."""
+    name, cat = p.get("name") or "", p.get("category") or ""
+    return not (is_adult(p) or _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name)
+                or any(w in name.lower() for w in NABORY_BAD_WORDS) or HOME_SEASONAL_BAD_NAME.search(name) or HOME_SEASONAL_BAD_CAT.search(cat))
+
+
+def _sl_fn(cats, pmax=None, rx=None):
+    """Предикат добірки SL: категорія з переліку (регістр/апостроф не мають значення) І ціна ≤ pmax (якщо задано) І слово в назві (якщо rx) І _sl_ok."""
+    keys = frozenset(_cat_key(c) for c in cats)
+    return lambda p: (_cat_key(p.get("category")) in keys and (pmax is None or 0 < (p.get("price") or 0) <= pmax)
+                      and (rx is None or bool(rx.search(p.get("name") or ""))) and _sl_ok(p))
+
+
 SELECTION_PAGES = (
     ("zoshyty-u-kosu-liniiu", "Зошити в косу лінію, зокрема з допоміжною лінією", "Зошити в косу лінію та з допоміжною лінією — купити | PlutusToys", "zoshyty", "Зошити",
      lambda p: "зошит" in (p.get("name") or "").lower() and bool(_SEL_KOSA_RX.search(p.get("name") or ""))),
@@ -6061,7 +6084,29 @@ SELECTION_PAGES = (
     # SEO 20.11 («настольные игры эрудит» 157 показів, поз. 42): кирилиця «ерудит» у назві, будь-яка категорія; уцінку відсіює пул selection_plan
     ("nastilna-hra-erudyt", "Настільна гра Ерудит", "Настільна гра Ерудит українською — купити | PlutusToys", "nastilni-ihry", "Настільні ігри",
      lambda p: "ерудит" in (p.get("name") or "").lower()),
+    # SL (SEO 14.12): 7 добірок за категорією й стелею ціни / словом у назві; батько — (перший елемент — сторінка для крихт, решта — категорії, що лінкують добірку)
+    ("konstruktor-do-500-hrn", "Конструктори до 500 грн", "Конструктори до 500 грн — купити | PlutusToys", ("group-konstruktory.html",) + tuple(slugify(c) for c in _SL_KONSTR), "Конструктори",
+     _sl_fn(_SL_KONSTR, 500)),
+    ("miaka-ihrashka-do-300-hrn", "М'які іграшки до 300 грн", "М'які іграшки до 300 грн — купити | PlutusToys", ("miaki-ihrashky", "vedmedi"), "М'які іграшки",
+     _sl_fn(("М'які іграшки", "Ведмеді"), 300)),
+    ("metaleva-mashynka-do-300-hrn", "Металеві машинки до 300 грн", "Металеві машинки до 300 грн — купити | PlutusToys", ("metalevi-modeli",), "Металеві моделі",
+     _sl_fn(("Металеві моделі",), 300)),
+    ("lialka-do-500-hrn", "Ляльки до 500 грн", "Ляльки до 500 грн — купити | PlutusToys", ("lialky-lialkovi-nabory",), "Ляльки",
+     _sl_fn(("Ляльки + лялькові набори",), 500)),
+    ("antystres-do-100-hrn", "Антистрес іграшки до 100 грн", "Антистрес іграшки до 100 грн — купити | PlutusToys", ("ihrashky-antystres",) + tuple(slugify(c) for c in _SL_ANTISTRES[1:]), "Іграшки антистрес",
+     _sl_fn(_SL_ANTISTRES, 100)),
+    ("kartyny-za-nomeramy-dlia-ditei", "Картини за номерами для дітей", "Картини за номерами для дітей — купити | PlutusToys", ("kartyny-za-nomeramy",), "Картини за номерами",
+     _sl_fn(("Картини за номерами",), None, _SL_CHILD_PAINT_RX)),
+    ("almazna-mozaika-dlia-ditei", "Алмазна мозаїка для дітей", "Алмазна мозаїка для дітей — купити | PlutusToys", ("almazna-mozai-ka",), "Алмазна мозаїка",
+     _sl_fn(("Алмазна мозаїка",), None, _SL_CHILD_RX)),
 )
+SL_SLUGS = ("konstruktor-do-500-hrn", "miaka-ihrashka-do-300-hrn", "metaleva-mashynka-do-300-hrn", "lialka-do-500-hrn", "antystres-do-100-hrn", "kartyny-za-nomeramy-dlia-ditei", "almazna-mozaika-dlia-ditei")
+SL_FILES = frozenset(f"{s}.html" for s in SL_SLUGS)   # у sitemap-priority (SEO 14.12) і в llms.txt
+SL_BUDGET_GIFT = ("podarunok-do-100-hrn", "podarunok-do-200-hrn", "podarunok-do-300-hrn", "podarunok-do-500-hrn")   # на цих сторінках подарунків — блок посилань на добірки SL
+SL_BACK = {"almazna-mozaika-dlia-ditei": "Уся алмазна мозаїка", "lialka-do-500-hrn": "Усі ляльки", "konstruktor-do-500-hrn": "Усі конструктори", "metaleva-mashynka-do-300-hrn": "Усі металеві моделі"}
+# скільки карток однієї категорії може бути на сторінці (щоб одна категорія не заповнила добірку); решта сторінок — без обмеження (одна категорія)
+SELECTION_PICK = {"konstruktor-do-500-hrn": 12, "miaka-ihrashka-do-300-hrn": 30, "antystres-do-100-hrn": 15,
+                  "metaleva-mashynka-do-300-hrn": SELECTION_MAX_ITEMS, "lialka-do-500-hrn": SELECTION_MAX_ITEMS, "kartyny-za-nomeramy-dlia-ditei": SELECTION_MAX_ITEMS, "almazna-mozaika-dlia-ditei": SELECTION_MAX_ITEMS}
 SELECTION_PAGE_FILES = frozenset(f"{s}.html" for s, _h, _t, _par, _pn, _fn in SELECTION_PAGES)
 SELECTION_BUILT = []   # [(slug, h1, parent_cat_slug)] збудованих у цій збірці; категорія-батько лінкує лише на них
 
@@ -6116,13 +6161,43 @@ def selection_plan(prods, texts=None):
         if len(items) < SELECTION_MIN_ITEMS:
             print(f"[build] ⚠ selection: {slug} — лише {len(items)} карток за назвою (< {SELECTION_MIN_ITEMS}) — сторінку не будуємо", file=sys.stderr)
             continue
+        if slug in SELECTION_PICK:
+            items = _sl_pick(items, SELECTION_PICK[slug])
         plan.append((slug, h1, title, par, items[:SELECTION_MAX_ITEMS], texts[slug]))
     return plan
 
 
+def _sl_pick(items, per_cat):
+    """items уже за внеском спадно: ≤per_cat з категорії, пул ≤4×SELECTION_MAX_ITEMS найкращих, з нього SELECTION_MAX_ITEMS РІВНОМІРНО за ціною (порядок на сторінці — за зростанням ціни)."""
+    cnt, pool = {}, []
+    for p in items:
+        k = _cat_key(p.get("category"))
+        if cnt.get(k, 0) >= per_cat:
+            continue
+        cnt[k] = cnt.get(k, 0) + 1
+        pool.append(p)
+        if len(pool) >= 4 * SELECTION_MAX_ITEMS:
+            break
+    return _gift_spread(pool, SELECTION_MAX_ITEMS)
+
+
 def _sel_parent(par, name):
-    """(url, назва) батька для крихт: категорія category-<slug>.html або хаб подарунків."""
-    return (GIFT_HUB_FILE, name) if par == SEL_PARENT_GIFT else (f"category-{par}.html", name)
+    """(url, назва) батька для крихт: категорія category-<slug>.html, готовий файл (кортеж par: перший елемент «….html» — група) або хаб подарунків."""
+    if par == SEL_PARENT_GIFT:
+        return (GIFT_HUB_FILE, name)
+    first = par[0] if isinstance(par, tuple) else par
+    return (first if first.endswith(".html") else f"category-{first}.html", name)
+
+
+def _sl_nav_html(exclude=None, with_gifts=False):
+    """Блок посилань на збудовані добірки SL (хаб подарунків, бюджетні сторінки подарунків, самі добірки); with_gifts — ще й бюджетні сторінки подарунків."""
+    links = [(s, h) for s, h, _par in SELECTION_BUILT if s in SL_SLUGS and s != exclude]
+    if with_gifts:
+        links += [(s, h) for s, h, _lb in GIFT_BUILT if s in SL_BUDGET_GIFT]
+    if not links:
+        return ""
+    return ('<nav class="gift-links" aria-label="Добірки за категорією і ціною"><h2>Добірки за категорією і ціною</h2><ul>'
+            + "".join(f'<li><a href="{s}.html">{esc(h)}</a></li>' for s, h in links) + '</ul></nav>')
 
 
 WINTER_CATEGORIES = ("Гірлянди", "Новорічний декор", "Іграшки на ялинку", "Льодянки", "Сніжколіпи")
@@ -6142,7 +6217,7 @@ def _selection_gift_links():
 
 def _selection_cat_notice(cat_slug):
     """Рядок у категорії-батьку з посиланням на збудовану сторінку-добір."""
-    links = [(s, h) for s, h, par in SELECTION_BUILT if par == cat_slug]
+    links = [(s, h) for s, h, par in SELECTION_BUILT if par == cat_slug or (isinstance(par, tuple) and cat_slug in par)]
     if not links:
         return ""
     return '<p class="sale-lead">' + " · ".join(f'<a href="{s}.html">{esc(h)}</a>' for s, h in links) + "</p>\n"
@@ -6157,7 +6232,7 @@ def write_selection_pages(plan):
         _purl, _pname = _sel_parent(par, names[slug])
         trail = [("Головна", "index.html"), (_pname, _purl), (h1, None)]
         faq_html = "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in t["faq"])
-        _back = f'<a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a>' if par == SEL_PARENT_GIFT else f'<a href="{_purl}">Усі {esc(_pname.lower())}</a>'
+        _back = f'<a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a>' if par == SEL_PARENT_GIFT else f'<a href="{_purl}">{esc(SL_BACK.get(slug) or "Усі " + _pname.lower())}</a>'
         body = (
             crumbs_html(trail) +
             f'<h1 class="page">{esc(h1)}</h1>'
@@ -6165,6 +6240,7 @@ def write_selection_pages(plan):
             f'<div class="gift-list" id="gift-list" data-list="selection_{slug}">' + grid(items, eager_n=min(3, len(items)), badge=True) + '</div>'
             f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>'
             f'<nav class="gift-links" aria-label="Інші розділи"><p>{_back} · <a href="catalog.html">Увесь каталог</a></p></nav>'
+            + (_sl_nav_html(exclude=slug, with_gifts=True) if slug in SL_SLUGS else "")
         )
         head = breadcrumb_ld(trail)
         head += _ld_script({"@context": "https://schema.org", "@type": "ItemList", "name": h1,
@@ -6727,7 +6803,8 @@ def write_sitemap(prods, paged, static_urls=None, oos_prods=(), hidden_files=fro
     # головна — КОРІНЬ '/', а не '/index.html': збігається з canonical головної (page()),
     # інакше конфліктний сигнал каноніку (loc {SITE_URL}/{u} з u='' дає {SITE_URL}/).
     seg["priority"].append(("", "index.html", "1.0", "daily"))
-    seg["static"] += [(u, u, pr, cf) for u, pr, cf in (static_urls or [])]   # categories.html + сторінки довіри
+    for u, pr, cf in (static_urls or []):
+        seg["priority" if u in SL_FILES else "static"].append((u, u, pr, cf))   # SL-добірки (SEO 14.12) — у sitemap-priority; решта static   # categories.html + сторінки довіри
     for fn in sorted(paged):
         if fn in hidden_files:
             continue   # NOINDEX_CATEGORIES: сторінка категорії поза sitemap (SEO 22.10)
@@ -6812,6 +6889,10 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                      ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),
                                      ("podarunok-na-7-rokiv.html", "Подарунок на 7 років"), ("podarunok-na-8-rokiv.html", "Подарунок на 8 років"), ("podarunok-na-9-rokiv.html", "Подарунок на 9 років"),
                                      ("podarunok-na-10-rokiv.html", "Подарунок на 10 років")]),
+    ("Добірки за категорією і ціною", [("konstruktor-do-500-hrn.html", "Конструктори до 500 грн"), ("miaka-ihrashka-do-300-hrn.html", "М'які іграшки до 300 грн"),
+                                       ("metaleva-mashynka-do-300-hrn.html", "Металеві машинки до 300 грн"), ("lialka-do-500-hrn.html", "Ляльки до 500 грн"),
+                                       ("antystres-do-100-hrn.html", "Антистрес іграшки до 100 грн"), ("kartyny-za-nomeramy-dlia-ditei.html", "Картини за номерами для дітей"),
+                                       ("almazna-mozaika-dlia-ditei.html", "Алмазна мозаїка для дітей")]),
     ("Про магазин та умови", [("about.html", "Про нас"), ("contacts.html", "Контакти"), ("delivery.html", "Доставка й оплата"),
                               ("returns.html", "Повернення"), ("offer.html", "Публічна оферта"), ("privacy.html", "Політика конфіденційності")]),
 ]

@@ -278,6 +278,8 @@ def _stage_base(row: dict, now: datetime) -> tuple:
     if ds.startswith("unknown"):
         return "unknown", f"невідомий статус Toysi ({ds})", True
     rt_err = str(row.get("rt_error") or "").strip()
+    if str(row.get("rt_state") or "") == "manual" and rt_err.startswith("eva_mixed_split:"):      # 14.12.2026: eva_mixed_split.py park пише своє СЛУЖБОВЕ пояснення в rt_error (PARK_NOTE) — це не збій конвеєра, а навмисна ручна передача; без цього блоку замовлення вічно висіло червоним «ЗУПИНЕНО конвеєром» (eva 8-086580537)
+        return "rt_manual", "РОЗДІЛЕНО ВРУЧНУ (змішане EVA): Toysi/RT ведуться скриптом eva_mixed_split" + (f" · Toysi #{row['toysi_order_id']}" if row.get("toysi_order_id") else ""), False
     if rt_err and not row.get("rt_confirmed_at"):      # після підтвердження оплати старий rt_error (напр. «статус невідомий») — застарілий: раннер його не очищає (12.11, eva_8-084262173); конвеєр постачальника (RoyalToys) зупинився на цьому замовленні й записав причину — рівно те, що власник мусить бачити (12.11: eva_8-084262173 «City not found»)
         return "stuck", f"ЗУПИНЕНО конвеєром: {rt_err[:160]}", True
     rs = str(row.get("rt_state") or "")

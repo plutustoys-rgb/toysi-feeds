@@ -56,6 +56,10 @@ EVA = dict(platform="eva", status="new", payment_method="prepaid", payment_confi
            rt_error="збій NovaPoshtaAPIError: API повернув помилку: ['City not found']")
 c1, l1, a1 = oa.stage(EVA, NOW)
 chk("оплачене з rt_error → «ЗУПИНЕНО конвеєром» + причина + увага (не «прийнято»)", c1 == "stuck" and "City not found" in l1 and a1 is True)
+PARKED = {**EVA, "rt_state": "manual", "rt_error": "eva_mixed_split: змішане EVA-замовлення ділиться вручну (Toysi — скриптом, RT — скриптом/вручну); конвеєр RT його не чіпає", "toysi_order_id": "100464029"}
+chk("eva_mixed_split park (rt_state=manual + службова примітка) → без тривоги, не «ЗУПИНЕНО»", oa.stage(PARKED, NOW)[0] == "rt_manual" and oa.stage(PARKED, NOW)[2] is False and "ЗУПИНЕНО" not in oa.stage(PARKED, NOW)[1])
+chk("справжній збій при rt_state=manual (інша причина) лишається «ЗУПИНЕНО»", oa.stage({**PARKED, "rt_error": "збій NovaPoshtaAPIError: City not found"}, NOW)[0] == "stuck")
+chk("примітка eva_mixed_split без rt_state=manual лишається «ЗУПИНЕНО»", oa.stage({**PARKED, "rt_state": None}, NOW)[0] == "stuck")
 chk("rt_error зникає після успіху → звичайний стан, без тривоги", oa.stage({**EVA, "rt_error": None, "rt_state": "rt_ordered", "toysi_ttn": "2045", "rt_confirmed_at": "2026-11-10T09:00:00"}, NOW)[:1] == ("rt_rt_ordered",) and oa.stage({**EVA, "rt_error": None, "rt_state": "rt_ordered", "rt_confirmed_at": "2026-11-10T09:00:00"}, NOW)[2] is False)
 chk("rt_state ttn_creating/rt_ordering (claim, результат невідомий) → увага; ttn_created/marking_ready — ні", oa.stage({**EVA, "rt_error": None, "rt_state": "ttn_creating"}, NOW)[2] is True and oa.stage({**EVA, "rt_error": None, "rt_state": "ttn_created"}, NOW)[2] is False)
 chk("delivered/cancelled/returned мають пріоритет над старим rt_error (історія не кричить)", oa.stage({**EVA, "delivery_status": "delivered"}, NOW)[0] == "delivered" and oa.stage({**EVA, "cancelled_at": "2026-11-10T23:30:00"}, NOW)[0] == "cancelled")

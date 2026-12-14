@@ -6177,17 +6177,39 @@ def selection_plan(prods, texts=None):
 
 
 def _sl_pick(items, per_cat):
-    """items уже за внеском спадно: ≤per_cat з категорії, пул ≤4×SELECTION_MAX_ITEMS найкращих, з нього SELECTION_MAX_ITEMS РІВНОМІРНО за ціною (порядок на сторінці — за зростанням ціни)."""
-    cnt, pool = {}, []
+    """До SELECTION_MAX_ITEMS карток РІВНОМІРНО за ціною (від найдешевшої до найдорожчої) з обмеженням ≤per_cat з категорії; порядок на сторінці — за зростанням ціни.
+    Кандидатів НЕ відсікаємо за внеском до розподілу (внесок росте з ціною — відсікання лишило б лише дорогі; на живому метал був 222–300 при кандидатах 46–300).
+    Місця (≤SELECTION_MAX_ITEMS) ділимо між категоріями пропорційно їх розміру з лімітом per_cat; усередині категорії беремо картки рівномірно за ціною разом із найдешевшою й найдорожчою
+    (категорія з одним місцем — середня за ціною), тож діапазон ціни добірки = діапазон усіх кандидатів."""
+    n = SELECTION_MAX_ITEMS
+    by = {}
     for p in items:
-        k = _cat_key(p.get("category"))
-        if cnt.get(k, 0) >= per_cat:
+        by.setdefault(_cat_key(p.get("category")), []).append(p)
+    cap = {k: min(len(v), per_cat) for k, v in by.items()}
+    total = sum(cap.values())
+    if total <= n:
+        quota = dict(cap)
+    else:
+        quota = {k: c * n // total for k, c in cap.items()}
+        for k in sorted(cap, key=lambda k: (-(cap[k] * n % total), k))[:n - sum(quota.values())]:
+            quota[k] += 1
+        for k in [k for k, q in quota.items() if q == 0 and cap[k] > 0]:   # кожна категорія з кандидатами має хоч одне місце (забираємо в найбільшої)
+            big = max(quota, key=lambda x: quota[x])
+            if quota[big] > 1:
+                quota[big] -= 1
+                quota[k] = 1
+    out = []
+    for k, q in quota.items():
+        its = sorted(by[k], key=lambda p: (p.get("price") or 0, str(p["id"])))
+        if q <= 0:
             continue
-        cnt[k] = cnt.get(k, 0) + 1
-        pool.append(p)
-        if len(pool) >= 4 * SELECTION_MAX_ITEMS:
-            break
-    return _gift_spread(pool, SELECTION_MAX_ITEMS)
+        if q >= len(its):
+            out += its
+        elif q == 1:
+            out.append(its[len(its) // 2])
+        else:
+            out += [its[round(i * (len(its) - 1) / (q - 1))] for i in range(q)]
+    return sorted(out, key=lambda p: (p.get("price") or 0, str(p["id"])))[:n]
 
 
 def _sel_parent(par, name):

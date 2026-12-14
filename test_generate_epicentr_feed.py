@@ -1,0 +1,265 @@
+"""Тести generate_epicentr_feed: відсів, обов'язкові поля, ціна, валідний XML (без мережі й без файлів словників)."""
+import unittest
+import xml.etree.ElementTree as ET
+from datetime import date
+
+import generate_epicentr_feed as g
+
+DESC_UA = ('Іграшка тест.<br/><br/><b>Бренд:</b> Kinsmart<br/><b>Матеріал:</b> Метал<br/>'
+           '<b>Вага з упаковкою:</b> 150 г<br/><b>Габарити в упаковці:</b> 16 x 8 x 7 см<br/><b>Країна виробник:</b> Китай')
+DESC_RU = ('Игрушка тест.<br/><br/><b>Бренд:</b> Kinsmart<br/><b>Материал:</b> Металл<br/>'
+           '<b>Вес в упаковке:</b> 150 г<br/><b>Cтрана производитель:</b> Китай')
+
+
+def mk_dicts():
+    d = g.Dicts.__new__(g.Dicts)
+    d.brand = {"kinsmart": ("b1", "Kinsmart"), "mic": ("b2", "MIC")}
+    d.country = {"китай": ("chn", "Китай"), "україна": ("ukr", "Україна")}
+    d.measure_pcs = ("measure_pcs", "шт.")
+    d.attr_sets = {}
+    d.market = {}
+    d.category_map = {"10": {"name": "Моделі", "code": "782", "conf": "high", "weapon": False},
+                      "11": {"name": "Щось", "code": "777", "conf": "low", "weapon": False}}
+    d.leaf_title = {"782": "Масштабні моделі"}
+    return d
+
+
+def mk_item(**kw):
+    it = {"id": "100", "name": 'Машинка "Тест" <1>', "vendor": "Kinsmart", "stock": 5, "category_id": "10",
+          "category_name": "Металеві моделі", "pictures": ["https://toysi.ua/p/enl_100.jpg"], "price": "100",
+          "country": "Китай", "barcode": "", "description": DESC_UA,
+          "params": [("Довжина в упаковці (см)", "16"), ("Ширина в упаковці (см)", "8"), ("Висота в упаковці (см)", "7")]}
+    it.update(kw)
+    return it
+
+
+COST = lambda it: 100.0
+RU = {"100": {"id": "100", "name": 'Машинка "Тест" ру', "description": DESC_RU}}
+
+
+class TestClassify(unittest.TestCase):
+    def setUp(self):
+        self.d = mk_dicts()
+
+    def run_one(self, item, ru=RU, cost=COST):
+        return g.classify(item, ru.get(item["id"]), self.d, cost, date(2026, 12, 14))
+
+    def test_ok(self):
+        why, rec = self.run_one(mk_item())
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["dims"], (160.0, 80.0, 70.0))
+        self.assertEqual(rec["weight"], 150.0)
+        self.assertEqual(rec["pics"], ["https://toysi.ua/p/100.jpg"])      # enl_ (500 px) -> повнорозмірне
+        self.assertEqual(rec["country"], ("chn", "Китай"))
+
+    def test_reasons(self):
+        cases = [
+            (dict(stock=1), "not_sellable_stock"),
+            (dict(stock=0), "not_sellable_stock"),
+            (dict(vendor=""), "no_vendor"),
+            (dict(vendor="LEGO"), "stop_brand"),
+            (dict(vendor="L.O.L"), "stop_brand"),
+            (dict(vendor="Невідомий"), "brand_not_in_epicentr"),
+            (dict(category_id="999"), "category_unmapped"),
+            (dict(category_id="11"), "category_low_confidence"),
+            (dict(pictures=[]), "no_picture"),
+            (dict(pictures=["http://x/1.jpg"]), "no_picture"),
+            (dict(country="Росія", description=DESC_UA.replace("Китай", "Росія")), "banned_country"),
+            (dict(country="Білорусь", description="x"), "banned_country"),
+            (dict(country="Марс", description="x"), "country_not_in_epicentr"),
+            (dict(id="a b"), "bad_offer_id"),
+            (dict(id="x" * 65), "bad_offer_id"),
+        ]
+        for kw, want in cases:
+            with self.subTest(kw=kw):
+                self.assertEqual(self.run_one(mk_item(**kw), ru={})[0], want)
+
+    def test_no_country_anywhere(self):
+        it = mk_item(country="", description="Просто текст")
+        self.assertEqual(self.run_one(it, ru={})[0], "no_country")
+
+    def test_country_from_ru_block_when_ua_missing(self):
+        it = mk_item(country="", description="Просто текст")
+        why, rec = self.run_one(it)                                       # RU-опис має «Cтрана производитель: Китай»
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["country"][0], "chn")
+
+    def test_dims_and_weight_required(self):
+        self.assertEqual(self.run_one(mk_item(params=[], description=DESC_UA.replace("<b>Габарити в упаковці:</b> 16 x 8 x 7 см<br/>", "")), ru={})[0], "no_dimensions")
+        self.assertEqual(self.run_one(mk_item(description=DESC_UA.replace("<b>Вага з упаковкою:</b> 150 г<br/>", "")), ru={})[0], "no_weight")
+
+    def test_dims_from_description_when_no_params(self):
+        why, rec = self.run_one(mk_item(params=[]), ru={})
+        self.assertEqual((why, rec["dims"]), ("ok", (160.0, 80.0, 70.0)))
+
+    def test_weight_nopack_used_only_as_last_resort(self):
+        desc = DESC_UA.replace("Вага з упаковкою", "Вага без упаковки")
+        why, rec = self.run_one(mk_item(description=desc), ru={})
+        self.assertEqual((why, rec["weight"]), ("ok", 150.0))
+        # якщо в RU є вага з упаковкою — вона важливіша за «без упаковки» з UA
+        ru = {"100": {"id": "100", "name": "n", "description": "t<br/><br/><b>Вес в упаковке:</b> 200 г"}}
+        why, rec = self.run_one(mk_item(description=desc), ru=ru)
+        self.assertEqual(rec["weight"], 200.0)
+
+    def test_cost_guards(self):
+        self.assertEqual(self.run_one(mk_item(), cost=lambda it: 0.0)[0], "bad_cost")
+        self.assertEqual(self.run_one(mk_item(), cost=lambda it: 19.99)[0], "bad_cost")
+        def boom(it): raise ValueError("x")
+        self.assertEqual(self.run_one(mk_item(), cost=boom)[0], "bad_cost")
+
+    def test_price_uses_market_competitor_minus_3(self):
+        self.d.market = {"100": {"min_price": 300, "confidence": "confirmed", "updated": "2026-12-12"}}
+        why, rec = self.run_one(mk_item())
+        self.assertEqual(rec["price"]["price"], 297.0)
+        self.assertEqual(rec["price"]["category"], "undercut")
+
+    def test_stale_market_falls_back_to_no_competitor(self):
+        self.d.market = {"100": {"min_price": 300, "confidence": "confirmed", "updated": "2026-10-01"}}
+        why, rec = self.run_one(mk_item())
+        self.assertEqual(rec["price"]["category"], "no_competitor")
+
+    def test_no_crosstalk_with_other_marketplaces(self):
+        # ціна Епіцентру не залежить від жодного «prom/rozetka» поля товару
+        a = self.run_one(mk_item())[1]["price"]["price"]
+        b = self.run_one(mk_item(prom_price=1.0, rozetka_price=1.0, site_price=1.0))[1]["price"]["price"]
+        self.assertEqual(a, b)
+
+
+class TestRequiredAttrs(unittest.TestCase):
+    def setUp(self):
+        self.d = mk_dicts()
+        self.d.attr_sets = {"782": {"title": "Моделі", "attrs": [
+            {"code": "width", "title": "Ширина", "type": "float", "sys": True, "req": True},
+            {"code": "2289", "title": "Вік дитини", "type": "multiselect", "sys": False, "req": True},
+            {"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True},
+            {"code": "12097", "title": "Базовий колір", "type": "multiselect", "sys": False, "req": True},
+            {"code": "2481", "title": "Матеріал", "type": "multiselect", "sys": False, "req": True},
+            {"code": "999", "title": "Не потрібне", "type": "text", "sys": False, "req": False}]}}
+        self.d.attr_opts = {("782", "2289"): [["a3", "від 3 років", "от 3 лет"], ["a5", "від 5 років", "от 5 лет"]],
+                            ("782", "78"): [["c1", "жовтий", "желтый"], ["c2", "мульті", "мульти"]],
+                            ("782", "12097"): [["b1", "жовтий", "желтый"], ["b9", "різнокольоровий", "разноцветный"]],
+                            ("782", "2481"): [["m1", "метал", "металл"], ["m2", "пластик", "пластик"]]}
+        self.desc = DESC_UA + "<br/><b>Вік:</b> 3 роки<br/><b>Колір:</b> Жовтий"
+
+    def run_one(self, item):
+        return g.classify(item, None, self.d, COST, date(2026, 12, 14))
+
+    def test_all_filled_from_description(self):
+        why, rec = self.run_one(mk_item(description=self.desc))
+        self.assertEqual(why, "ok")
+        self.assertEqual({a[0]: a[2] for a in rec["attrs"]}, {"2289": "a3", "78": "c1", "12097": "b1", "2481": "m1"})
+
+    def test_missing_age_blocks_item(self):
+        why, _ = self.run_one(mk_item(description=DESC_UA + "<br/><b>Колір:</b> Жовтий"))
+        self.assertEqual(why, "missing_attr:2289")
+
+    def test_age_from_name_only_with_explicit_from(self):
+        d2 = DESC_UA + "<br/><b>Колір:</b> Жовтий"
+        self.assertEqual(self.run_one(mk_item(name="Машинка від 5 років", description=d2))[0], "ok")
+        self.assertEqual(self.run_one(mk_item(name="Машинка 3+", description=d2))[0], "ok")
+        self.assertEqual(self.run_one(mk_item(name="Машинка 2000 року випуску", description=d2))[0], "missing_attr:2289")
+
+    def test_age_not_in_dictionary_blocks(self):
+        why, _ = self.run_one(mk_item(description=DESC_UA + "<br/><b>Вік:</b> 9 років<br/><b>Колір:</b> Жовтий"))
+        self.assertEqual(why, "missing_attr:2289")
+
+    def test_color_without_exact_option_blocks(self):
+        why, _ = self.run_one(mk_item(description=DESC_UA + "<br/><b>Вік:</b> 3 роки<br/><b>Колір:</b> Бірюзовий"))
+        self.assertEqual(why, "missing_attr:78")
+
+    def test_multicolor_maps_to_base_only(self):
+        self.d.attr_opts[("782", "78")] = [["c2", "різнокольоровий", "x"]]
+        why, rec = self.run_one(mk_item(description=DESC_UA + "<br/><b>Вік:</b> 3 роки<br/><b>Колір:</b> Різнобарвний"))
+        self.assertEqual(why, "ok")
+        self.assertEqual({a[0]: a[2] for a in rec["attrs"]}["12097"], "b9")
+
+    def test_unsupported_required_attribute_blocks(self):
+        self.d.attr_sets["782"]["attrs"].append({"code": "2292", "title": "Стать дитини", "type": "select", "sys": False, "req": True})
+        why, _ = self.run_one(mk_item(description=self.desc))
+        self.assertEqual(why, "missing_attr:2292")
+
+    def test_clearance_excluded(self):
+        self.assertEqual(self.run_one(mk_item(name="Уцінка Машинка", description=self.desc))[0], "clearance")
+        self.assertEqual(self.run_one(mk_item(category_name="Уцінка", description=self.desc))[0], "clearance")
+
+    def test_xml_contains_attr_params(self):
+        xml, rep = g.build_feed({"100": mk_item(description=self.desc)}, {}, self.d, COST, today=date(2026, 12, 14))
+        o = ET.fromstring(xml).find("offers/offer")
+        p = {x.get("paramcode"): x for x in o.findall("param")}
+        self.assertEqual(p["2289"].get("valuecode"), "a3")
+        self.assertEqual(p["2289"].text, "від 3 років")
+        self.assertEqual(rep["offers"], 1)
+
+
+class TestFeedXml(unittest.TestCase):
+    def test_valid_xml_and_content(self):
+        d = mk_dicts()
+        cat = {"100": mk_item(name='Машинка "Тест" & <b>', description=DESC_UA + "]]>")}
+        xml, rep = g.build_feed(cat, RU, d, COST, today=date(2026, 12, 14))
+        root = ET.fromstring(xml)                                           # парситься
+        offs = root.find("offers").findall("offer")
+        self.assertEqual(len(offs), 1)
+        o = offs[0]
+        self.assertEqual(o.get("id"), "100")
+        self.assertEqual(o.get("available"), "true")
+        self.assertEqual(o.find("availability").text, "in_stock")
+        self.assertEqual(o.find("category").get("code"), "782")
+        self.assertEqual(o.find("attribute_set").get("code"), "782")
+        names = {n.get("lang"): n.text for n in o.findall("name")}
+        self.assertIn("&", names["ua"])
+        self.assertEqual(set(names), {"ua", "ru"})
+        params = {p.get("paramcode"): p for p in o.findall("param")}
+        for k in ("measure", "ratio", "country_of_origin", "brand", "width", "height", "length", "weight"):
+            self.assertIn(k, params)
+        self.assertEqual(params["weight"].text, "150")
+        self.assertEqual(params["length"].text, "160")
+        self.assertEqual(params["brand"].get("valuecode"), "b1")
+        self.assertEqual(rep["offers"], 1)
+        self.assertEqual(rep["reasons"], {"ok": 1})
+
+    def test_name_cut_to_150(self):
+        d = mk_dicts()
+        cat = {"100": mk_item(name="слово " * 60)}
+        xml, _ = g.build_feed(cat, {}, d, COST, today=date(2026, 12, 14))
+        n = ET.fromstring(xml).find("offers/offer/name")
+        self.assertLessEqual(len(n.text), 150)
+
+    def test_ru_missing_omits_ru_tags(self):
+        d = mk_dicts()
+        xml, _ = g.build_feed({"100": mk_item()}, {}, d, COST, today=date(2026, 12, 14))
+        o = ET.fromstring(xml).find("offers/offer")
+        self.assertEqual([n.get("lang") for n in o.findall("name")], ["ua"])
+        self.assertEqual([n.get("lang") for n in o.findall("description")], ["ua"])
+
+    def test_limit_and_empty(self):
+        d = mk_dicts()
+        cat = {str(i): mk_item(id=str(i)) for i in range(5)}
+        _, rep = g.build_feed(cat, {}, d, COST, limit=2, today=date(2026, 12, 14))
+        self.assertEqual(rep["offers"], 2)
+        xml, rep = g.build_feed({}, {}, d, COST)
+        self.assertEqual(rep["offers"], 0)
+
+
+class TestHelpers(unittest.TestCase):
+    def test_stop_brand_forms(self):
+        for b in ("LEGO", "lego", "Lego ", "L-E-G-O".replace("-", ""), "Hotpoint-Ariston", "hotpoint ariston"):
+            self.assertTrue(g.is_stop_brand(b), b)
+        self.assertFalse(g.is_stop_brand("MIC"))
+        self.assertFalse(g.is_stop_brand(""))
+
+    def test_banned_country(self):
+        for c in ("Росія", "россия", "РФ", "Білорусь", "Belarus", "Іран"):
+            self.assertTrue(g.is_banned_country(c), c)
+        for c in ("Китай", "Україна", "Польща", "", None):
+            self.assertFalse(g.is_banned_country(c), c)
+
+    def test_cdata_escape(self):
+        self.assertEqual(g._cdata("a]]>b"), "<![CDATA[a]]]]><![CDATA[>b]]>")
+
+    def test_picture_urls(self):
+        it = {"pictures": ["https://toysi.ua/p/enl_5.jpg", "https://toysi.ua/p/5.jpg", "http://x/y.jpg", "", None]}
+        self.assertEqual(g.picture_urls(it), ["https://toysi.ua/p/5.jpg"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1858 @@
+{
+"_meta": {
+"built": "2026-12-14",
+"source": "toysi category names/examples -> Epicentr PIM leaves (leaf code == attribute set code)",
+"min_conf_default": "medium",
+"items_in_stock_basis": 20818
+},
+"map": {
+"98976": {
+"name": "Картини за номерами",
+"code": "3343",
+"conf": "medium",
+"weapon": false,
+"note": "Є лише лист у Канцтовари > Рукоділля; дитячого листа немає"
+},
+"99164": {
+"name": "Розважальні",
+"code": "770",
+"conf": "medium",
+"weapon": false,
+"note": "Змішане: настільні/підлогові ігри"
+},
+"99000": {
+"name": "Тварини і птахи",
+"code": "779",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99206": {
+"name": "Брелоки",
+"code": "862",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99132": {
+"name": "Інша творчість",
+"code": "862",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98910": {
+"name": "Пісочні набори",
+"code": "6403",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98963": {
+"name": "Пластикові машинки",
+"code": "778",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99219": {
+"name": "Персонажі ігор та мультфільмів",
+"code": "775",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: м'які іграшки/фігурки персонажів"
+},
+"98888": {
+"name": "Мильні бульбашки",
+"code": "9492",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98972": {
+"name": "Тісто для ліплення і пластилін",
+"code": "858",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98937": {
+"name": "Книги для малят",
+"code": "231",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99025": {
+"name": "Набори для навчання",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": "Навчальні набори/абетка-пазл: змішано"
+},
+"99088": {
+"name": "Пазли G-Toys",
+"code": "776",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98962": {
+"name": "Металеві моделі",
+"code": "782",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99147": {
+"name": "Мечі, ножі та шаблі",
+"code": "766",
+"conf": "high",
+"weapon": true,
+"note": "Іграшкова зброя (мечі)"
+},
+"99170": {
+"name": "Соски і прорізувачі",
+"code": "4817",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: прорізувачі і пустушки/соски (748/752)"
+},
+"99134": {
+"name": "Розважальні інтерактивні іграшки",
+"code": "771",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99130": {
+"name": "Інші пазли",
+"code": "776",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99218": {
+"name": "Пазли Trefl",
+"code": "776",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99122": {
+"name": "Дерев'яні вкладиші",
+"code": "765",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99210": {
+"name": "Алмазна мозаїка",
+"code": "3393",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98924": {
+"name": "Пенали та папки",
+"code": "4874",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: пенали (4874) і папки (4877)"
+},
+"99086": {
+"name": "Пазли для малюків",
+"code": "776",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99213": {
+"name": "Класичні розмальовки",
+"code": "8717",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99017": {
+"name": "Інші герої",
+"code": "779",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99087": {
+"name": "Пазли Castorland",
+"code": "776",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99157": {
+"name": "Пластикові конструктори",
+"code": "772",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99127": {
+"name": "Блокноти",
+"code": "1871",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98987": {
+"name": "Іграшки антистрес",
+"code": "7288",
+"conf": "medium",
+"weapon": false,
+"note": "Лист у корені «Дім та інтер'єр», але точний збіг; дитячого антистрес-листа немає"
+},
+"98887": {
+"name": "Водна зброя",
+"code": "766",
+"conf": "medium",
+"weapon": true,
+"note": "Водні пістолети; воду краще б окремо, окремого листа немає"
+},
+"98923": {
+"name": "Рюкзаки",
+"code": "9064",
+"conf": "medium",
+"weapon": false,
+"note": "М'які дитячі рюкзаки"
+},
+"99001": {
+"name": "Подушки",
+"code": "1699",
+"conf": "low",
+"weapon": false,
+"note": "Декоративні подушки з написами"
+},
+"98906": {
+"name": "Відерця",
+"code": "6403",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99018": {
+"name": "Ляльки + лялькові набори",
+"code": "773",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98889": {
+"name": "Парасольки і дощовики",
+"code": "921",
+"conf": "medium",
+"weapon": false,
+"note": "Парасольки і дощовики"
+},
+"99161": {
+"name": "Кінетичний пісок",
+"code": "858",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98938": {
+"name": "Підготовка до школи",
+"code": "231",
+"conf": "medium",
+"weapon": false,
+"note": "Книги + диски для підготовки до школи"
+},
+"98899": {
+"name": "Круги і жилети",
+"code": "3719",
+"conf": "high",
+"weapon": false,
+"note": "Змішано: круги/нарукавники/жилети; корінь Туризм"
+},
+"99214": {
+"name": "Водні розмальовки",
+"code": "8717",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99166": {
+"name": "Для малюків",
+"code": "770",
+"conf": "medium",
+"weapon": false,
+"note": "Групa настільних ігор для малюків"
+},
+"98982": {
+"name": "Наліпки",
+"code": "2436",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99037": {
+"name": "Брязкальця",
+"code": "768",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98936": {
+"name": "Ігрова література",
+"code": "231",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98917": {
+"name": "Новорічний декор",
+"code": "2511",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99096": {
+"name": "Надувні кульки",
+"code": "2472",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99004": {
+"name": "Тварини",
+"code": "768",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99094": {
+"name": "Пакети та папір для подарунків",
+"code": "2478",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: папір і пакети (2474)"
+},
+"99145": {
+"name": "Автомати і пістолети",
+"code": "766",
+"conf": "high",
+"weapon": true,
+"note": "Пістолети на кульках (пластикові кульки); вікове обмеження"
+},
+"99179": {
+"name": "Машинки на батарейках",
+"code": "778",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99105": {
+"name": "Дитячий посуд",
+"code": "8986",
+"conf": "medium",
+"weapon": false,
+"note": "Дитячий посуд для годування (можливо ігровий посуд)"
+},
+"99054": {
+"name": "Кухні і посуд",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": "Ігрові кухні і посуд"
+},
+"98975": {
+"name": "Гравюри і карбування",
+"code": "857",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99047": {
+"name": "Косметика",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": "Дитячий парфумерний/косметичний ігровий набір"
+},
+"98997": {
+"name": "Сквіші",
+"code": "7288",
+"conf": "low",
+"weapon": false,
+"note": "Сквіші; корінь «Дім та інтер'єр»"
+},
+"98931": {
+"name": "Кольоровий папір та картон",
+"code": "4894",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: кольоровий папір і картон (4892)"
+},
+"98981": {
+"name": "Розмальовки та розпис",
+"code": "8717",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98916": {
+"name": "Іграшки на ялинку",
+"code": "2498",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99046": {
+"name": "Маскарадні костюми",
+"code": "6611",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: костюми і приколи"
+},
+"99225": {
+"name": "День Народження",
+"code": "7691",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: топери, святкові товари"
+},
+"99053": {
+"name": "Супермаркет",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99031": {
+"name": "Пазли і вкладиші",
+"code": "776",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98964": {
+"name": "Спецтехніка",
+"code": "778",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98900": {
+"name": "Надувні матраси",
+"code": "3716",
+"conf": "high",
+"weapon": false,
+"note": "Корінь Туризм"
+},
+"98984": {
+"name": "Лизуни, слайми та жуйки для рук",
+"code": "858",
+"conf": "low",
+"weapon": false,
+"note": "Лизуни/слайми"
+},
+"98907": {
+"name": "Лопатки і граблі",
+"code": "6403",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98957": {
+"name": "Залізниці і треки",
+"code": "4868",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99133": {
+"name": "Іграшки для ванної",
+"code": "768",
+"conf": "medium",
+"weapon": false,
+"note": "Іграшки для ванної"
+},
+"98926": {
+"name": "Фарби та пензлики",
+"code": "857",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: фарби і пензлики"
+},
+"98939": {
+"name": "Письмо",
+"code": "9114",
+"conf": "medium",
+"weapon": false,
+"note": "Прописи/підручники"
+},
+"98930": {
+"name": "Ручки і коректори",
+"code": "1908",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: ручки і коректори (1890)"
+},
+"98908": {
+"name": "Лійки",
+"code": "6403",
+"conf": "medium",
+"weapon": false,
+"note": "Дитячі лійки для піску/води"
+},
+"99141": {
+"name": "Мозаїки",
+"code": "860",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98886": {
+"name": "Ігрові комплекси",
+"code": "4865",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: гойдалки (4117), гірки, комплекси"
+},
+"98935": {
+"name": "Енциклопедії",
+"code": "231",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99135": {
+"name": "Незвичайні конструктори",
+"code": "772",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99159": {
+"name": "Наукові ігри",
+"code": "861",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98927": {
+"name": "Олівці та фломастери",
+"code": "857",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: олівці (1885) і фломастери (4901)"
+},
+"99171": {
+"name": "Поїльники",
+"code": "747",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: поїльники (747) і пляшечки (746)"
+},
+"98971": {
+"name": "Картини з піску, блискіток, гліттера",
+"code": "860",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99110": {
+"name": "Клейонки, килимки і підгузники",
+"code": "760",
+"conf": "low",
+"weapon": false,
+"note": "Клейонки/килимки для купання/пелюшки"
+},
+"98929": {
+"name": "Точила, гумки і клей",
+"code": "3321",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: точилки (1912), гумки (3321), клей (1886)"
+},
+"99158": {
+"name": "Пазли Dankotoys",
+"code": "776",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99071": {
+"name": "Скейти і пеніборди",
+"code": "1438",
+"conf": "medium",
+"weapon": false,
+"note": "Скейти/пенніборди; дитячий лист - лише запчастини"
+},
+"99165": {
+"name": "Логічні",
+"code": "770",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99208": {
+"name": "Тягучки та стретчі",
+"code": "7288",
+"conf": "low",
+"weapon": false,
+"note": "Тягучки/стретчі"
+},
+"99021": {
+"name": "Меблі для ляльок",
+"code": "783",
+"conf": "medium",
+"weapon": false,
+"note": "Лялькові меблі та будиночки"
+},
+"99209": {
+"name": "Тату та бодіарт",
+"code": "2436",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99092": {
+"name": "Нічники",
+"code": "5624",
+"conf": "high",
+"weapon": false,
+"note": "Нічники - корінь Освітлення"
+},
+"98933": {
+"name": "Зошити",
+"code": "4879",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98996": {
+"name": "Ведмеді",
+"code": "775",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98934": {
+"name": "Художні книги",
+"code": "231",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99034": {
+"name": "Іграшки - каталки",
+"code": "768",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99239": {
+"name": "Зошит клітинка",
+"code": "4879",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98951": {
+"name": "М'ячики і стрибунці",
+"code": "6874",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99005": {
+"name": "Герої Marvel і DC",
+"code": "779",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98897": {
+"name": "Басейни",
+"code": "527",
+"conf": "high",
+"weapon": false,
+"note": "Дитячі надувні басейни; корінь Дача"
+},
+"99207": {
+"name": "Динозаври та дракони",
+"code": "779",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99245": {
+"name": "Догляд за тілом та волоссям",
+"code": "761",
+"conf": "low",
+"weapon": false,
+"note": "Догляд за тілом/волоссям (Уті-Путі); можливо дорослі позиції"
+},
+"99255": {
+"name": "Тренажери та масажери",
+"code": "3618",
+"conf": "low",
+"weapon": false,
+"note": "Тренажери/масажери: змішано"
+},
+"99041": {
+"name": "Пірамідки",
+"code": "768",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99109": {
+"name": "Термометри та аспіратори",
+"code": "755",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: аспіратори і термометри (899)"
+},
+"99093": {
+"name": "Свічки",
+"code": "1753",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99039": {
+"name": "Сортери",
+"code": "768",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98973": {
+"name": "Бісер і намистини",
+"code": "3451",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98956": {
+"name": "Літаки і вертольоти",
+"code": "778",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98946": {
+"name": "Футбол",
+"code": "1335",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: футбольні м'ячі та аксесуари"
+},
+"99019": {
+"name": "Пупси",
+"code": "781",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98925": {
+"name": "Крейда",
+"code": "4919",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99068": {
+"name": "Ролики",
+"code": "1436",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98954": {
+"name": "Спортивні аксесуари",
+"code": "1768",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: термос/харчові контейнери"
+},
+"98966": {
+"name": "Машинки РУ",
+"code": "784",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99186": {
+"name": "Геловін",
+"code": "4642",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99026": {
+"name": "Музичні інструменти",
+"code": "774",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99059": {
+"name": "Дерев'яні конструктори",
+"code": "772",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99107": {
+"name": "Горщики і ванночки",
+"code": "756",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: горщики (756) і ванночки (897)"
+},
+"98990": {
+"name": "М'які іграшки",
+"code": "775",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99169": {
+"name": "Економічні",
+"code": "770",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98898": {
+"name": "Маски і ласти",
+"code": "3696",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: маски, ласти, трубки; корінь Туризм"
+},
+"98918": {
+"name": "Гірлянди",
+"code": "2503",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99128": {
+"name": "Дитячі меблі",
+"code": "873",
+"conf": "low",
+"weapon": false,
+"note": "Приклад - захисні блокіратори (893)"
+},
+"98909": {
+"name": "Пасочки",
+"code": "6403",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98974": {
+"name": "Набори для вишивання, в'язання, плетіння",
+"code": "862",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98991": {
+"name": "Заводні іграшки",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99137": {
+"name": "Набори для фокусів",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99188": {
+"name": "Самокати триколісні",
+"code": "1437",
+"conf": "high",
+"weapon": false,
+"note": "Триколісні самокати"
+},
+"99222": {
+"name": "Перукарські набори",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99143": {
+"name": "Набори інструментів",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99216": {
+"name": "Незвичайні розмальовки",
+"code": "8717",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98980": {
+"name": "Дошки для малювання",
+"code": "4876",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99160": {
+"name": "Теніс і бадмінтон",
+"code": "9728",
+"conf": "medium",
+"weapon": false,
+"note": "Дитячі набори для спортивних ігор"
+},
+"99229": {
+"name": "Дитячі гаджети",
+"code": "780",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99177": {
+"name": "Ланчбокси",
+"code": "1721",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99156": {
+"name": "Трансформери",
+"code": "779",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99215": {
+"name": "Розпис",
+"code": "857",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98928": {
+"name": "Трафарети і лінійки",
+"code": "1893",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: лінійки, трафарети, дошки для пластиліну"
+},
+"99190": {
+"name": "Самокати чотириколісні",
+"code": "1437",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99040": {
+"name": "Кубики",
+"code": "768",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99131": {
+"name": "Лікарські набори",
+"code": "777",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98988": {
+"name": "Іграшки з підсвічуванням",
+"code": "780",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99237": {
+"name": "Скотч, цінники та касові стрічки",
+"code": "1909",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98977": {
+"name": "Аплікації та орігамі",
+"code": "859",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99100": {
+"name": "Товари для безпеки",
+"code": "893",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98949": {
+"name": "Каремати і килимки",
+"code": "5951",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99052": {
+"name": "Побутова техніка",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99154": {
+"name": "Бокс",
+"code": "9728",
+"conf": "low",
+"weapon": false,
+"note": "Дитячі набори для боксу"
+},
+"99067": {
+"name": "Каталки-Толокар",
+"code": "4917",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99075": {
+"name": "Пазли",
+"code": "776",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98950": {
+"name": "Гімнастичні палиці і обручі",
+"code": "1396",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: обручі (1396) і гімнастичні палиці (3618)"
+},
+"99022": {
+"name": "Коляски для ляльок",
+"code": "9134",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99069": {
+"name": "Захист",
+"code": "1439",
+"conf": "medium",
+"weapon": false,
+"note": "Захисні шоломи"
+},
+"99062": {
+"name": "Конструктори типу Лего",
+"code": "772",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99236": {
+"name": "Витратні матеріали",
+"code": "3319",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99098": {
+"name": "Кошики для іграшок",
+"code": "925",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99150": {
+"name": "Солдатики",
+"code": "779",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98945": {
+"name": "Баскетбол і волейбол",
+"code": "9136",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: баскетбол/волейбол"
+},
+"99060": {
+"name": "Магнітні конструктори",
+"code": "772",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99081": {
+"name": "Головоломки",
+"code": "6469",
+"conf": "medium",
+"weapon": false,
+"note": "Лист у корені «Дім та інтер'єр»"
+},
+"99172": {
+"name": "Ножиці дитячі",
+"code": "1900",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: ножиці/манікюрні набори (762)"
+},
+"98944": {
+"name": "Дартс",
+"code": "1495",
+"conf": "high",
+"weapon": false,
+"note": "Дартс; корінь Спортивні; голчастий - вікове обмеження"
+},
+"99148": {
+"name": "Кульки і пістони",
+"code": "7140",
+"conf": "high",
+"weapon": true,
+"note": "Кульки/пістони до дитячої зброї"
+},
+"98941": {
+"name": "Англійська мова",
+"code": "231",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99095": {
+"name": "Скарбнички і шкатулки",
+"code": "1713",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: скарбнички і шкатулки"
+},
+"99063": {
+"name": "Металеві конструктори",
+"code": "772",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99057": {
+"name": "Набори для прибирання",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99201": {
+"name": "Ножиці та канцелярські ножі",
+"code": "1900",
+"conf": "medium",
+"weapon": false,
+"note": "Змішано: ножиці (1900) і ножі (1884)"
+},
+"99174": {
+"name": "Скакалки",
+"code": "1412",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98967": {
+"name": "Тварини РУ",
+"code": "784",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98911": {
+"name": "Фризбі",
+"code": "9728",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99108": {
+"name": "Нагрудники та слинявчики",
+"code": "751",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99120": {
+"name": "Сортери і Геометрика",
+"code": "768",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99175": {
+"name": "Біговели",
+"code": "853",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99011": {
+"name": "Бейблейд",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": "Бейблейд (дзиґи)"
+},
+"98922": {
+"name": "Канцтовари",
+"code": "4990",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: шкільне приладдя"
+},
+"99091": {
+"name": "Фоторамки і фотоальбоми",
+"code": "862",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99056": {
+"name": "Риболовля",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98932": {
+"name": "Книги для дітей",
+"code": "231",
+"conf": "high",
+"weapon": false,
+"note": "Є книга з відвертими темами - можлива вікова позначка"
+},
+"99119": {
+"name": "Дерев'яні каталки",
+"code": "765",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99185": {
+"name": "Гребінці",
+"code": "762",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99149": {
+"name": "Набори зі зброєю",
+"code": "766",
+"conf": "high",
+"weapon": true,
+"note": null
+},
+"99116": {
+"name": "Дерев'яні іграшки",
+"code": "765",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99123": {
+"name": "Кільцекиди",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98998": {
+"name": "Ляльки м'які",
+"code": "775",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98920": {
+"name": "Ялинки і сосни",
+"code": "2528",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99240": {
+"name": "Зошит лінійка",
+"code": "4879",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98948": {
+"name": "Боулінг",
+"code": "9728",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99176": {
+"name": "Пазли підлогові",
+"code": "2409",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99124": {
+"name": "Кетчболи",
+"code": "9728",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99178": {
+"name": "Термосумки",
+"code": "524",
+"conf": "low",
+"weapon": false,
+"note": "Термосумки/контейнери для пляшок"
+},
+"99003": {
+"name": "Поні та коні",
+"code": "779",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99030": {
+"name": "Розвиваючі килимки",
+"code": "2409",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98983": {
+"name": "Спіннери",
+"code": "6510",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99167": {
+"name": "Спортивні",
+"code": "770",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99038": {
+"name": "Шнурівки",
+"code": "765",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98892": {
+"name": "Сачки",
+"code": "6403",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98947": {
+"name": "Хокей",
+"code": "9728",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98913": {
+"name": "Планери",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98952": {
+"name": "Стрибуни",
+"code": "6874",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99065": {
+"name": "Велосипеди",
+"code": "4991",
+"conf": "high",
+"weapon": false,
+"note": "Триколісний велосипед"
+},
+"99013": {
+"name": "LOL",
+"code": "779",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99029": {
+"name": "Мобілі",
+"code": "874",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98970": {
+"name": "Антистрес та слайми",
+"code": "7288",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98960": {
+"name": "Роботи",
+"code": "771",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99112": {
+"name": "Круги для купання",
+"code": "898",
+"conf": "low",
+"weapon": false,
+"note": "Змішано: приладдя для купання/миття голови"
+},
+"99027": {
+"name": "Ігрові столики",
+"code": "873",
+"conf": "low",
+"weapon": false,
+"note": "Набір для творчості зі столиком"
+},
+"98999": {
+"name": "Глазастики",
+"code": "775",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99168": {
+"name": "Азартні",
+"code": "770",
+"conf": "high",
+"weapon": false,
+"note": "Азартні ігри (казино): можливе вікове обмеження"
+},
+"99129": {
+"name": "Свистки",
+"code": "774",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99117": {
+"name": "Дерев'яні кубики",
+"code": "765",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99163": {
+"name": "Настільні ігри",
+"code": "770",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98994": {
+"name": "Фігурки героїв",
+"code": "779",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99146": {
+"name": "Арбалети і луки",
+"code": "766",
+"conf": "high",
+"weapon": true,
+"note": "Лук/арбалет з присосками"
+},
+"99023": {
+"name": "Інтерактивні та навчальні іграшки",
+"code": "771",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98979": {
+"name": "Мольберти",
+"code": "3346",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99192": {
+"name": "Дзиґи",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99055": {
+"name": "Сад і город",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98965": {
+"name": "Літаки і вертольоти РУ",
+"code": "784",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98915": {
+"name": "Запускалки",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99111": {
+"name": "Зубні щітки та мочалки",
+"code": "900",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98912": {
+"name": "Повітряні змії",
+"code": "9728",
+"conf": "low",
+"weapon": false,
+"note": "Повітряні змії: окремого листа немає"
+},
+"99256": {
+"name": "3d друк",
+"code": "7288",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99153": {
+"name": "Бейсбол і гольф",
+"code": "9728",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99155": {
+"name": "Ростоміри",
+"code": "9298",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99151": {
+"name": "Рації і біноклі",
+"code": "771",
+"conf": "low",
+"weapon": false,
+"note": "Іграшкові рації/біноклі"
+},
+"99189": {
+"name": "Самокати двоколісні",
+"code": "1437",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99230": {
+"name": "Плакати інтерактивні",
+"code": "780",
+"conf": "low",
+"weapon": false,
+"note": "Інтерактивні плакати"
+},
+"99144": {
+"name": "Столики і трюмо",
+"code": "777",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99033": {
+"name": "Лабіринти",
+"code": "765",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99058": {
+"name": "Конструктори",
+"code": "772",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99212": {
+"name": "Райдуга, йо-йо, калейдоскопи",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98901": {
+"name": "Надувні м'ячі",
+"code": "6874",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99043": {
+"name": "Ударні",
+"code": "774",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98940": {
+"name": "Математика",
+"code": "231",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99074": {
+"name": "Настільні ігри, пазли",
+"code": "770",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99102": {
+"name": "Стільчики для годування",
+"code": "745",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99008": {
+"name": "Черепашки ніндзя",
+"code": "779",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99009": {
+"name": "Монкарти і Скрічери",
+"code": "778",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99199": {
+"name": "Льодянки",
+"code": "5048",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98961": {
+"name": "Зброя",
+"code": "766",
+"conf": "high",
+"weapon": true,
+"note": null
+},
+"98968": {
+"name": "Човни і катери РУ",
+"code": "784",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99241": {
+"name": "Зошит у косу лінію",
+"code": "4879",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99097": {
+"name": "Намети",
+"code": "4866",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99258": {
+"name": "Товари до блекауту",
+"code": "6373",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"98986": {
+"name": "Зростаючі іграшки",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99180": {
+"name": "Дерев'яні меблі",
+"code": "783",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99035": {
+"name": "Іграшки на колесах",
+"code": "768",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99045": {
+"name": "Клавішні",
+"code": "774",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99006": {
+"name": "Щенячий патруль",
+"code": "779",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99028": {
+"name": "Ігрові набори",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": "Приклад - гірка для катання (4116)"
+},
+"99197": {
+"name": "Лижі",
+"code": "3782",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98978": {
+"name": "Набори для випалювання",
+"code": "862",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99200": {
+"name": "Сніжколіпи",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98995": {
+"name": "Ляльки і пупси",
+"code": "773",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99118": {
+"name": "Дерев'яні лабіринти",
+"code": "765",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99103": {
+"name": "Гойдалки",
+"code": "4117",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98969": {
+"name": "Товари для творчості",
+"code": "862",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"99252": {
+"name": "Для ванної",
+"code": "902",
+"conf": "medium",
+"weapon": false,
+"note": null
+},
+"99104": {
+"name": "Догляд за дитиною",
+"code": "759",
+"conf": "low",
+"weapon": false,
+"note": "Сонцезахисний дитячий крем"
+},
+"98902": {
+"name": "Човни",
+"code": "3719",
+"conf": "low",
+"weapon": false,
+"note": "Надувна іграшка-човник"
+},
+"99073": {
+"name": "Ходунки",
+"code": "869",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98958": {
+"name": "Машинки",
+"code": "778",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"99024": {
+"name": "Іграшки для малюків",
+"code": "768",
+"conf": "high",
+"weapon": false,
+"note": null
+},
+"98896": {
+"name": "НОВОРІЧНІ ТОВАРИ❄",
+"code": "2511",
+"conf": "low",
+"weapon": false,
+"note": "Новорічні прикраси: змішано"
+},
+"99082": {
+"name": "Фінгерборди",
+"code": "777",
+"conf": "low",
+"weapon": false,
+"note": null
+},
+"98921": {
+"name": "Хлопавки",
+"code": "2518",
+"conf": "high",
+"weapon": false,
+"note": null
+}
+}
+}

@@ -4195,7 +4195,7 @@ def _set_collection_rules(gift_plan_, brand_plan_, sel_plan_):
             r["brand"].append((slug, h1, fns[slug]))
     fns_s = {x[0]: x[5] for x in SELECTION_PAGES}
     for slug, h1, _title, par, _items, _tx in sel_plan_:   # SEO 21.11: усі збудовані добори (тарілки, Ерудит, зошити, адвент), не лише з батьком «хаб подарунків»
-        ids = {str(x["id"]) for x in _items} if len(_items) >= SELECTION_MAX_ITEMS else None   # сторінка обрізана до SELECTION_MAX_ITEMS → лінкуємо лише картки, що реально на ній; інакше на ній усі, хто задовольняє правило
+        ids = {str(x["id"]) for x in _items} if (len(_items) >= SELECTION_MAX_ITEMS and slug not in SL_SLUGS) else None   # сторінка обрізана до SELECTION_MAX_ITEMS → лінкуємо лише картки, що реально на ній; інакше на ній усі, хто задовольняє правило
         r["sel"].append((slug, h1, fns_s[slug], ids))
     COLLECTION_RULES.clear()
     COLLECTION_RULES.update(r)
@@ -6065,6 +6065,12 @@ def _sl_ok(p):
                 or any(w in name.lower() for w in NABORY_BAD_WORDS) or HOME_SEASONAL_BAD_NAME.search(name) or HOME_SEASONAL_BAD_CAT.search(cat))
 
 
+def _sl_strip_cap(slug, text):
+    """Добірка SL «…-do-N-hrn»: межа бюджету «до N грн» (N зі slug) — постійна ознака сторінки з H1, а не застигла ціна з фіду; рівно цю фразу не вважаємо грошима у видимому тексті (SEO 14.12). Будь-яка інша сума/«ціна» — попередження як завжди."""
+    m = re.search(r"-do-(\d+)-hrn$", slug)
+    return re.sub(rf"\bдо\s+{m.group(1)}\s+грн\b", "", text, flags=re.I) if m else text
+
+
 def _sl_fn(cats, pmax=None, rx=None):
     """Предикат добірки SL: категорія з переліку (регістр/апостроф не мають значення) І ціна ≤ pmax (якщо задано) І слово в назві (якщо rx) І _sl_ok."""
     keys = frozenset(_cat_key(c) for c in cats)
@@ -6136,7 +6142,7 @@ def _load_selection_texts(path=None):
         if _SEO_BAD_TEXT_RX.search(" ".join([intro] + [q + " " + a for q, a in faq])) or _kv_leaks(" ".join([intro] + [q + " " + a for q, a in faq])):
             print(f"[build] ⚠ selection_pages.json[{slug}]: заборонене слово, ім'я постачальника чи «<» «>» — запис пропущено", file=sys.stderr)
             continue
-        _warn_money_rendered("добір", slug, intro + " " + " ".join(a for _q, a in faq))
+        _warn_money_rendered("добір", slug, _sl_strip_cap(str(slug), intro + " " + " ".join(a for _q, a in faq)))
         out[str(slug)] = {"intro": intro.strip(), "faq": faq[:SELECTION_FAQ_MAX]}
     return out
 

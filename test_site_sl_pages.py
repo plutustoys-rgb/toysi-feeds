@@ -57,6 +57,24 @@ chk("алмазна мозаїка: «дитяч/для дітей» (без «�
 chk("уцінка, зброя, 18+ відсіюються", not fk(mk("Уцінка. Конструктор", "Конструктори", 100)) and not fk(mk("Конструктор автомат", "Конструктори", 100)) and not fk(mk("Конструктор військовий", "Конструктори", 100)))
 chk("ALLOW_NOINDEX лише для дитячої алмазної мозаїки (і зошитів)", "almazna-mozaika-dlia-ditei" in bs.SELECTION_ALLOW_NOINDEX and "konstruktor-do-500-hrn" not in bs.SELECTION_ALLOW_NOINDEX)
 
+# ── межа бюджету «до N грн» у тексті не дає попередження про гроші; інші гроші — дають ──
+_tw = Path(tempfile.mkdtemp()) / "sp.json"
+
+
+def _warns(slug, intro, a):
+    _tw.write_text(json.dumps({slug: {"intro": intro, "faq": [{"q": f"Питання {i}?", "a": a} for i in range(3)]}}, ensure_ascii=False), encoding="utf-8")
+    bs._MONEY_RENDER_SEEN.clear()   # попередження — один раз на ключ
+    e = io.StringIO()
+    with contextlib.redirect_stderr(e):
+        bs._load_selection_texts(str(_tw))
+    return "гроші" in e.getvalue()
+
+
+chk("«до 500 грн» (N зі slug) у вступі й FAQ — без попередження про гроші", not _warns("konstruktor-do-500-hrn", "Конструктори до 500 грн у наявності.", "Тут набори до 500 грн."))
+chk("«до 600 грн» на slug до 500, «ціна», «коштує», «₴» — попередження лишається",
+    _warns("konstruktor-do-500-hrn", "Набори до 600 грн.", "Так.") and _warns("konstruktor-do-500-hrn", "Ціна набору.", "Так.") and _warns("konstruktor-do-500-hrn", "Так.", "Коштує мало.")
+    and _warns("konstruktor-do-500-hrn", "Так.", "Набір 300 ₴.") and _warns("dytiachi-tarilky", "Тарілки до 500 грн.", "Так."))
+
 # ── вибір карток: категорія-стеля + рівномірно за ціною ──
 big = [{"id": str(i), "name": f"К{i}", "category": "Пластикові конструктори" if i % 4 else "Металеві конструктори", "price": 10 + i, "contribution": 100 - (i % 7)} for i in range(200)]
 big.sort(key=lambda p: -p["contribution"])
@@ -148,7 +166,8 @@ stat = (out / "sitemap-static.xml").read_text(encoding="utf-8") if (out / "sitem
 chk("6 збудованих добірок — у sitemap-priority, не в static", all(f"/{s}.html" in pri and f"/{s}.html" not in stat for s in built) and "almazna-mozaika-dlia-ditei" not in pri)
 llms = (out / "llms.txt").read_text(encoding="utf-8")
 chk("llms.txt: секція «Добірки за категорією і ціною» лише зі збудованими (без алмазної мозаїки)", "## Добірки за категорією і ціною" in llms and "konstruktor-do-500-hrn.html" in llms and "almazna-mozaika-dlia-ditei" not in llms)
-chk("картка товару з категорії конструкторів містить посилання на добірку («Добірки» на картці)", any('href="konstruktor-do-500-hrn.html"' in q.read_text(encoding="utf-8") for q in list(out.glob("product-*.html"))[:400]))
+_lk = sum(1 for q in out.glob("product-*.html") if 'href="konstruktor-do-500-hrn.html"' in q.read_text(encoding="utf-8"))
+chk("«Добірки» на картці: УСІ 60 конструкторів ≤500 лінкують добірку (а не лише 36 на сторінці); дорогі (>500) і уцінка — ні", _lk == 60)
 
 # нема тексту → не будуємо
 texts([s for s in SLS if s != "lialka-do-500-hrn"])

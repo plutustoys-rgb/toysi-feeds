@@ -37,6 +37,10 @@ PAGE_SIZE = 5000            # консервативно (аудит #1346: ве
 MAX_PAGES = 100
 DEADLINE_SEC = 600         # загальний бюджет часу на ВЕСЬ запит до API (усі сторінки й варіанти): фід-прогін не має чекати годинами
 MAX_AGE_DAYS = 7
+# Утримання контрольної ціни (рішення власника 13.12.2026 «п.1 тримай»): Google віддає контрольну НЕ щодня для одного товару, тож ціна сайту «контрольна − 3 ₴»
+# стрибала б у формулу ×1,5 (id 35773: 1206 → 1581). 4 доби — з виміряного розподілу: за 28 добових знімків (16.11–13.12) 91,1 % зникнень контрольної (з 11 574 закритих)
+# тривали ≤4 діб (рівно 4 — 4 038 випадків), після 4 діб хвіст плаский (5…25 діб — по 0,0–2,7 % на довжину). Медіана |зміни контрольної| через розрив не росте з його довжиною (6,1 % при 1 добі, 7,6 % при 4).
+BENCH_HOLD_DAYS = 4
 REFRESH_AFTER_HOURS = 20
 LABEL_YES, LABEL_NO = "vyhidni", "ni"
 # (таблиця, префікс полів): у прикладах гіда — `SELECT offer_id FROM product_performance_view`; другий варіант — на випадок, якщо API вимагає camelCase.
@@ -215,6 +219,45 @@ def bench_from_detail(detail: dict | None) -> dict:
     return out
 
 
+def hold_missing_bench(bench: dict, now: datetime | None = None, out_dir: Path | None = None, hold_days: int = BENCH_HOLD_DAYS) -> tuple:
+    """(bench з утриманими, кількість утриманих). Для offerId, якого НЕМАЄ у свіжій контрольній, береться остання відома контрольна з побаркодних знімків
+    gmc_price_detail_<дата>.csv не старших за hold_days діб (найновіший файл виграє). Свіжа контрольна завжди перемагає утримувану. Джерело — лише СИРІ знімки (CSV пишеться
+    зі свіжого detail, без утриманих), тому утримання не ланцюжиться далі hold_days. Будь-який збій читання → повертає bench як є (fail-open до формули, як було)."""
+    out = dict(bench or {})
+    held = 0
+    try:
+        now = now or datetime.now()
+        d0 = now.date()
+        files = []
+        for f in Path(out_dir if out_dir is not None else OUT_DIR).glob("gmc_price_detail_*.csv"):
+            try:
+                fd = datetime.strptime(f.stem.replace("gmc_price_detail_", ""), "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if 0 <= (d0 - fd).days <= hold_days:
+                files.append((fd, f))
+        import csv as _csv
+        for fd, f in sorted(files, key=lambda x: x[0], reverse=True):
+            try:
+                with open(f, encoding="utf-8-sig", newline="") as fh:
+                    for r in _csv.DictReader(fh):
+                        oid = str(r.get("offer_id") or "").strip()
+                        if not oid or oid in out:
+                            continue
+                        try:
+                            b = float(r.get("benchmark_price_uah"))
+                        except (TypeError, ValueError):
+                            continue
+                        if math.isfinite(b) and b > 0:
+                            out[oid] = round(b, 2)
+                            held += 1
+            except (OSError, UnicodeDecodeError, _csv.Error):
+                continue
+    except Exception:  # noqa: BLE001
+        return dict(bench or {}), 0
+    return out, held
+
+
 def write_snapshot(labels: dict, stats: dict, variant: str, now: datetime | None = None, path: Path = SNAPSHOT, bench: dict | None = None) -> Path:
     now = now or datetime.now()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -336,7 +379,11 @@ def run(session=None, now: datetime | None = None, path: Path = SNAPSHOT) -> int
         print(msg, file=sys.stderr)
         _alert("gmc_price_comp_empty", msg)
         return 1
-    write_snapshot(labels, st, variant, now, path, bench=bench_from_detail(detail))
+    bench, held = hold_missing_bench(bench_from_detail(detail), now, Path(path).parent)
+    st = dict(st, bench_held=held)      # скільки контрольних утримано (не свіжих) — видно в знімку для site_price_explain/звітів
+    write_snapshot(labels, st, variant, now, path, bench=bench)
+    if held:
+        print(f"[gmc_price_competitiveness] утримано контрольних цін (зникли зі звіту ≤{BENCH_HOLD_DAYS} діб): {held}")
     try:
         write_detail_csv(detail, now, Path(path).parent)       # побічний файл для SEO: збій НЕ має впливати на мітки
     except Exception as e:  # noqa: BLE001

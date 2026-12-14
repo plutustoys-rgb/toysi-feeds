@@ -6058,10 +6058,13 @@ _SL_CHILD_RX = re.compile(r"дитяч|для дітей", re.I)
 _SL_CHILD_PAINT_RX = re.compile(r"дитяч|для дітей|пальчик", re.I)
 
 
+_SL_BAD_NAME_RX = re.compile(r"гриве?н|сувенірн\w*\s+гроші|купюр|банкнот", re.I)   # грошові сувеніри («Сувенір «100 гривень»») — не антистрес і не іграшка (аудит SL3 14.12)
+
+
 def _sl_ok(p):
-    """Спільні виключення добірок SL (як _gift_ok без вимоги внеску): розділ 18+, уцінка, зброя/мілітарі, не-іграшки, книжки/манга."""
+    """Спільні виключення добірок SL (як _gift_ok без вимоги внеску): розділ 18+, уцінка, зброя/мілітарі, не-іграшки, книжки/манга, грошові сувеніри."""
     name, cat = p.get("name") or "", p.get("category") or ""
-    return not (is_adult(p) or _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name)
+    return not (is_adult(p) or _SL_BAD_NAME_RX.search(name) or _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS) or is_weapon_replica(str(p["id"]), name)
                 or any(w in name.lower() for w in NABORY_BAD_WORDS) or HOME_SEASONAL_BAD_NAME.search(name) or HOME_SEASONAL_BAD_CAT.search(cat))
 
 
@@ -6192,6 +6195,8 @@ def _sel_parent(par, name):
     if par == SEL_PARENT_GIFT:
         return (GIFT_HUB_FILE, name)
     first = par[0] if isinstance(par, tuple) else par
+    if first.endswith(".html") and first not in {g["file"] for g in SITE_GROUPS}:   # сторінки групи нема в цій збірці (поріг групи) → крихта на першу категорію з par, не на 404
+        first = par[1] if isinstance(par, tuple) and len(par) > 1 else first
     return (first if first.endswith(".html") else f"category-{first}.html", name)
 
 

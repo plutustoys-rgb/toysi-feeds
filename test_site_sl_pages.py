@@ -55,6 +55,7 @@ chk("картини за номерами: лише з «дитяч/для ді�
     and fkp(mk("Пальчикові фарби", "Картини за номерами", 10)) and not fkp(mk("Картина 40х50 Квіти", "Картини за номерами", 10)) and not fkp(mk("Дитяча картина", "Алмазна мозаїка", 10)))
 chk("алмазна мозаїка: «дитяч/для дітей» (без «пальчик»)", fal(mk("Дитяча мозаїка", "Алмазна мозаїка")) and fal(mk("Мозаїка для дітей", "Алмазна мозаїка")) and not fal(mk("Мозаїка пальчикова", "Алмазна мозаїка")) and not fal(mk("Квіти", "Алмазна мозаїка")))
 chk("уцінка, зброя, 18+ відсіюються", not fk(mk("Уцінка. Конструктор", "Конструктори", 100)) and not fk(mk("Конструктор автомат", "Конструктори", 100)) and not fk(mk("Конструктор військовий", "Конструктори", 100)))
+chk("грошові сувеніри («Сувенір «100 гривень»», «Сувенірні гроші») відсіюються з антистресу", not fa(mk("Сувенір «100 гривень»", "Іграшки антистрес", 50)) and not fa(mk("Сувенірні гроші 200 гривень", "Сквіші", 50)) and fa(mk("Сквіш кіт", "Сквіші", 50)))
 chk("ALLOW_NOINDEX лише для дитячої алмазної мозаїки (і зошитів)", "almazna-mozaika-dlia-ditei" in bs.SELECTION_ALLOW_NOINDEX and "konstruktor-do-500-hrn" not in bs.SELECTION_ALLOW_NOINDEX)
 
 # ── межа бюджету «до N грн» у тексті не дає попередження про гроші; інші гроші — дають ──
@@ -140,18 +141,21 @@ add(14, "Лялька Оксана {n}", "Ляльки + лялькові наб
 add(14, "Сквіш Кіт {n}", "Сквіші", lambda i: 30 + i)
 add(14, "Дитяча картина за номерами {n}", "Картини за номерами", lambda i: 100 + i * 50)
 add(5, "Картина за номерами 40х50 Квіти {n}", "Картини за номерами")
-add(5, "Дитяча алмазна мозаїка {n}", "Алмазна мозаїка")   # лише 5 → <12, не будується
+add(14, "Дитяча алмазна мозаїка {n}", "Алмазна мозаїка")
 add(2, "Уцінка. Конструктор {n}", "Конструктори")
 texts(SLS)
 out, e = build(cat)
 H = {s: (out / f"{s}.html").read_text(encoding="utf-8") if (out / f"{s}.html").exists() else "" for s in SLS}
 built = [s for s in SLS if H[s]]
-chk("збудовано 6 із 7 (дитяча алмазна мозаїка — лише 5 карток → <12 → не будується, є попередження)",
-    built == [s for s in SLS if s != "almazna-mozaika-dlia-ditei"] and "selection: almazna-mozaika-dlia-ditei" in e)
+chk("збудовано всі 7 (дитяча алмазна мозаїка — 14 карток)", built == list(SLS) and "selection: almazna" not in e)
 hk = H["konstruktor-do-500-hrn"]
 chk("конструктори: H1, title, FAQPage + ItemList, крихта на групу «Конструктори»",
     '<h1 class="page">Конструктори до 500 грн</h1>' in hk and "Конструктори до 500 грн — купити | PlutusToys" in hk and '"@type": "FAQPage"' in hk and '"@type": "ItemList"' in hk
-    and 'href="group-konstruktory.html"' in hk)
+    and 'href="category-konstruktory-typu-leho.html"' in hk)   # групи в тесті нема (CATEGORY_GROUPS_FILE вимкнено) → крихта на категорію, не на 404
+bs.SITE_GROUPS[:] = [{"file": "group-konstruktory.html"}]
+chk("крихта конструкторів ведe на групу, коли група збудована; без групи — на категорію", bs._sel_parent(SP["konstruktor-do-500-hrn"][2], "Конструктори")[0] == "group-konstruktory.html")
+bs.SITE_GROUPS[:] = []
+chk("без групи крихта — перша категорія з par", bs._sel_parent(SP["konstruktor-do-500-hrn"][2], "Конструктори")[0] == "category-konstruktory-typu-leho.html")
 chk("конструктори: 60 карток ≤500 → на сторінці 36 (по 12 з категорії), без дорогих і уцінки", hk.count('class="card') == 36 and "Дорогий" not in hk and "Уцінка" not in hk)
 chk("картини: лише дитячі (14), «Квіти» без «дитяч» не входять", H["kartyny-za-nomeramy-dlia-ditei"].count('class="card') == 14 and "Квіти" not in H["kartyny-za-nomeramy-dlia-ditei"])
 chk("крихта картин ведёт у категорію, на сторінці є блок «Добірки за категорією і ціною» з іншими SL (без себе)",
@@ -163,9 +167,9 @@ miss = [c for c, s in cats.items() if not (out / f"category-{c}.html").exists() 
 chk("категорії-батьки (усі підкатегорії конструкторів, м'які, метал, ляльки, сквіші, картини) посилаються на добірки", not miss)
 pri = (out / "sitemap-priority.xml").read_text(encoding="utf-8") if (out / "sitemap-priority.xml").exists() else ""
 stat = (out / "sitemap-static.xml").read_text(encoding="utf-8") if (out / "sitemap-static.xml").exists() else ""
-chk("6 збудованих добірок — у sitemap-priority, не в static", all(f"/{s}.html" in pri and f"/{s}.html" not in stat for s in built) and "almazna-mozaika-dlia-ditei" not in pri)
+chk("7 збудованих добірок — у sitemap-priority, не в static", all(f"/{s}.html" in pri and f"/{s}.html" not in stat for s in built))
 llms = (out / "llms.txt").read_text(encoding="utf-8")
-chk("llms.txt: секція «Добірки за категорією і ціною» лише зі збудованими (без алмазної мозаїки)", "## Добірки за категорією і ціною" in llms and "konstruktor-do-500-hrn.html" in llms and "almazna-mozaika-dlia-ditei" not in llms)
+chk("llms.txt: секція «Добірки за категорією і ціною» зі збудованими добірками", "## Добірки за категорією і ціною" in llms and "konstruktor-do-500-hrn.html" in llms and "almazna-mozaika-dlia-ditei.html" in llms)
 _lk = sum(1 for q in out.glob("product-*.html") if 'href="konstruktor-do-500-hrn.html"' in q.read_text(encoding="utf-8"))
 chk("«Добірки» на картці: УСІ 60 конструкторів ≤500 лінкують добірку (а не лише 36 на сторінці); дорогі (>500) і уцінка — ні", _lk == 60)
 

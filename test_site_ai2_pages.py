@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -108,12 +109,16 @@ add(5, "Пазли Космос {n}", "Пазли для малюків")       
 add(3, "Дитячий конструктор {n}", "Конструктори")
 out, err = build(cat)
 H = {s: (out / f"{s}.html").read_text(encoding="utf-8") if (out / f"{s}.html").exists() else "" for s in AI2}
-chk("збудовано всі 3, без попереджень про відсутній текст", all(H[s] for s in AI2) and "selection: " not in err.replace("selection: ", "selection: ") or all(H[s] for s in AI2))
+chk("збудовано всі 3 файли без помилок збірки про відсутній текст добірки", all(H[s] for s in AI2) and not any(("nastilna-hra" in l or "pazly-z" in l) and ("текст" in l.lower() or "no text" in l.lower()) for l in err.splitlines()))
 hm, hk, hp = (H[s] for s in AI2)
 chk("мафія: 14 карток, без уцінки; H1 і FAQPage + ItemList", hm.count('class="card') == 14 and "Уцінка" not in hm and '<h1 class="page">Настільна гра Мафія</h1>' in hm and '"@type": "FAQPage"' in hm and '"@type": "ItemList"' in hm)
 chk("крокодил: 14 ігор, без «кусючка»", hk.count('class="card') == 14 and "кусючк" not in hk and "Настільна гра Крокодил" in hk)
 chk("пазли: ≤48 карток із 80 (квоти за категоріями, є всі три категорії), без «Космос»", 40 <= hp.count('class="card') <= 48 and "Космос" not in hp and "Зоопарк" in hp and "Динозаври" in hp and "вкладиш" in hp)
 sm = (out / "sitemap-priority.xml").read_text(encoding="utf-8") if (out / "sitemap-priority.xml").exists() else ""
+pz_ids = sorted((cat[i]["price"] for i in cat if "азл" in cat[i]["name"] and "Космос" not in cat[i]["name"]))
+pz_page = sorted(int(re.sub(r"\D", "", v)) for v in re.findall(r'<span class="pr">([\d\s\xa0]+)', hp))
+chk("пазли: на сторінці і найдешевший, і найдорожчий із пулу (розподіл за ціною, не лише найвигідніші)",
+    len(pz_page) == 48 and abs(pz_page[0] / pz_ids[0] - pz_page[-1] / pz_ids[-1]) < 0.03)   # на сторінці ціна з націнкою → порівнюємо співвідношення мін/макс сторінки до мін/макс пулу
 chk("sitemap-priority містить усі 3 сторінки", all(f"/{s}.html" in sm for s in AI2))
 ll = (out / "llms.txt").read_text(encoding="utf-8") if (out / "llms.txt").exists() else ""
 chk("llms.txt має секцію з усіма 3", all(f"{s}.html" in ll for s in AI2) and "Настільні ігри й пазли — добірки" in ll)

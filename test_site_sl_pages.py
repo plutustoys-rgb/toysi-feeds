@@ -82,6 +82,15 @@ big.sort(key=lambda p: -p["contribution"])
 pk = bs._sl_pick(big, 12)
 chk("_sl_pick: ≤48, ≤12 з категорії, за зростанням ціни", len(pk) <= 48 and max(sum(1 for p in pk if p["category"] == c) for c in ("Пластикові конструктори", "Металеві конструктори")) <= 12
     and [p["price"] for p in pk] == sorted(p["price"] for p in pk))
+one = [{"id": str(i), "name": f"М{i}", "category": "Металеві моделі", "price": 10 + i, "contribution": i} for i in range(140)]   # внесок росте разом із ціною (як на живому)
+one.sort(key=lambda p: -p["contribution"])
+pk3 = bs._sl_pick(one, 48)
+chk("_sl_pick: одна категорія, 140 карток, внесок росте з ціною → на сторінці й найдешевші (не лише найвигідніші): мін. ціна 10, макс. 149, кроки рівномірні",
+    len(pk3) == 48 and pk3[0]["price"] == 10 and pk3[-1]["price"] == 149 and max(b["price"] - a["price"] for a, b in zip(pk3, pk3[1:])) <= 4)
+mix = [{"id": f"x{i}", "name": f"К{i}", "category": ("А" if i % 2 else "Б"), "price": 10 + i, "contribution": i} for i in range(100)]
+mix.sort(key=lambda p: -p["contribution"])
+pk4 = bs._sl_pick(mix, 12)
+chk("_sl_pick: 2 категорії, ліміт 12 → не більше 24 карток (по 12), а ціни розкидані по всьому діапазону", len(pk4) == 24 and sum(1 for p in pk4 if p["category"] == "А") == 12 and pk4[0]["price"] < 20 and pk4[-1]["price"] > 100)
 pk2 = bs._sl_pick(big[:60], 48)
 chk("_sl_pick: 60 карток однієї категорії → 48 рівномірно за ціною (є і найдешевша, і найдорожча)", len(pk2) == 48 and pk2[0]["price"] == min(p["price"] for p in big[:60]) and pk2[-1]["price"] == max(p["price"] for p in big[:60]))
 

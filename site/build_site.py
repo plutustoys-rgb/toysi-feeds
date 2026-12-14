@@ -6177,17 +6177,26 @@ def selection_plan(prods, texts=None):
 
 
 def _sl_pick(items, per_cat):
-    """items уже за внеском спадно: ≤per_cat з категорії, пул ≤4×SELECTION_MAX_ITEMS найкращих, з нього SELECTION_MAX_ITEMS РІВНОМІРНО за ціною (порядок на сторінці — за зростанням ціни)."""
-    cnt, pool = {}, []
-    for p in items:
-        k = _cat_key(p.get("category"))
-        if cnt.get(k, 0) >= per_cat:
-            continue
-        cnt[k] = cnt.get(k, 0) + 1
-        pool.append(p)
-        if len(pool) >= 4 * SELECTION_MAX_ITEMS:
-            break
-    return _gift_spread(pool, SELECTION_MAX_ITEMS)
+    """items уже за внеском спадно: пул ≤4×SELECTION_MAX_ITEMS найкращих за внеском; з нього SELECTION_MAX_ITEMS РІВНОМІРНО за ціною (від найдешевшого до найдорожчого) з обмеженням ≤per_cat з категорії:
+    позиція, де категорія вже заповнена, бере найближчу за ціною вільну картку іншої категорії (обмеження НЕ відсікає пул до розподілу за ціною — інакше лишились би лише найвигідніші, тобто найдорожчі). Порядок на сторінці — за зростанням ціни."""
+    pool = sorted(items[:4 * SELECTION_MAX_ITEMS], key=lambda p: (p.get("price") or 0, str(p["id"])))
+    n = min(SELECTION_MAX_ITEMS, per_cat * len({_cat_key(q.get("category")) for q in pool}))   # місць не більше, ніж дозволяють ліміти категорій: розкид за ціною — по всьому діапазону, а не лише знизу
+    idx = list(range(len(pool))) if len(pool) <= n else sorted({round(i * (len(pool) - 1) / (n - 1)) for i in range(n)})
+    cnt, used, out = {}, set(), []
+    for t in idx:
+        for off in range(len(pool)):
+            got = False
+            for j in ((t,) if off == 0 else (t - off, t + off)):
+                if 0 <= j < len(pool) and j not in used and cnt.get(_cat_key(pool[j].get("category")), 0) < per_cat:
+                    k = _cat_key(pool[j].get("category"))
+                    cnt[k] = cnt.get(k, 0) + 1
+                    used.add(j)
+                    out.append(pool[j])
+                    got = True
+                    break
+            if got:
+                break
+    return sorted(out, key=lambda p: (p.get("price") or 0, str(p["id"])))[:n]
 
 
 def _sel_parent(par, name):

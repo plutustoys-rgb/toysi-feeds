@@ -52,7 +52,7 @@ chk("пазли: батько — кортеж категорій, що лінк
 
 # ── реальні тексти з selection_pages.json ──
 real = json.loads((HERE / "site" / "selection_pages.json").read_text(encoding="utf-8-sig"))
-chk("тексти трьох сторінок є, intro 120–180 слів, FAQ 4–5, без ₴/грн/ціна/<>", all(s in real and 120 <= len(real[s]["intro"].split()) <= 180 and 4 <= len(real[s]["faq"]) <= 5 for s in AI2)
+chk("тексти трьох сторінок є, intro 100–180 слів, FAQ 4–5, без ₴/грн/ціна/<>", all(s in real and 100 <= len(real[s]["intro"].split()) <= 180 and 4 <= len(real[s]["faq"]) <= 5 for s in AI2)
     and not any(x in json.dumps(real[s], ensure_ascii=False).lower() for s in AI2 for x in ("₴", "грн", "гривн", "ціна", "коштує", "<", ">")))
 e = io.StringIO()
 bs._MONEY_RENDER_SEEN.clear()

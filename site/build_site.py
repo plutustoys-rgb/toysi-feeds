@@ -6050,7 +6050,7 @@ _SEL_KOSA_RX = re.compile(r"(?<!\w)кос(?:а|у|ою|ої|ій|і|ий|ого|
 SELECTION_ALLOW_NOINDEX = frozenset(("zoshyty-u-kosu-liniiu",))   # SEO 19.11: у добір цієї сторінки беремо й noindex-картки (RT-зошити «Кенділенд» тощо), інакше лишається 6 Toysi < SELECTION_MIN_ITEMS; для решти сторінок правило «лише індексовані» незмінне
 SEL_PARENT_GIFT = "__gift"   # батько — хаб подарунків (podarunky.html), а не категорія
 SELECTION_PAGES = (
-    ("zoshyty-u-kosu-liniiu", "Зошити в косу лінію", "Зошити в косу лінію та з допоміжною лінією — купити | PlutusToys", "zoshyty", "Зошити",
+    ("zoshyty-u-kosu-liniiu", "Зошити в косу лінію, зокрема з допоміжною лінією", "Зошити в косу лінію та з допоміжною лінією — купити | PlutusToys", "zoshyty", "Зошити",
      lambda p: "зошит" in (p.get("name") or "").lower() and bool(_SEL_KOSA_RX.search(p.get("name") or ""))),
     # SEO 18.11 (сезон, календарі відкривають 1.12): кирилиця «адвент» у назві (латинське advent ловить Adventure — не беремо); уцінка відсіюється пулом
     ("advent-kalendari", "Адвент-календарі для дітей", "Адвент-календарі для дітей 2026 — купити | PlutusToys", SEL_PARENT_GIFT, "Подарунки",

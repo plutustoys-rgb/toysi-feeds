@@ -153,7 +153,7 @@ h5 = f.read_text(encoding="utf-8") if f.exists() else ""
 n_items = h5.count('class="card')
 chk(f"є текст і ≥12 карток → сторінка збудована; добір лише зошити з косою/допоміжною лінією в наявності (карток {n_items}: 14 + 1 допоміжна = 15, без клітинки/нема в наявності/не зошита)",
     f.exists() and n_items == 15 and "Зошит у клітинку 151" not in h5 and "Зошит Плутус 152" not in h5 and "Папка кос лінія" not in h5 and "з допоміжною лінією" in h5)
-chk("title і H1 за ТЗ; ItemList + FAQPage + BreadcrumbList; canonical на себе; не noindex", head_title(h5) == "Зошити в косу лінію та з допоміжною лінією — купити | PlutusToys" and '<h1 class="page">Зошити в косу лінію</h1>' in h5
+chk("title і H1 за ТЗ; ItemList + FAQPage + BreadcrumbList; canonical на себе; не noindex", head_title(h5) == "Зошити в косу лінію та з допоміжною лінією — купити | PlutusToys" and '<h1 class="page">Зошити в косу лінію, зокрема з допоміжною лінією</h1>' in h5
     and '"@type": "ItemList"' in h5 and '"@type": "FAQPage"' in h5 and '"@type": "BreadcrumbList"' in h5 and 'rel="canonical" href="https://plutustoys.com.ua/zoshyty-u-kosu-liniiu.html"' in h5 and "noindex" not in h5)
 chk("крихти: Головна › Зошити (category-zoshyty.html) › H1", 'href="category-zoshyty.html"' in h5)
 cz = pg(out5, "category-zoshyty.html")

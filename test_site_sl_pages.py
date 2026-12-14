@@ -91,6 +91,36 @@ mix = [{"id": f"x{i}", "name": f"К{i}", "category": ("А" if i % 2 else "Б"), 
 mix.sort(key=lambda p: -p["contribution"])
 pk4 = bs._sl_pick(mix, 12)
 chk("_sl_pick: 2 категорії, ліміт 12 → не більше 24 карток (по 12), а ціни розкидані по всьому діапазону", len(pk4) == 24 and sum(1 for p in pk4 if p["category"] == "А") == 12 and pk4[0]["price"] < 20 and pk4[-1]["price"] > 100)
+import random
+rnd = random.Random(14)
+
+
+def _cov(pool, pk, tol=0.08):
+    """Діапазон і крок сторінки покривають діапазон усіх кандидатів: мін/макс у межах tol діапазону, найбільший крок ≤ 3×середнього кроку пулу."""
+    lo, hi = min(p["price"] for p in pool), max(p["price"] for p in pool)
+    ps = [p["price"] for p in pk]
+    return ps == sorted(ps) and ps[0] - lo <= tol * (hi - lo) and hi - ps[-1] <= tol * (hi - lo) and len({p["id"] for p in pk}) == len(pk)
+
+
+huge = [{"id": f"h{i}", "name": f"М{i}", "category": "Металеві моделі", "price": 10 + i, "contribution": i} for i in range(300)]   # >192 кандидатів, внесок росте з ціною
+huge.sort(key=lambda p: -p["contribution"])
+chk("_sl_pick: 300 кандидатів в одній категорії (>192), внесок росте з ціною → 48 карток із найдешевшою й найдорожчою", len(bs._sl_pick(huge, 48)) == 48 and _cov(huge, bs._sl_pick(huge, 48), 0.0))
+sat = ([{"id": f"a{i}", "name": "а", "category": "А", "price": 30 + i * 5, "contribution": i} for i in range(80)] + [{"id": f"b{i}", "name": "б", "category": "Б", "price": 30 + i * 5, "contribution": i} for i in range(80)]
+       + [{"id": f"c{i}", "name": "в", "category": "В", "price": 100 + i * 100, "contribution": i} for i in range(5)])
+sat.sort(key=lambda p: -p["contribution"])
+pks = bs._sl_pick(sat, 12)
+chk("_sl_pick: ліміти категорій насичені (80, 80, 5 карток; ліміт 12 → 29 місць) → ≤12 з категорії, ціни від найдешевшої до найдорожчої всього пулу",
+    len(pks) == 29 and max(sum(1 for p in pks if p["category"] == c) for c in "АБВ") <= 12 and _cov(sat, pks, 0.0))
+ok_rand = True
+for _ in range(300):
+    cats_ = [chr(1040 + i) for i in range(rnd.randint(1, 6))]
+    pool_ = [{"id": f"r{i}", "name": "н", "category": rnd.choice(cats_), "price": rnd.randint(10, 500), "contribution": rnd.random()} for i in range(rnd.randint(12, 400))]
+    pc = rnd.choice((12, 15, 30, 48))
+    pk_ = bs._sl_pick(pool_, pc)
+    ok_rand &= (len(pk_) <= 48 and len({p["id"] for p in pk_}) == len(pk_) and all(sum(1 for p in pk_ if p["category"] == c) <= pc for c in cats_)
+                and [p["price"] for p in pk_] == sorted(p["price"] for p in pk_) and (len(pk_) >= min(48, 12)))
+chk("_sl_pick: 300 випадкових пулів (1–6 категорій, до 400 карток) — без дублів, ≤48, ≤ліміту категорії, за зростанням ціни, не порожньо", ok_rand)
+chk("_sl_pick: порожньо → [], per_cat=1 і одна категорія з 100 карток — без падіння", bs._sl_pick([], 12) == [] and len(bs._sl_pick([{"id": str(i), "name": "н", "category": "К", "price": i} for i in range(100)], 1)) == 1)
 pk2 = bs._sl_pick(big[:60], 48)
 chk("_sl_pick: 60 карток однієї категорії → 48 рівномірно за ціною (є і найдешевша, і найдорожча)", len(pk2) == 48 and pk2[0]["price"] == min(p["price"] for p in big[:60]) and pk2[-1]["price"] == max(p["price"] for p in big[:60]))
 

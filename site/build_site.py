@@ -6177,25 +6177,38 @@ def selection_plan(prods, texts=None):
 
 
 def _sl_pick(items, per_cat):
-    """items уже за внеском спадно: пул ≤4×SELECTION_MAX_ITEMS найкращих за внеском; з нього SELECTION_MAX_ITEMS РІВНОМІРНО за ціною (від найдешевшого до найдорожчого) з обмеженням ≤per_cat з категорії:
-    позиція, де категорія вже заповнена, бере найближчу за ціною вільну картку іншої категорії (обмеження НЕ відсікає пул до розподілу за ціною — інакше лишились би лише найвигідніші, тобто найдорожчі). Порядок на сторінці — за зростанням ціни."""
-    pool = sorted(items[:4 * SELECTION_MAX_ITEMS], key=lambda p: (p.get("price") or 0, str(p["id"])))
-    n = min(SELECTION_MAX_ITEMS, per_cat * len({_cat_key(q.get("category")) for q in pool}))   # місць не більше, ніж дозволяють ліміти категорій: розкид за ціною — по всьому діапазону, а не лише знизу
-    idx = list(range(len(pool))) if len(pool) <= n else sorted({round(i * (len(pool) - 1) / (n - 1)) for i in range(n)})
-    cnt, used, out = {}, set(), []
-    for t in idx:
-        for off in range(len(pool)):
-            got = False
-            for j in ((t,) if off == 0 else (t - off, t + off)):
-                if 0 <= j < len(pool) and j not in used and cnt.get(_cat_key(pool[j].get("category")), 0) < per_cat:
-                    k = _cat_key(pool[j].get("category"))
-                    cnt[k] = cnt.get(k, 0) + 1
-                    used.add(j)
-                    out.append(pool[j])
-                    got = True
-                    break
-            if got:
-                break
+    """До SELECTION_MAX_ITEMS карток РІВНОМІРНО за ціною (від найдешевшої до найдорожчої) з обмеженням ≤per_cat з категорії; порядок на сторінці — за зростанням ціни.
+    Кандидатів НЕ відсікаємо за внеском до розподілу (внесок росте з ціною — відсікання лишило б лише дорогі; на живому метал був 222–300 при кандидатах 46–300).
+    Місця (≤SELECTION_MAX_ITEMS) ділимо між категоріями пропорційно їх розміру з лімітом per_cat; усередині категорії беремо картки рівномірно за ціною разом із найдешевшою й найдорожчою
+    (категорія з одним місцем — середня за ціною), тож діапазон ціни добірки = діапазон усіх кандидатів."""
+    n = SELECTION_MAX_ITEMS
+    by = {}
+    for p in items:
+        by.setdefault(_cat_key(p.get("category")), []).append(p)
+    cap = {k: min(len(v), per_cat) for k, v in by.items()}
+    total = sum(cap.values())
+    if total <= n:
+        quota = dict(cap)
+    else:
+        quota = {k: c * n // total for k, c in cap.items()}
+        for k in sorted(cap, key=lambda k: (-(cap[k] * n % total), k))[:n - sum(quota.values())]:
+            quota[k] += 1
+        for k in [k for k, q in quota.items() if q == 0 and cap[k] > 0]:   # кожна категорія з кандидатами має хоч одне місце (забираємо в найбільшої)
+            big = max(quota, key=lambda x: quota[x])
+            if quota[big] > 1:
+                quota[big] -= 1
+                quota[k] = 1
+    out = []
+    for k, q in quota.items():
+        its = sorted(by[k], key=lambda p: (p.get("price") or 0, str(p["id"])))
+        if q <= 0:
+            continue
+        if q >= len(its):
+            out += its
+        elif q == 1:
+            out.append(its[len(its) // 2])
+        else:
+            out += [its[round(i * (len(its) - 1) / (q - 1))] for i in range(q)]
     return sorted(out, key=lambda p: (p.get("price") or 0, str(p["id"])))[:n]
 
 

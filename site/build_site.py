@@ -5301,7 +5301,11 @@ def _ua_age(n):
 
 
 def _ua_join(names):
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " та " + names[-1]   # кінцеве «та»: усередині назв уже є «й»/«і» (аудит 15.12)
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2 and any(" й " in x for x in names):
+        return names[0] + ", а також " + names[1]   # «машинки та динозаври й дракони» читається як 3 елементи (аудит 15.12)
+    return ", ".join(names[:-1]) + " та " + names[-1]   # кінцеве «та»: усередині назв уже є «й»/«і» (аудит 15.12)
 
 
 def gift_sex_names(items, gender, cfg):

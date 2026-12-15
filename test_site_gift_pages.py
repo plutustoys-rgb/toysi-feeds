@@ -436,7 +436,7 @@ bs.write_gift_pages(prods, _hub_lt)
 _hb = (out_hub / "podarunky.html").read_text(encoding="utf-8")
 _hld = [json.loads(x.replace("\\u003c", "<")) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', _hb, re.S)]
 chk("хаб: вступ (2 абзаци) після H1, FAQ видимий, FAQPage у розмітці з тими самими питаннями",
-    '<div class="gift-intro"><p>Вступ хабу.</p><p>Другий абзац хабу.</p></div>' in _hb and _hb.index('<h1 class="page">') < _hb.index('gift-intro')
+    '<div class="gift-intro"><p>Вступ хабу.</p><p>Другий абзац хабу.</p></div>' in _hb and "</h1><div class=\"gift-intro\">" in _hb
     and all(f"<h3>Питання хабу {i}?</h3><p>Відповідь хабу {i}.</p>" in _hb for i in range(4))
     and sum(1 for d in _hld if d["@type"] == "FAQPage") == 1 and len(next(d for d in _hld if d["@type"] == "FAQPage")["mainEntity"]) == 4)
 out_hub2 = Path(tempfile.mkdtemp()); bs.OUT = str(out_hub2)

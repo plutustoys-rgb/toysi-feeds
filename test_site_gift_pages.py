@@ -425,6 +425,26 @@ chk("чип «Миколай і Новий рік»: сповіщення міс
 art = bs._load_porady()["porady-shcho-podaruvaty-na-mykolaia"]
 chk("стаття Миколая: розділи хлопчику / дівчинці / садочок-«Таємний Миколай» / підлітку на місці, кутових дужок нема", all(any(h in s_[0] for s_ in art["sections"]) for h in ("хлопчику", "дівчинці", "Таємного Миколая", "підлітку")) and "<" not in str(art) and ">" not in str(art))
 
+# ── SEO 15.12 (AI4): хаб podarunky.html — вступ і FAQ із gift_pages.json["podarunky"]; без запису хаб як раніше ──
+out_hub = Path(tempfile.mkdtemp()); bs.OUT = str(out_hub)
+_hub_txt = dict(lt); _hub_txt[bs.GIFT_HUB_TEXT_KEY] = {"intro": "Вступ хабу.\n\nДругий абзац хабу.", "faq": [(f"Питання хабу {i}?", f"Відповідь хабу {i}.") for i in range(4)]}
+_tf = Path(tempfile.mkdtemp()) / "gift_pages.json"
+_tf.write_text(json.dumps({k: {"intro": v["intro"], "faq": [{"q": q, "a": a} for q, a in v["faq"]]} for k, v in _hub_txt.items()}, ensure_ascii=False), encoding="utf-8")
+_hub_lt = bs._load_gift_texts(str(_tf))
+bs.GIFT_ARTICLES_BUILT[:] = []
+bs.write_gift_pages(prods, _hub_lt)
+_hb = (out_hub / "podarunky.html").read_text(encoding="utf-8")
+_hld = [json.loads(x.replace("\\u003c", "<")) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', _hb, re.S)]
+chk("хаб: вступ (2 абзаци) після H1, FAQ видимий, FAQPage у розмітці з тими самими питаннями",
+    '<div class="gift-intro"><p>Вступ хабу.</p><p>Другий абзац хабу.</p></div>' in _hb and "</h1><div class=\"gift-intro\">" in _hb
+    and all(f"<h3>Питання хабу {i}?</h3><p>Відповідь хабу {i}.</p>" in _hb for i in range(4))
+    and sum(1 for d in _hld if d["@type"] == "FAQPage") == 1 and len(next(d for d in _hld if d["@type"] == "FAQPage")["mainEntity"]) == 4)
+out_hub2 = Path(tempfile.mkdtemp()); bs.OUT = str(out_hub2)
+bs.write_gift_pages(prods, lt)
+_hb2 = (out_hub2 / "podarunky.html").read_text(encoding="utf-8")
+chk("хаб без тексту: без вступу, FAQ і FAQPage (поведінка як раніше), навігація на місці", "gift-intro" not in _hb2 and "gift-faq" not in _hb2 and "FAQPage" not in _hb2 and 'aria-label="Добірки подарунків"' in _hb2)
+chk("хаб-текст не потрапляє в сторінки: ключ podarunky не є slug-ом GIFT_PAGES", bs.GIFT_HUB_TEXT_KEY not in {s_ for s_, _h, _l, _r in bs.GIFT_PAGES})
+
 if F:
     print(f"\n❌ FAIL: {len(F)}")
     sys.exit(1)

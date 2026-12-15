@@ -1966,7 +1966,7 @@ def build():
     write_llms()   # ПІСЛЯ прибирання застарілих сторінок: перелік звіряється з файлами, що реально лишились (інакше старий utsinka.html потрапив би в llms.txt і зник)
 
     _written_slugs = {m.group(1) for m in (re.fullmatch(r"category-(.+)\.html", f) for f in paged if not re.search(r"_\d+\.html$", f)) if m}
-    _unmatched = sorted(set(_CATEGORY_TEXTS) - _written_slugs)
+    _unmatched = sorted(set(_CATEGORY_TEXTS) - _written_slugs - {g["file"][:-5] for g in SITE_GROUPS})   # SEO 15.12: ключі «group-<slug>» у category_texts.json — лише для нього (інші *_unmatched групових ключів не приймають)
     if _unmatched:
         print(f"[build] ⚠ category_texts.json: slug без сторінки категорії (друкарська помилка? текст не з'явиться): {_unmatched[:10]}", file=sys.stderr)
     _seo_unmatched = sorted(set(_CATEGORY_SEO) - _written_slugs)
@@ -2692,7 +2692,8 @@ def _model_word(n):
 def _category_intro_html(fname, cat_prods=None):
     """Вступний текст категорії (лише 1-ша сторінка; на пагінації не дублюємо). slug = ім'я файлу без «category-» і «.html». HTML у тексті екранується, абзаци — за порожнім рядком."""
     m = re.fullmatch(r"category-(.+)\.html", fname or "")
-    text = _CATEGORY_TEXTS.get(m.group(1)) if m else None
+    _g = re.fullmatch(r"(group-.+)\.html", fname or "")   # SEO 15.12: вступ сторінки групи — ключ «group-<slug>» у category_texts.json (лише 1-ша сторінка, групи не пагінуються)
+    text = _CATEGORY_TEXTS.get(m.group(1)) if m else (_CATEGORY_TEXTS.get(_g.group(1)) if _g else None)
     if m and m.group(1) in _CATEGORY_SEO:   # SEO-перекриття (18.11): вступ із category_seo.json замінює category_texts.json (лише 1-ша сторінка — цю функцію й викликають із k == 1)
         text = _CATEGORY_SEO[m.group(1)]["intro"]
     if not text and m and m.group(1) in BRAND_CATEGORIES:   # SEO 21.10: динамічний текст брендової категорії (із даних збірки)
@@ -6547,6 +6548,7 @@ def write_groups(groups, cats, cat_slug):
             crumbs_html(trail) +
             '<div class="gp">' + sidebar + '<div class="gmain">'
             f'<div class="cat-bar"><h1 class="page cat-h1">{esc(g["display"])}</h1>' + _catalog_controls(group=subs_json, own=g["own"], others=json.dumps([c for c, _n in g["other"]], ensure_ascii=False) if g["other"] else None, rtonly=bool(items) and all(p.get("rt") for p in items)) + '</div>\n' +
+            _category_intro_html(g["file"]) +
             _catalog_js_grid() +
             f'<div id="cat-static">{grid(items[:PER_PAGE], eager_n=4)}</div>'
             '</div></div>'

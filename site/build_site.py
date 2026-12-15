@@ -1966,8 +1966,7 @@ def build():
     write_llms()   # ПІСЛЯ прибирання застарілих сторінок: перелік звіряється з файлами, що реально лишились (інакше старий utsinka.html потрапив би в llms.txt і зник)
 
     _written_slugs = {m.group(1) for m in (re.fullmatch(r"category-(.+)\.html", f) for f in paged if not re.search(r"_\d+\.html$", f)) if m}
-    _written_slugs |= {g["file"][:-5] for g in SITE_GROUPS}   # SEO 15.12: ключі «group-<slug>» у category_texts.json
-    _unmatched = sorted(set(_CATEGORY_TEXTS) - _written_slugs)
+    _unmatched = sorted(set(_CATEGORY_TEXTS) - _written_slugs - {g["file"][:-5] for g in SITE_GROUPS})   # SEO 15.12: ключі «group-<slug>» у category_texts.json — лише для нього (інші *_unmatched групових ключів не приймають)
     if _unmatched:
         print(f"[build] ⚠ category_texts.json: slug без сторінки категорії (друкарська помилка? текст не з'явиться): {_unmatched[:10]}", file=sys.stderr)
     _seo_unmatched = sorted(set(_CATEGORY_SEO) - _written_slugs)

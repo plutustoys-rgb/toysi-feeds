@@ -250,6 +250,12 @@ class LiveDeps:
         import eva_orders_client
         return (eva_orders_client.get_order(order_id) or {}).get("price")
 
+    def eva_live_tracking(self, order_id):
+        """(живий статус, tracking_number) із EVA — лише читання; для ідемпотентності кроку eva-ttn."""
+        import eva_orders_client
+        o = eva_orders_client.get_order(order_id) or {}
+        return o.get("status"), o.get("tracking_number")
+
     def eva_confirm(self, order_id):
         import eva_orders_client as ec
         ec.update_order_status(order_id, status=ec.EVA_STATUS_CONFIRMED_BY_SELLER)
@@ -893,6 +899,21 @@ def step_eva_ttn(conn, order, args, deps, ledger) -> dict:
             r["problems"].append("Toysi ще не створив ТТН (toysi_ttn порожнє) — зазвичай її передає трекер сам; почекайте")
     if not r["problems"] and not eva_ttn_len_ok(ttn):
         r["problems"].append(f"ТТН «{ttn}» не схожа на номер НП (14 цифр) — не передаємо")
+    if not r["problems"]:
+        # Ідемпотентність (15.12: EVA прийняла 11→12+ТТН, але запис у БД впав «database is locked» → повтор вічно бачив статус 12):
+        # якщо EVA ВЖЕ на 12 з ТОЧНО цією ТТН — передання відбулося, лише дописуємо власний облік (EVA не чіпаємо).
+        try:
+            live_st, live_trk = deps.eva_live_tracking(order["order_id"])
+        except Exception:  # noqa: BLE001 — не прочитано → звичайна перевірка нижче (fail-closed)
+            live_st, live_trk = None, None
+        if live_st is not None and int(live_st) == 12 and str(live_trk or "").strip() == str(ttn):
+            r["preview"]["eva_status"] = 12
+            r["actions"].append(f"EVA уже має статус 12 з ТТН {ttn} — передання відбулося раніше; EVA не чіпаємо, дописуємо облік")
+            if args.apply:
+                orders_db.mark_eva_ttn_pushed(conn, order["internal_order_id"])
+                conn.commit()
+                ledger.update(eva_ttn_pushed=f"{ttn} @ {_now()} (знайдено в EVA)")
+            return r
     if not r["problems"]:
         eva_gate(deps, order, r, args.apply, allowed=EVA_OK_FOR_TTN)      # живий статус має бути 1 або 11 (не 9/10, не 12/5/7)
     if r["problems"]:

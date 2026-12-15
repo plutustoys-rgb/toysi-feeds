@@ -5234,6 +5234,87 @@ def _load_gift_texts(path=None):
     return out
 
 
+GIFT_SEX_CATS_FILE = os.path.join(OUT, "gift_sex_cats.json")   # SEO 15.12: білий список назв категорій + шаблони для динамічних відповідей «хлопчику/дівчинці на N» (вікові сторінки)
+GIFT_SEX_NAMES_MAX, GIFT_SEX_NAME_MIN_CARDS = 5, 2
+_GIFT_SEX_Q_RX = re.compile(r"^Що подарувати (хлопчику|дівчинці) на (\d+) ")
+
+
+def _load_gift_sex_cfg(path=None):
+    """site/gift_sex_cats.json → {display: {_cat_key: назва}, templates: {boy|girl: [3 рядки]}, fallback: {boy|girl}, holiday: {boy|girl}} або None
+    (нема файлу / кривий — тоді лишаються статичні відповіді з gift_pages.json; кривий — ГОЛОСНО). Назва для показу — лише з білого списку й лише для категорій GIFT_SEX_CATS."""
+    path = path or GIFT_SEX_CATS_FILE
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        disp = {_cat_key(k): v.strip() for k, v in raw["display"].items() if isinstance(k, str) and isinstance(v, str) and v.strip()}
+        allowed = GIFT_SEX_CATS["myk_boy"] | GIFT_SEX_CATS["myk_girl"]
+        disp = {k: v for k, v in disp.items() if k in allowed}
+        tpl = {g: [t for t in raw["templates"][g] if isinstance(t, str) and ("{%s_cats}" % g) in t] for g in ("boy", "girl")}
+        fb = {g: raw["fallback"][g].strip() for g in ("boy", "girl")}
+        hol = {g: (raw.get("holiday") or {}).get(g, "").strip() for g in ("boy", "girl")}
+        bad = re.compile(r"[<>{}]|\d|грн|₴|гривн|ціна|коштує|вартіст")
+        names_bad = [v for v in disp.values() if bad.search(v)]
+        if not disp or any(len(tpl[g]) != 3 for g in tpl) or not all(fb.values()) or names_bad:
+            raise ValueError("структура: потрібні display, по 3 шаблони з {boy_cats}/{girl_cats}, fallback; назви без цифр/грошових слів/дужок")
+        if any(re.sub(r"\{(?:age|age_gen|boy_cats|girl_cats)\}", "", t).count("{") for g in tpl for t in tpl[g] + [fb[g], hol[g]]):
+            raise ValueError("невідомий плейсхолдер у шаблоні")
+        return {"display": disp, "templates": tpl, "fallback": fb, "holiday": hol}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"[build] ⚠ gift_sex_cats.json не читається ({e}) — відповіді «хлопчику/дівчинці» лишаються статичними", file=sys.stderr)
+        return None
+
+
+def _ua_age(n):
+    """(називний, родовий) для «N рік/роки/років»: 1 рік / 1 року, 2 роки / 2 років, 5 років / 5 років."""
+    last, two = n % 10, n % 100
+    if last == 1 and two != 11:
+        return f"{n} рік", f"{n} року"
+    if 2 <= last <= 4 and not 12 <= two <= 14:
+        return f"{n} роки", f"{n} років"
+    return f"{n} років", f"{n} років"
+
+
+def _ua_join(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " і " + names[-1]
+
+
+def gift_sex_names(items, gender, cfg):
+    """Назви для показу (білий список) категорій зі СКЛАДУ сторінки: ≥GIFT_SEX_NAME_MIN_CARDS карток на назву, ≤GIFT_SEX_NAMES_MAX, за кількістю (спадно), далі за абеткою."""
+    allowed = GIFT_SEX_CATS["myk_boy" if gender == "boy" else "myk_girl"]
+    cnt = {}
+    for p in items:
+        k = _cat_key(p.get("category"))
+        if k in allowed and k in cfg["display"]:
+            cnt[cfg["display"][k]] = cnt.get(cfg["display"][k], 0) + 1
+    ok = sorted(((-c, n) for n, c in cnt.items() if c >= GIFT_SEX_NAME_MIN_CARDS))
+    return [n for _c, n in ok[:GIFT_SEX_NAMES_MAX]]
+
+
+def gift_dynamic_faq(rule, items, faq, cfg, holiday_built=False):
+    """Відповіді на питання «Що подарувати хлопчику/дівчинці на N …?» вікової сторінки (rule["age"]) — з шаблонів і категорій ЖИВОГО складу (SEO 15.12): правдиво за будь-якого складу.
+    Питання з іншим N, ніж верхня межа віку сторінки, і сторінки без age не чіпаємо. Повертає новий список пар (q, a)."""
+    if not cfg or "age" not in rule:
+        return faq
+    out = []
+    for q, a in faq:
+        m = _GIFT_SEX_Q_RX.match(q)
+        if not m or int(m.group(2)) != rule["age"][1]:
+            out.append((q, a))
+            continue
+        g = "boy" if m.group(1) == "хлопчику" else "girl"
+        n = rule["age"][1]
+        age, age_gen = _ua_age(n)
+        names = gift_sex_names(items, g, cfg)
+        text = cfg["templates"][g][n % 3].replace("{%s_cats}" % g, _ua_join(names)) if names else cfg["fallback"][g]
+        text = text.replace("{age_gen}", age_gen).replace("{age}", age)
+        if holiday_built and cfg["holiday"][g]:
+            text += " " + cfg["holiday"][g]
+        out.append((q, text if "{" not in text else a))
+    return out
+
+
 def _gift_paras(text):
     return "".join(f"<p>{esc(x.strip())}</p>" for x in re.split(r"\n\s*\n", text) if x.strip())
 
@@ -5346,8 +5427,13 @@ def write_gift_pages(prods, texts=None, plan=None):
     if not plan:
         return []
     written = []
+    _gsx = _load_gift_sex_cfg()
+    _built = {s_ for s_, _h, _lb, _r, _i in plan}
+    _hol_built = {"novorichnyi-podarunok-khlopchyku", "novorichnyi-podarunok-divchynci", "podarunok-na-rizdvo-khlopchyku", "podarunok-na-rizdvo-divchynci"} <= _built
     for slug, h1, label, rule, items in plan:
         t = texts[slug]
+        if _gsx:   # динамічні відповіді «хлопчику/дівчинці на N» зі складу сторінки
+            t = {**t, "faq": gift_dynamic_faq(rule, items, t["faq"], _gsx, _hol_built)}
         fname = f"{slug}.html"
         trail = [("Головна", "index.html"), ("Подарунки", GIFT_HUB_FILE), (h1, None)]
         links = "".join(f'<li><a href="{s}.html">{esc(season_anchor(slug, h))}</a></li>' for s, h, _lb in gift_nav_built() if s != slug)

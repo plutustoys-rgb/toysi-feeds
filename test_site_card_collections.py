@@ -60,6 +60,8 @@ chk(f"картка 250 ₴, від 2 років, Funko → 3 посилання 
 chk("картка «18+» (відомий вік > GIFT_MAX_AGE) НЕ отримує бюджетне посилання (бюджетні сторінки її відсікають), вікове — не з нашого діапазону", [u for u, _a in bs._collection_links(prod(price=250, desc="Від 18 років", vendor="T", name="Настільна гра"))] == [])
 chk("тіні, уцінка, немає в наявності, ціна 0 — без блоку", all(bs._collection_links(prod(**kw)) == [] for kw in ({"shadow": True}, {"name": "Уцінка. Funko Pop", "price": 100}, {"stock": 0}, {"price": 0})))
 chk("ціна більша за найбільший бюджет → без бюджетного посилання; вік невідомий → без вікового", [u for u, _a in bs._collection_links(prod(price=900, desc="Фігурка"))] == ["brend-funko-pop.html"])
+chk("явне «Вік: 16 років» (PR #2815): картка «від 2 років» НЕ отримує посилання на вікову добірку, якої вона не потрапляє (інші посилання лишаються)",
+    [u for u, _a in bs._collection_links(prod(desc="Від 2 років<br>Вік: 16 років"))] == ["podarunok-do-300-hrn.html", "brend-funko-pop.html"])
 chk("RT-картка: лише бренд/добір (подарункові сторінки — тільки Toysi)", [u for u, _a in bs._collection_links(prod(rt=True))] == ["brend-funko-pop.html"])
 adv = prod(name="Адвент-календар конструктор 24 віконця", vendor="T", desc="", price=900)
 chk("адвент: картка з «адвент» у назві → advent-kalendari (і лише якщо сторінка в плані)", [u for u, _a in bs._collection_links(adv)] == ["advent-kalendari.html"])

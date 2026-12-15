@@ -4215,8 +4215,9 @@ def _collection_links(p):
                     budget_l.append((f"{slug}.html", h1))
                     break
         if age is not None and price <= GIFT_AGE_PRICE_MAX:
+            _ex = gift_explicit_age_max(p.get("desc"))   # як у _gift_pick_pool: явне «Вік: N» старше за межу сторінки — картки там немає, посилання не ставимо
             for lo, hi, slug, h1 in COLLECTION_RULES["age"]:
-                if lo <= age <= hi:
+                if lo <= age <= hi and not (_ex is not None and _ex > hi):
                     age_l.append((f"{slug}.html", h1))
                     break
     if _brand_ok(p):

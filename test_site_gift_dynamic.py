@@ -41,8 +41,8 @@ def P(cat, desc="Рекомендовано для дітей від 3 рокі�
 CFG = {
     "display": {"Пластикові машинки": "машинки", "Машинки на батарейках": "машинки", "Роботи": "роботи", "Пупси": "пупси", "М'які іграшки": "мʼякі іграшки",
                 "Динозаври та дракони": "динозаври й дракони", "Трансформери": "трансформери", "Наукові ігри": "наукові ігри", "Залізниці і треки": "залізниці й треки"},
-    "templates": {"boy": ["B0 {boy_cats} {age} {age_gen}", "B1 {boy_cats} {age} {age_gen}", "B2 {boy_cats} {age} {age_gen}"],
-                  "girl": ["G0 {girl_cats} {age} {age_gen}", "G1 {girl_cats} {age} {age_gen}", "G2 {girl_cats} {age} {age_gen}"]},
+    "templates": {"boy": ["BA {boy_cats} {age} {age_gen}", "BB {boy_cats} {age} {age_gen}", "BC {boy_cats} {age} {age_gen}"],
+                  "girl": ["GA {girl_cats} {age} {age_gen}", "GB {girl_cats} {age} {age_gen}", "GC {girl_cats} {age} {age_gen}"]},
     "fallback": {"boy": "FB {age} {age_gen}", "girl": "FG {age} {age_gen}"},
     "holiday": {"boy": "HB.", "girl": "HG."},
 }
@@ -54,7 +54,7 @@ cfg = bs._load_gift_sex_cfg(str(cfg_path))
 # ── {age}/{age_gen} ──
 chk("відмінювання віку: 1 рік/року, 2 роки/років, 5 років, 11 років, 12 років, 21 рік/року, 22 роки/років",
     [bs._ua_age(n) for n in (1, 2, 5, 11, 12, 21, 22)] == [("1 рік", "1 року"), ("2 роки", "2 років"), ("5 років", "5 років"), ("11 років", "11 років"), ("12 років", "12 років"), ("21 рік", "21 року"), ("22 роки", "22 років")])
-chk("з'єднання: a / a і b / a, b і c", [bs._ua_join(x) for x in (["a"], ["a", "b"], ["a", "b", "c"])] == ["a", "a і b", "a, b і c"])
+chk("з'єднання (кінцеве «та», бо в назвах уже є «й»/«і»): a / a та b / a, b та c", [bs._ua_join(x) for x in (["a"], ["a", "b"], ["a", "b", "c"])] == ["a", "a та b", "a, b та c"])
 
 # ── завантаження білого списку ──
 chk("завантаження: назви лише для категорій GIFT_SEX_CATS; display зберігає людські назви", cfg and cfg["display"][bs._cat_key("Пластикові машинки")] == "машинки" and len(cfg["display"]) == 9)
@@ -64,7 +64,10 @@ c1 = bs._load_gift_sex_cfg(str(tmp / "x1.json"))
 chk("завантаження: чужа категорія відкидається; «Герої Marvel і DC» (є в GIFT_SEX_CATS, але не в білому списку Копірайтера → її додали вручну) — лише якщо її явно додано", c1 and bs._cat_key("Чужа категорія") not in c1["display"] and bs._cat_key("Герої Marvel і DC") in c1["display"])
 for label, mut in (("шаблон без {boy_cats}", lambda d: d["templates"]["boy"].__setitem__(0, "без плейсхолдера")), ("2 шаблони замість 3", lambda d: d["templates"]["girl"].pop()),
                    ("невідомий плейсхолдер", lambda d: d["fallback"].__setitem__("boy", "FB {oops}")), ("цифра в назві", lambda d: d["display"].__setitem__("Роботи", "роботи 3000")),
-                   ("грошове слово в назві", lambda d: d["display"].__setitem__("Роботи", "роботи до 300 грн")), ("порожній fallback", lambda d: d["fallback"].__setitem__("girl", ""))):
+                   ("грошове слово в назві", lambda d: d["display"].__setitem__("Роботи", "роботи до 300 грн")), ("порожній fallback", lambda d: d["fallback"].__setitem__("girl", "")),
+                   ("чужий плейсхолдер {girl_cats} у boy-шаблоні", lambda d: d["templates"]["boy"].__setitem__(1, "Хлопчику {boy_cats} і {girl_cats}")), ("зайва «}» у шаблоні", lambda d: d["templates"]["boy"].__setitem__(1, "Хлопчику {boy_cats} ще }")),
+                   ("грошове слово у шаблоні", lambda d: d["templates"]["girl"].__setitem__(2, "Дівчинці {girl_cats} коштує мало")), ("цифра у fallback", lambda d: d["fallback"].__setitem__("boy", "Є 5 іграшок")),
+                   ("«<» у holiday", lambda d: d["holiday"].__setitem__("boy", "Є <b>добірки</b>"))):
     d = json.loads(json.dumps(CFG)); mut(d)
     (tmp / "bad.json").write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
     chk(f"кривий файл ({label}) → None, збірка не падає", bs._load_gift_sex_cfg(str(tmp / "bad.json")) is None)
@@ -84,9 +87,9 @@ faq = [("Як дібрано іграшки на 3 роки?", "статичне
        ("Що подарувати хлопчику на 5 років?", "інший вік — не чіпати"), ("Що подарувати хлопчику чи дівчинці на 3 роки?", "спільне — не чіпати")]
 out = bs.gift_dynamic_faq(rule3, items, faq, cfg)
 chk("відповіді: 3 роки → шаблон [3 % 3 = 0] з {age}=«3 роки», {age_gen}=«3 років»; решта питань — без змін",
-    out[0] == faq[0] and out[1][1] == "B0 машинки, динозаври й дракони, залізниці й треки, наукові ігри і роботи 3 роки 3 років" and out[2][1] == "G0 пупси 3 роки 3 років" and out[3] == faq[3] and out[4] == faq[4])
+    out[0] == faq[0] and out[1][1] == "BA машинки, динозаври й дракони, залізниці й треки, наукові ігри та роботи 3 роки 3 років" and out[2][1] == "GA пупси 3 роки 3 років" and out[3] == faq[3] and out[4] == faq[4])
 out4 = bs.gift_dynamic_faq({"age": (2, 4)}, items, [("Що подарувати хлопчику на 4 роки?", "x")], cfg)
-chk("варіант шаблону = N % 3 (4 → B1)", out4[0][1].startswith("B1 "))
+chk("варіант шаблону = N % 3 (4 → BB)", out4[0][1].startswith("BB "))
 out_fb = bs.gift_dynamic_faq(rule3, [P("Пластикові машинки"), P("Пупси")], faq[:3], cfg)
 chk("менше 2 карток на будь-яку назву → запасне речення без категорій", out_fb[1][1] == "FB 3 роки 3 років" and out_fb[2][1] == "FG 3 роки 3 років")
 chk("сторінка без rule[age] і cfg=None → faq без змін", bs.gift_dynamic_faq({"pmin": 0, "pmax": 100}, items, faq, cfg) == faq and bs.gift_dynamic_faq(rule3, items, faq, None) == faq)
@@ -108,7 +111,7 @@ faq_ld = next(d for d in ld if d["@type"] == "FAQPage")
 ans = {q["name"]: q["acceptedAnswer"]["text"] for q in faq_ld["mainEntity"]}
 boy = ans["Що подарувати хлопчику на 3 роки?"]; girl = ans["Що подарувати дівчинці на 3 роки?"]
 chk(f"сторінка: відповіді з живого складу (хлопчику «{boy}», дівчинці «{girl}»), без Marvel і мʼяких іграшок (1 картка)",
-    boy == "B0 машинки і роботи 3 роки 3 років" and girl == "G0 пупси 3 роки 3 років" and "Marvel" not in pg and "СТАТИКА" not in pg)
+    boy == "BA машинки та роботи 3 роки 3 років" and girl == "GA пупси 3 роки 3 років" and "Marvel" not in pg and "СТАТИКА" not in pg)
 chk("видимий FAQ = JSON-LD", f"<h3>Що подарувати хлопчику на 3 роки?</h3><p>{boy}</p>" in pg and f"<h3>Що подарувати дівчинці на 3 роки?</h3><p>{girl}</p>" in pg)
 bs.GIFT_SEX_CATS_FILE = str(tmp / "нема.json")
 bs.OUT = str(tmp / "o2"); os.makedirs(bs.OUT, exist_ok=True)

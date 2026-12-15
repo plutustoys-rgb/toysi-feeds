@@ -5258,8 +5258,16 @@ def _load_gift_sex_cfg(path=None):
         names_bad = [v for v in disp.values() if bad.search(v)]
         if not disp or any(len(tpl[g]) != 3 for g in tpl) or not all(fb.values()) or names_bad:
             raise ValueError("структура: потрібні display, по 3 шаблони з {boy_cats}/{girl_cats}, fallback; назви без цифр/грошових слів/дужок")
-        if any(re.sub(r"\{(?:age|age_gen|boy_cats|girl_cats)\}", "", t).count("{") for g in tpl for t in tpl[g] + [fb[g], hol[g]]):
-            raise ValueError("невідомий плейсхолдер у шаблоні")
+        _ph = re.compile(r"\{(?:age|age_gen|boy_cats|girl_cats)\}")
+        for g in tpl:
+            for t in tpl[g] + [fb[g], hol[g]]:
+                _rest = _ph.sub("", t)
+                if "{" in _rest or "}" in _rest:
+                    raise ValueError("невідомий плейсхолдер або зайва дужка у шаблоні")
+                if bad.search(_rest.replace("{", "")) :
+                    raise ValueError("у шаблоні цифри/грошові слова/<>")
+            if any(("{%s_cats}" % ("girl" if g == "boy" else "boy")) in t for t in tpl[g] + [fb[g], hol[g]]):
+                raise ValueError("перехресний плейсхолдер (чужа стать) у шаблоні")
         return {"display": disp, "templates": tpl, "fallback": fb, "holiday": hol}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         print(f"[build] ⚠ gift_sex_cats.json не читається ({e}) — відповіді «хлопчику/дівчинці» лишаються статичними", file=sys.stderr)
@@ -5277,7 +5285,7 @@ def _ua_age(n):
 
 
 def _ua_join(names):
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " і " + names[-1]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " та " + names[-1]   # кінцеве «та»: усередині назв уже є «й»/«і» (аудит 15.12)
 
 
 def gift_sex_names(items, gender, cfg):

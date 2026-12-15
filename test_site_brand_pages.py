@@ -251,5 +251,16 @@ chk("Технок: 13 карток (без «Уценка.»), H1 «Іграшк
 bs.UA_BRAND_PAGES_LIVE = False
 out, err = build(False)
 chk("UA-ворота закрито знову — UA-сторінки прибрано", not list(out.glob("brend-*.html")) and not (out / "brendy.html").exists())
+# ── meta/og description по межі речення (SEO 15.12): «POP!» усередині переліку не кінець речення; довге перше речення — обрізка з «…» ──
+_t = "Фігурки Funko Pop — персонажі у стилі чібі. Крім фігурок Funko POP!, серед товарів трапляються Funko POP! Rides, Bitty POP! і набори. Третє речення."
+_r = bs._desc_by_sentence(_t, 140)
+chk("description: цілі речення; «POP!» не рве речення: " + _r, _r == "Фігурки Funko Pop — персонажі у стилі чібі. Крім фігурок Funko POP!, серед товарів трапляються Funko POP! Rides, Bitty POP! і набори.")
+_r1 = bs._desc_by_sentence(_t, 115)
+chk("description: ліміт 115 → лише 1-ше речення, не «…трапляються Funko POP!»: " + _r1, _r1 == "Фігурки Funko Pop — персонажі у стилі чібі.")
+_r2 = bs._desc_by_sentence("Перше. " + "слово " * 10 + "друге. Далі.", 40)
+chk("description: що вмістилося — цілі речення, друге (задовге) не додається: " + _r2, _r2 == "Перше.")
+_r3 = bs._desc_by_sentence("слово " * 60 + "кінець.", 50)
+chk("description: єдине задовге речення — обрізка по слову з «…» ≤ n+1", _r3.endswith("…") and len(_r3) <= 51)
+chk("description: порожній вступ → порожньо (у збірці підставляється H1)", bs._desc_by_sentence("", 160) == "")
 print("\n" + ("ALL OK" if not F else f"FAIL: {len(F)}"))
 sys.exit(1 if F else 0)

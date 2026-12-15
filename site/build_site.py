@@ -4897,6 +4897,7 @@ GIFT_BANDS = 6                                  # «На Миколая»/«Но
 GIFT_AGE_PRICE_MAX = 2000                       # вікові сторінки: подарунок до 2 000 ₴ (без басейнів/ігрових комплексів за 4–5 тис.)
 GIFT_FAQ_MIN, GIFT_FAQ_MAX = 3, 6
 GIFT_HUB_FILE = "podarunky.html"
+GIFT_HUB_TEXT_KEY = "podarunky"   # ключ тексту хабу (intro + faq) у gift_pages.json
 # (slug, H1 = запит, підпис, правило). Правило: pmin/pmax — ціна (₴); age=(lo, hi) — мінімальний вік з опису в РОКАХ (місяці = N/12), включно; ny=True — спершу назви з HOME_SEASONAL «ny» (при bands — першими в межах смуги; на сторінці порядок за ціною); bands=N — діапазон pmin..pmax ділиться на N цінових смуг, у кожній по одному найкращому за внеском у кожній під-смузі ціни (SEO 16.11).
 GIFT_PAGES = (
     ("podarunok-na-mykolaia", "Подарунок на Миколая дитині", "На Миколая", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS}),
@@ -5382,15 +5383,21 @@ def write_gift_pages(prods, texts=None, plan=None):
     _riz_on = any(s == "podarunok-na-rizdvo" for s, _h, _lb in _gb)
     _kinds = ([] if not _ny_on else ((["на Миколая, Різдво та Новий рік"] if _riz_on else ["на Миколая та Новий рік"]) if myk_season() else (["на Новий рік і Різдво"] if _riz_on else ["на Новий рік"]))) + (["за ціною"] if any("-hrn" in s for s, _h, _lb in _gb) else []) + (["за віком, який рекомендує виробник"] if any(s.startswith("podarunok-na-") and s.endswith(("-rik", "-roky", "-rokiv")) for s, _h, _lb in _gb) else [])
     hub_kinds = ", ".join(_kinds) or "подарунки дитині"
+    _ht = texts.get(GIFT_HUB_TEXT_KEY)   # SEO 15.12 (AI4): вступ і FAQ хабу — з gift_pages.json["podarunky"]; без запису хаб як раніше
     hub_body = (crumbs_html(trail) + '<h1 class="page">Подарунки дитині: добірки за віком і бюджетом</h1>'
+                + (f'<div class="gift-intro">{_gift_paras(_ht["intro"])}</div>' if _ht else "")
                 + season_strip_html() +   # SEO 25.11: помітні посилання на Миколая / Новий рік / порадник / адвент / новорічні розмальовки
                 f'<p class="gift-hub-lead">Добірки іграшок у наявності: {esc(hub_kinds)}.</p>' +
                 (f'<p class="gift-hub-lead"><a href="{COLORING_HUB_FILE}">Безкоштовні розмальовки з Плутусом для друку</a></p>' if COLORING_BUILT else "") +
                 "".join(f'<p class="gift-hub-lead"><a href="{s}.html">{esc(h)}</a></p>' for s, h in _selection_gift_links()) +
                 f'<nav class="gift-links" aria-label="Добірки подарунків"><ul>{lis}</ul></nav>' + _sl_nav_html()
-                + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in porady_nav_built()) + '</ul></nav>') if porady_nav_built() else ""))
+                + (('<nav class="gift-links" aria-label="Статті-поради"><h2>Поради</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in porady_nav_built()) + '</ul></nav>') if porady_nav_built() else "")
+                + (('<section class="gift-faq"><h2>Питання й відповіді</h2>' + "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in _ht["faq"]) + '</section>') if _ht else ""))
     head = breadcrumb_ld(trail) + _ld_script({"@context": "https://schema.org", "@type": "ItemList", "name": "Подарунки дитині",
                                               "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": h, "url": f"{SITE_URL}/{s}.html"} for i, (s, h, _lb) in enumerate(_gb)]})
+    if _ht:
+        head += _ld_script({"@context": "https://schema.org", "@type": "FAQPage",
+                            "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in _ht["faq"]]})
     _write(GIFT_HUB_FILE, page("Подарунки дитині", hub_body, extra_head=head, description=_cut(f"Добірки подарунків для дітей: {hub_kinds}. Усе в наявності, доставка Новою Поштою.", DESC_MAX),
                                canonical=GIFT_HUB_FILE, og_image=OG_IMAGE, title_full="Подарунки дитині — добірки за віком і бюджетом | PlutusToys"))
     written.append((GIFT_HUB_FILE, "0.7", "weekly"))

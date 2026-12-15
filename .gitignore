@@ -154,6 +154,8 @@ prom_cabinet_supplement_checked.json
 # не повинен зачіпати — publish_kodv_ledger.sh комітить з реальною історією,
 # не force-push).
 kodv_ledger.jsonl
+# Взаєморозрахунки RoyalToys (rt_settlement.py): реальні фінанси, VPS-стан; публікується лише в ПРИВАТНИЙ репо publish_kodv_ledger_private.sh
+rt_settlement.jsonl
 
 # Запобіжник: файл з паролями не повинен потрапити в git навіть випадково
 паролі.txt

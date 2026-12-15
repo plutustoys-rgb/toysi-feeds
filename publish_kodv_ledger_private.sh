@@ -43,6 +43,11 @@ fi
 
 cp /opt/plutustoys/kodv_ledger.jsonl .
 git add kodv_ledger.jsonl
+# Взаєморозрахунки RoyalToys (rt_settlement.py, 15.12.2026): зміни таблиці нарахувань кабінету RT — бухгалтеру в тому самому приватному репо (файла ще може не бути).
+if [ -f /opt/plutustoys/rt_settlement.jsonl ]; then
+    cp /opt/plutustoys/rt_settlement.jsonl .
+    git add rt_settlement.jsonl
+fi
 if git diff --cached --quiet; then
     echo "[publish_kodv_ledger_private] Без змін — немає нових записів."
     exit 0

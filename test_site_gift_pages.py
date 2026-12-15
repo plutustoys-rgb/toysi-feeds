@@ -294,10 +294,9 @@ real_p = bs._load_porady()
 HUB_KEY = "podarunky"   # текст хабу podarunky.html (SEO 15.12, AI4): не slug сторінки
 chk(f"реальний site/gift_pages.json: усі {len(bs.GIFT_PAGES)} slug з текстом (вступ 80–150 слів, ≥3 питань) + текст хабу окремим ключем", set(real_t) - {HUB_KEY} == {s_ for s_, _h, _l, _r in bs.GIFT_PAGES if not _r.get("curated") or s_ in bs._load_curated()} and all(80 <= len(v["intro"].split()) <= 150 and len(v["faq"]) >= 3 for k_, v in real_t.items() if k_ != HUB_KEY))
 AGE_SLUGS = ("podarunok-na-1-rik", "podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-4-roky", "podarunok-na-5-rokiv", "podarunok-na-6-rokiv", "podarunok-na-7-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv", "podarunok-na-10-rokiv")
-_AI4 = ("podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-4-roky")   # SEO 15.12 (AI4): 6 FAQ — «хлопчику» і «дівчинці» окремо
-chk("вікові сторінки: 1/5–10 років — 5 FAQ (3 + «хлопчику чи дівчинці» + «похреснику/похресниці»); 2/3/4 роки — 6 FAQ з окремими «хлопчику на N» і «дівчинці на N»; ≤ GIFT_FAQ_MAX, без кутових дужок",
+_AI4 = AGE_SLUGS   # SEO 15.12 (AI4F/AI4J): на ВСІХ вікових сторінках 1–10 — 6 FAQ, «хлопчику» і «дівчинці» окремо (динамічні відповіді #2813 чіпають лише питання такої форми)
+chk("вікові сторінки: усі 1–10 років — 6 FAQ з окремими «хлопчику на N» і «дівчинці на N» + «похреснику/похресниці» останнім; ≤ GIFT_FAQ_MAX, без кутових дужок",
     all(("<" not in str(real_t[s_]["faq"]) and ">" not in str(real_t[s_]["faq"]) and len(real_t[s_]["faq"]) <= bs.GIFT_FAQ_MAX and "похреснику чи похресниці" in real_t[s_]["faq"][-1][0]) for s_ in AGE_SLUGS)
-    and all(len(real_t[s_]["faq"]) == 5 and "хлопчику чи дівчинці" in real_t[s_]["faq"][3][0] for s_ in AGE_SLUGS if s_ not in _AI4)
     and all(len(real_t[s_]["faq"]) == 6 and sum(q_.startswith("Що подарувати хлопчику на ") for q_, _a in real_t[s_]["faq"]) == 1 and sum(q_.startswith("Що подарувати дівчинці на ") for q_, _a in real_t[s_]["faq"]) == 1 for s_ in _AI4))
 _SEX_SLUGS = ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
 chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових, статевих і хабі Миколая)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS and k not in _SEX_SLUGS and k not in ("podarunok-na-mykolaia", HUB_KEY)))

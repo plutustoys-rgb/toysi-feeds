@@ -26,7 +26,9 @@ from datetime import datetime
 import eva_mixed_split as ems
 
 GATE_ENV = "EVA_MIXED_AUTO"
-MAX_ORDERS_PER_RUN = 2
+MAX_ORDERS_PER_RUN = 2                 # скільки замовлень за запуск реально ВИКОНУЮТЬ нові кроки (очікування RoyalToys у ліміт не рахується — Б1)
+MAX_CANDIDATES = 10                    # стеля всіх кандидатів за запуск
+RESUME_SEQUENCE = ("rt-confirm", "eva-ttn")
 SEQUENCE = ("plan", "park", "confirm", "receipt", "toysi", "rt-ttn", "rt-order", "rt-confirm", "eva-ttn")
 WAIT_ALERT_HOURS = 6                   # очікування підтвердження RT довше — алерт (резерв живе ~2 доби)
 OK_RT_STATES = (None, "manual")        # інші стани веде сам RT-раннер — не втручаємось
@@ -160,7 +162,10 @@ def run_order(iid: str, deps, db_path=None, ledger_dir=None, alert=None, now=Non
         if alert:
             alert(iid, "mixed_total", rep["problems"][0], cooldown=6 * 3600)
         return rep
-    for step in SEQUENCE:
+    steps = SEQUENCE
+    if ems.Ledger(iid, ledger_dir).load().get("rt_order_ref"):
+        steps = RESUME_SEQUENCE      # RT-резерв уже оформлено: лишилось підтвердити «З балансу» (+ ТТН в EVA). Попередні кроки вже виконані й ідемпотентні; не повторюємо їх, бо живий статус EVA міг піти далі (5/7, вибір toysi) — аудит #2806 Б5
+    for step in steps:
         args = Namespace(order=oid, db=None, step=step, apply=(step != "plan"), expect_total=total, eva_ttn_from="auto",
                          ack_old_reserve=False, show_costs=False, live=False, cabinet_check=False)
         if step == "eva-ttn":
@@ -217,7 +222,7 @@ def run_all(conn, deps, db_path=None, ledger_dir=None, alert=None, pre=None) -> 
         return []
     if since is None:
         return []
-    cands = find_candidates(conn, since, ledger_dir, alert)[:MAX_ORDERS_PER_RUN]
+    cands = find_candidates(conn, since, ledger_dir, alert)[:MAX_CANDIDATES]
     if not cands:
         return []
     ok, why = (pre or preflight)()
@@ -227,9 +232,14 @@ def run_all(conn, deps, db_path=None, ledger_dir=None, alert=None, pre=None) -> 
                 alert(iid, "mixed_gates", f"змішане EVA-замовлення НЕ оформлюється автоматично: {why}. Нічого не виконано (чек/Toysi/ТТН не чіпали)")
         return [{"order": iid, "problems": [f"ворота: {why}"], "actions": [], "steps": {}, "waiting": None, "done": False} for iid in cands]
     reports = []
+    active = 0
     for iid in cands:
+        if active >= MAX_ORDERS_PER_RUN:
+            break        # решта лишається НЕ «handled» → раннер веде їх старим шляхом (блокер «mixed» + алерт), доки слот не звільниться (Б1)
         rep = run_order(iid, deps, db_path, ledger_dir, alert)
         rep["actions"] = [f"{k}: {'; '.join(map(str, v.get('actions') or []))[:160]}" for k, v in rep["steps"].items()]
+        if not rep["waiting"]:
+            active += 1
         if rep["done"] and alert:
             alert(iid, "mixed_done", "змішане замовлення EVA розділено й оформлено автоматично (Toysi + RoyalToys; ТТН передано/передасть трекер)")
         reports.append(rep)

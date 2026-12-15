@@ -22,6 +22,7 @@ for k in ("NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_AUTO_CONFIRM", "EVA_MIXED_AUTO"
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import orders_db  # noqa: E402
+import rt_order_runner as rr  # noqa: E402
 import eva_mixed_split as ems  # noqa: E402
 import eva_mixed_auto as ema  # noqa: E402
 
@@ -242,6 +243,96 @@ with orders_db.get_connection() as c:
     cands = ema.find_candidates(c, "2000-01-01T00:00:00", LD, alert)
 chk("9l (п.11): зіпсований журнал одного замовлення → алерт і пропуск, інші кандидати живі", OB not in cands and any(a[1] == "mixed_ledger" for a in ALERTS))
 (LD / f"{OB}.json").unlink()
+
+
+# ── 10. повторний аудит #2806: Б1/Б2/Б5 ──
+def _only(*iids):
+    with orders_db.get_connection() as c:
+        c.execute("UPDATE orders SET payment_confirmed=0")
+        for i in iids:
+            c.execute("UPDATE orders SET payment_confirmed=1 WHERE internal_order_id=?", (i,))
+        c.commit()
+
+
+# Б1: очікування RT не займає слоти — третє замовлення теж обробляється
+W = [new_order(f"8-20000003{k}") for k in range(3)]
+_only(*W)
+d = AFake()
+d.confirm_result = lambda apply: {"ready": False, "unknown_status": True, "problems": [], "status_block": "Новий"}
+with orders_db.get_connection() as c:
+    reps = ema.run_all(c, d, ledger_dir=LD, alert=alert, pre=OKPRE)
+chk("10a (Б1): 3 замовлення чекають RT → усі 3 оброблені (очікування не їсть слоти)", len(reps) == 3 and all(r["waiting"] for r in reps) and all(get(i)["checkbox_ettn_registered_at"] for i in W))
+# понад ліміт слотів: 3 «активні» → обробляємо 2, третє лишається в старому шляху (не handled)
+A3 = [new_order(f"8-20000004{k}") for k in range(3)]
+_only(*A3)
+d = AFake()
+with orders_db.get_connection() as c:
+    reps = ema.run_all(c, d, ledger_dir=LD, alert=alert, pre=OKPRE)
+chk("10b (Б1): 3 активні → за запуск обробляється MAX_ORDERS_PER_RUN=2, третє не чіпається", len(reps) == 2 and get(A3[2])["rt_state"] is None and not get(A3[2])["checkbox_ettn_registered_at"])
+# раннер: третє (не handled) лишається в pending старого шляху → дає блокер «mixed», а не тихий дроп
+os.environ["RT_RUNNER_APPLY"] = "1"
+os.environ["RT_RUNNER_SINCE"] = "2000-01-01"
+SUP_T = _ns["SUP"]
+_only(A3[2])
+d = AFake()
+ALERTS.clear()
+_oa = rr._alert
+rr._alert = alert
+try:
+    ems.SPLIT_DIR = LD
+    full = [new_order(f"8-20000005{k}") for k in range(3)]
+    _only(*full)
+    _seen_old = []
+    _ols, _opo = rr.load_supplier, rr.process_order
+    rr.load_supplier = lambda: SUP_T
+    rr.process_order = lambda conn, order, supplier, apply, deps=None: (_seen_old.append(order["internal_order_id"]) or {"order": order["internal_order_id"], "problems": ["eva_mixed (старий шлях)"], "actions": []})
+    try:
+        reps = rr._run_pipeline(True, deps=None, mixed_deps=d)
+    finally:
+        rr.load_supplier, rr.process_order = _ols, _opo
+finally:
+    rr._alert = _oa
+chk("10c (Б1): понад ліміт слотів → 2 оброблено оркестратором, третє лишається в pending СТАРОГО шляху (не зникає), оброблені туди не потрапляють", sum(1 for r in reps if r.get("order") in full and r.get("done")) == 2 and _seen_old == [full[2]])
+# Б2: зіпсований журнал не валить раннер
+OBJ = new_order("8-200000060")
+_only(OBJ)
+(LD / f"{OBJ}.json").write_text("{broken", encoding="utf-8")
+try:
+    rr._alert = alert
+    ems.SPLIT_DIR = LD
+    reps = rr._run_pipeline(True, deps=None, mixed_deps=AFake())
+    crashed = False
+except Exception as e:      # noqa: BLE001
+    crashed = repr(e)
+finally:
+    rr._alert = _oa
+chk("10d (Б2): зіпсований журнал змішаного замовлення — раннер не падає", crashed is False)
+(LD / f"{OBJ}.json").unlink()
+# Б5: вибір toysi, EVA уже 5 (трекер передав ТТН, EVA відправила) — «З балансу» за RT-частину все одно виконується
+O5T = new_order("8-200000061", items=SMALL_RT)
+_only(O5T)
+d = AFake(live_total=TOT)
+d.ledger = ems.Ledger(O5T, LD)
+d.confirm_result = lambda apply: {"ready": False, "unknown_status": True, "problems": [], "status_block": "Новий"}
+ema.run_order(O5T, d, ledger_dir=LD, alert=alert)
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET toysi_ttn='20450000000088', eva_ttn_pushed_at='2026-12-15T09:00:00' WHERE internal_order_id=?", (O5T,))
+    c.commit()
+d = AFake(live_total=TOT)
+d.ledger = ems.Ledger(O5T, LD)
+d.eva_status = 5
+rep = ema.run_order(O5T, d, ledger_dir=LD, alert=alert)
+chk("10e (Б5): EVA статус 5 при виборі toysi → rt-confirm виконується (done), без повторних чека/Toysi/ТТН", rep["done"] and "rt_confirm_apply" in d.calls and not ({"ensure_receipt", "toysi_submit", "create_ttn", "rt_order"} & set(d.calls)))
+d = AFake(live_total=TOT)
+O9S = new_order("8-200000062", items=SMALL_RT)
+_only(O9S)
+d.ledger = ems.Ledger(O9S, LD)
+d.confirm_result = lambda apply: {"ready": False, "unknown_status": True, "problems": [], "status_block": "Новий"}
+ema.run_order(O9S, d, ledger_dir=LD, alert=alert)
+d = AFake(live_total=TOT)
+d.eva_status = 9
+rep = ema.run_order(O9S, d, ledger_dir=LD, alert=alert)
+chk("10f (Б5): скасовано (9) — rt-confirm і далі блокується", rep["problems"] and "rt_confirm_apply" not in d.calls)
 
 # ── 8. хук раннера ──
 import rt_order_runner as rr  # noqa: E402

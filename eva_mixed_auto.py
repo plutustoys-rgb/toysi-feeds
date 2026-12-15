@@ -17,6 +17,7 @@
 (поведінка як раніше: «mixed» → алерт). Невалідна → вимкнено + алерт. Старіші за дату замовлення не чіпаємо. Реальні дії всередині кроків додатково
 закриті воротами модулів (RT_RUNNER_APPLY, NP_TTN_APPLY, RT_ORDER_SUBMIT, RT_AUTO_CONFIRM).
 Ліміт: MAX_ORDERS_PER_RUN замовлень за запуск."""
+import math
 import os
 import sys
 from argparse import Namespace
@@ -27,6 +28,7 @@ import eva_mixed_split as ems
 GATE_ENV = "EVA_MIXED_AUTO"
 MAX_ORDERS_PER_RUN = 2
 SEQUENCE = ("plan", "park", "confirm", "receipt", "toysi", "rt-ttn", "rt-order", "rt-confirm", "eva-ttn")
+WAIT_ALERT_HOURS = 6                   # очікування підтвердження RT довше — алерт (резерв живе ~2 доби)
 OK_RT_STATES = (None, "manual")        # інші стани веде сам RT-раннер — не втручаємось
 
 
@@ -57,71 +59,156 @@ def is_mixed_eva(order: dict) -> bool:
     return bool(toysi) and bool(rt)
 
 
-def _done(order: dict, ledger) -> bool:
-    """Ланцюг завершено: ТТН передано в EVA. УВАГА: orders.eva_ttn_pushed_at ставиться й як УТРИМАННЯ (крок toysi з вибором rt), тому саме по собі done не означає;
-    done = запис журналу eva_ttn_pushed (RT-ТТН) АБО вибрано ТТН Toysi і трекер її передав (eva_ttn_pushed_at)."""
-    led = ledger.load()
+def _led(iid, ledger_dir):
+    return ems.Ledger(iid, ledger_dir)
+
+
+def _done(order: dict, led: dict) -> bool:
+    """Ланцюг завершено. УВАГА: orders.eva_ttn_pushed_at ставиться й як УТРИМАННЯ (крок toysi з вибором rt) і як передача трекером ТТН Toysi (вибір toysi) — саме по собі
+    done не означає (аудит #2806, блокер 1). done = RT-частину підтверджено «З балансу» (rt_confirmed_at) І ТТН у EVA: журнал eva_ttn_pushed (вибір rt) АБО
+    вибрано toysi і трекер її передав (eva_ttn_pushed_at)."""
+    if not led.get("rt_confirmed_at"):
+        return False
     if led.get("eva_ttn_pushed"):
         return True
     return led.get("eva_ttn_from") == "toysi" and bool(order.get("eva_ttn_pushed_at"))
 
 
-def find_candidates(conn, since: str, ledger_dir=None) -> list:
+def eligible(order: dict, since: str, led: dict) -> bool:
+    """Чи веде це замовлення оркестратор. ЄДИНИЙ предикат і для find_candidates, і для фільтра pending раннера (аудит #2806, п.4: не-eligible лишаються у старому
+    шляху з блокером «mixed» та алертом — тихого дропу нема)."""
+    if not order or not is_mixed_eva(order) or ems.order_blockers(order):
+        return False
+    if str(order.get("created_at") or "") < since or not order.get("payment_confirmed"):
+        return False
+    st = order.get("rt_state")
+    if st not in OK_RT_STATES:
+        return False
+    if st == "manual" and not (led or order.get("rt_error") == ems.PARK_NOTE):
+        return False        # вручну запарковане (не нами й без журналу) — не чіпаємо (п.6: можливий другий чек)
+    if led.get("auto_stopped"):
+        return False        # термінальна зупинка (скасовано покупцем) — далі лише людина (п.5)
+    return not _done(order, led)
+
+
+def find_candidates(conn, since: str, ledger_dir=None, alert=None) -> list:
     """internal_order_id змішаних EVA-замовлень, які треба вести/продовжити (старіші найперше)."""
     import orders_db
     rows = conn.execute(
         "SELECT internal_order_id FROM orders WHERE platform='eva' AND created_at >= ? AND payment_confirmed=1 "
-        "AND (rt_state IS NULL OR rt_state='manual') ORDER BY created_at, internal_order_id",
-        (since,)).fetchall()
+        "AND (rt_state IS NULL OR rt_state='manual') ORDER BY created_at, internal_order_id", (since,)).fetchall()
     out = []
-    for (iid,) in [(r[0],) for r in rows]:
-        o = orders_db.get_order(conn, iid)
-        if not o or not is_mixed_eva(o) or ems.order_blockers(o):
-            continue
-        if o.get("rt_state") not in OK_RT_STATES or _done(o, ems.Ledger(iid, ledger_dir)):
-            continue
-        out.append(iid)
+    for r in rows:
+        iid = r[0]
+        try:
+            o = orders_db.get_order(conn, iid)
+            if eligible(o, since, _led(iid, ledger_dir).load()):
+                out.append(iid)
+        except Exception as e:  # noqa: BLE001 — зіпсований журнал одного замовлення не блокує решту (аудит #2806, п.11)
+            if alert:
+                alert(iid, "mixed_ledger", f"журнал/стан замовлення не прочитано ({type(e).__name__}) — автоматика це замовлення пропускає, потрібне ручне втручання")
     return out
 
 
 def _live_total(deps, order_id):
-    """Сума замовлення з EVA (поле price) — джерело істини для --expect-total. None, якщо не прочитано."""
+    """Сума замовлення з EVA (поле price) — джерело істини для --expect-total. None, якщо не прочитано чи не число >0 (NaN/inf/0/від'ємне — теж None)."""
     fn = getattr(deps, "eva_live_total", None)
     if fn is None:
         return None
     try:
         v = fn(order_id)
-        return float(v) if v is not None else None
+        v = float(v)
     except Exception:  # noqa: BLE001
         return None
+    return v if math.isfinite(v) and v > 0 else None
 
 
-def run_order(iid: str, deps, db_path=None, ledger_dir=None, alert=None) -> dict:
+def preflight():
+    """(ok, why). ВСІ ворота RT закриті → нічого не виконуємо ДО чека/Toysi (аудит #2806, п.2: інакше Toysi-частина піде, а RT-частина стоятиме)."""
+    import rt_order_runner as rr
+    ok, why = rr.apply_enabled()
+    if not ok:
+        return False, why
+    if os.environ.get("RT_AUTO_CONFIRM") != "1":
+        return False, "RT_AUTO_CONFIRM≠1: автопідтвердження «З балансу» не ввімкнене (рішення власника 20.10)"
+    return True, ""
+
+
+def _executed(order: dict, led: dict) -> str:
+    out = []
+    if order.get("checkbox_ettn_registered_at"):
+        out.append("фіскальний чек ВИДАНО")
+    if order.get("forwarded_to_toysi_at"):
+        out.append(f"замовлення в Toysi створено ({order.get('toysi_order_id')})")
+    if led.get("rt_ttn"):
+        out.append(f"ТТН RT-частини {led['rt_ttn']}")
+    if led.get("rt_order_ref"):
+        out.append(f"резерв RoyalToys {led['rt_order_ref']}")
+    if led.get("rt_confirmed_at"):
+        out.append("«З балансу» ВИКОНАНО")
+    return "; ".join(out) or "незворотних кроків ще не було"
+
+
+def run_order(iid: str, deps, db_path=None, ledger_dir=None, alert=None, now=None) -> dict:
     """Проганяє кроки для одного замовлення. Повертає {"order", "steps": {...}, "waiting": str|None, "problems": [...], "done": bool}."""
+    import orders_db
     oid = iid[len("eva_"):]
     rep = {"order": iid, "steps": {}, "waiting": None, "problems": [], "done": False}
     total = _live_total(deps, oid)
     if total is None:
         rep["problems"].append("EVA: сума замовлення не прочитана — чек не видаємо (fail-closed); повтор наступного циклу")
+        if alert:
+            alert(iid, "mixed_total", rep["problems"][0], cooldown=6 * 3600)
         return rep
     for step in SEQUENCE:
         args = Namespace(order=oid, db=None, step=step, apply=(step != "plan"), expect_total=total, eva_ttn_from="auto",
                          ack_old_reserve=False, show_costs=False, live=False, cabinet_check=False)
+        if step == "eva-ttn":
+            led = ems.Ledger(iid, ledger_dir).load()
+            if led.get("eva_ttn_from") == "toysi":
+                # ТТН Toysi в EVA передає order_status_tracker (як у звичайному потоці) — оркестратор НЕ дублює PATCH 12 (аудит #2806, п.7: гонка з трекером)
+                with orders_db.get_connection(db_path) if db_path else orders_db.get_connection() as c:
+                    o = orders_db.get_order(c, iid)
+                if o.get("eva_ttn_pushed_at"):
+                    rep["done"] = True
+                else:
+                    rep["waiting"] = "ТТН Toysi в EVA передасть трекер, щойно Toysi її створить — повторимо наступного циклу"
+                return rep
         r = ems.run_step(step, args, deps, db_path, ledger_dir)
         rep["steps"][step] = {"actions": r.get("actions"), "problems": r.get("problems")}
         if r.get("problems"):
             rep["problems"] = [f"{step}: {p}" for p in r["problems"]]
             if alert:
-                alert(iid, "mixed_" + step.replace("-", "_"), "; ".join(rep["problems"])[:500])
+                text = "; ".join(rep["problems"])[:420]
+                cancelled = any("СКАСОВАНЕ" in p for p in r["problems"])
+                with orders_db.get_connection(db_path) if db_path else orders_db.get_connection() as c:
+                    o = orders_db.get_order(c, iid) or {}
+                led = ems.Ledger(iid, ledger_dir).load()
+                if cancelled:
+                    ems.Ledger(iid, ledger_dir).update(auto_stopped="cancelled_by_buyer")      # термінально: далі лише людина (п.5)
+                    text += f" | ПОКУПЕЦЬ СКАСУВАВ. Уже виконано: {_executed(o, led)}. Автоматику зупинено; потрібне РУЧНЕ рішення (чек повернення, Toysi, ТТН/резерв RoyalToys); кошти повертає EVA"
+                alert(iid, "mixed_" + step.replace("-", "_"), text[:700])
             return rep
-        if step == "rt-confirm" and not ems.Ledger(iid, ledger_dir).load().get("rt_confirmed_at"):
-            rep["waiting"] = "RT-резерв ще не підтверджено «З балансу» (менеджер RoyalToys не виставив «Очікує оплати») — повторимо наступного циклу"
-            return rep
+        if step == "rt-confirm":
+            led = ems.Ledger(iid, ledger_dir)
+            if not led.load().get("rt_confirmed_at"):
+                since = led.load().get("mixed_wait_since")
+                if not since:
+                    since = (now or datetime.now()).isoformat(timespec="seconds")
+                    led.update(mixed_wait_since=since)
+                rep["waiting"] = "RT-резерв ще не підтверджено «З балансу» (менеджер RoyalToys не виставив «Очікує оплати») — повторимо наступного циклу"
+                try:
+                    hours = ((now or datetime.now()) - datetime.fromisoformat(since)).total_seconds() / 3600
+                except ValueError:
+                    hours = 0
+                if hours >= WAIT_ALERT_HOURS and alert:
+                    alert(iid, "mixed_wait", f"RT-резерв не підтверджується вже {hours:.0f} год (статус у кабінеті RoyalToys не «Очікує оплати» або вже змінений вручну) — звірте кабінет RoyalToys і баланс; резерв живе ~2 доби", cooldown=6 * 3600)
+                return rep
     rep["done"] = True
     return rep
 
 
-def run_all(conn, deps, db_path=None, ledger_dir=None, alert=None) -> list:
+def run_all(conn, deps, db_path=None, ledger_dir=None, alert=None, pre=None) -> list:
     """Для _run_pipeline раннера: усі кандидати (до MAX_ORDERS_PER_RUN). Повертає звіти у форматі раннера (problems — лише реальні)."""
     since = gate_since()
     if since == "INVALID":
@@ -130,12 +217,21 @@ def run_all(conn, deps, db_path=None, ledger_dir=None, alert=None) -> list:
         return []
     if since is None:
         return []
+    cands = find_candidates(conn, since, ledger_dir, alert)[:MAX_ORDERS_PER_RUN]
+    if not cands:
+        return []
+    ok, why = (pre or preflight)()
+    if not ok:      # ворота закриті → ДО чека/Toysi нічого не робимо, але не мовчимо
+        for iid in cands:
+            if alert:
+                alert(iid, "mixed_gates", f"змішане EVA-замовлення НЕ оформлюється автоматично: {why}. Нічого не виконано (чек/Toysi/ТТН не чіпали)")
+        return [{"order": iid, "problems": [f"ворота: {why}"], "actions": [], "steps": {}, "waiting": None, "done": False} for iid in cands]
     reports = []
-    for iid in find_candidates(conn, since, ledger_dir)[:MAX_ORDERS_PER_RUN]:
+    for iid in cands:
         rep = run_order(iid, deps, db_path, ledger_dir, alert)
         rep["actions"] = [f"{k}: {'; '.join(map(str, v.get('actions') or []))[:160]}" for k, v in rep["steps"].items()]
         if rep["done"] and alert:
-            alert(iid, "mixed_done", f"✅ змішане замовлення EVA розділено й оформлено автоматично (Toysi + RoyalToys, ТТН передано в EVA)")
+            alert(iid, "mixed_done", "змішане замовлення EVA розділено й оформлено автоматично (Toysi + RoyalToys; ТТН передано/передасть трекер)")
         reports.append(rep)
     return reports
 

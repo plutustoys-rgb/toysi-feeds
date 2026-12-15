@@ -891,7 +891,10 @@ def _run_pipeline(apply: bool, deps=None, db_path=None, mixed_deps=None) -> list
         if _mixed_auto:
             import eva_mixed_split
             try:
-                reports += eva_mixed_auto.run_all(conn, mixed_deps or eva_mixed_split.LiveDeps(), db_path=db_path, alert=_alert)
+                _mr = eva_mixed_auto.run_all(conn, mixed_deps or eva_mixed_split.LiveDeps(), db_path=db_path, alert=_alert)
+                for _rep in _mr:
+                    print("[rt_runner]", json.dumps(_rep, ensure_ascii=False, default=str))
+                reports += _mr
             except Exception as e:  # noqa: BLE001 — збій автоматики не має гасити решту конвеєра RT
                 print(f"[rt_runner] eva_mixed_auto збій: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
                 reports.append({"order": "eva_mixed_auto", "problems": [f"збій {type(e).__name__}"], "actions": []})
@@ -905,8 +908,9 @@ def _run_pipeline(apply: bool, deps=None, db_path=None, mixed_deps=None) -> list
         _prom_ok_start = lambda o: o.get("platform") != "prom" or bool(o.get("rt_state")) or (prom_since not in (None, "INVALID") and str(o.get("created_at") or "") >= prom_since)
         _prom_held = [o for o in pending if o.get("platform") == "prom" and not o.get("rt_state")]
         pending = [o for o in pending if _prom_ok_start(o)]
-        if _mixed_auto:      # змішані EVA веде eva_mixed_auto (вище) — звичайний шлях їх не бере, щоб не було «mixed»-блокера й дубля
-            pending = [o for o in pending if not (eva_mixed_auto.is_mixed_eva(o) and o.get("rt_state") is None)]
+        if _mixed_auto:      # змішані EVA, які веде eva_mixed_auto (eligible — той самий предикат, що й у find_candidates), звичайний шлях не бере (нема дубля «mixed»-блокера);
+            _ms = eva_mixed_auto.gate_since()      # НЕ eligible (kv-позиція, не НП, старіше за брамою…) лишаються в старому шляху: блокер «mixed» + алерт, тихого дропу нема
+            pending = [o for o in pending if not (o.get("rt_state") is None and eva_mixed_auto.eligible(o, _ms, eva_mixed_auto.ems.Ledger(o["internal_order_id"]).load()))]
         _cod = [o for o in _cod if _prom_ok_start(o)]
         if prom_since not in (None, "INVALID"):
             from datetime import datetime, timedelta
@@ -944,7 +948,7 @@ def _run_pipeline(apply: bool, deps=None, db_path=None, mixed_deps=None) -> list
             supplier = load_supplier()
         except RunnerError as e:
             print(f"[rt_runner] {e}", file=sys.stderr)
-            return [{"problems": [str(e)]}]
+            return reports + [{"problems": [str(e)]}]
         # відстеження посилок і «застряглі» — без ліміту (дешево); нові кроки — не більше MAX_ORDERS_PER_RUN, найдавніше пробовані першими (збої не заступають нові замовлення)
         light = [o for o in pending if o.get("rt_state") not in ACTION_STATES]
         action_all = sorted([o for o in pending if o.get("rt_state") in ACTION_STATES], key=lambda o: (o.get("rt_updated_at") or "", o.get("created_at") or ""))

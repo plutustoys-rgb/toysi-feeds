@@ -65,6 +65,7 @@ def get(iid):
 
 
 ALERTS = []
+OKPRE = lambda: (True, "")
 
 
 def alert(oid, key, text, **kw):
@@ -87,7 +88,7 @@ os.environ.pop("EVA_MIXED_AUTO", None)
 O7 = new_order("8-200000007")
 d = AFake()
 with orders_db.get_connection() as c:
-    chk("7: брама закрита → run_all нічого не робить", ema.run_all(c, d, ledger_dir=LD, alert=alert) == [] and d.calls == [])
+    chk("7: брама закрита → run_all нічого не робить", ema.run_all(c, d, ledger_dir=LD, alert=alert, pre=OKPRE) == [] and d.calls == [])
 os.environ["EVA_MIXED_AUTO"] = "мусор"
 ALERTS.clear()
 with orders_db.get_connection() as c:
@@ -117,7 +118,7 @@ d = AFake()
 d.ledger = ems.Ledger(O7, LD)
 ALERTS.clear()
 with orders_db.get_connection() as c:
-    reps = ema.run_all(c, d, ledger_dir=LD, alert=alert)
+    reps = ema.run_all(c, d, ledger_dir=LD, alert=alert, pre=OKPRE)
 o = get(O7)
 L = ems.Ledger(O7, LD).load()
 chk("3a: ланцюг завершено без проблем", len(reps) == 1 and reps[0]["done"] and reps[0]["problems"] == [])
@@ -127,7 +128,7 @@ chk("3d: ТТН передано в EVA (RT-частина більша за в�
 chk("3e: алерт «готово» один раз", [a[1] for a in ALERTS] == ["mixed_done"])
 d2 = AFake()
 with orders_db.get_connection() as c:
-    r2 = ema.run_all(c, d2, ledger_dir=LD, alert=alert)
+    r2 = ema.run_all(c, d2, ledger_dir=LD, alert=alert, pre=OKPRE)
 chk("3f: повторний запуск — кандидатів нема, жодної дії", r2 == [] and not (set(d2.calls) & MUTATING))
 
 # ── 4. сума ──
@@ -161,6 +162,86 @@ d = AFake()
 d.ledger = ems.Ledger(O6, LD)
 rep = ema.run_order(O6, d, ledger_dir=LD, alert=alert)
 chk("6c: наступний цикл довершує без дублів (чек/Toysi/ТТН/резерв не повторюються)", rep["done"] and not ({"ensure_receipt", "toysi_submit", "create_ttn", "rt_order"} & set(d.calls)) and "rt_confirm_apply" in d.calls and "eva_push_ttn" in d.calls)
+
+
+# ── 9. зауваження аудиту #2806 ──
+from datetime import datetime, timedelta  # noqa: E402
+os.environ["EVA_MIXED_AUTO"] = "2000-01-01T00:00"
+SMALL_RT = [i for i in mk_items() if not i["toysi_code"].startswith("rt-")] + [{"toysi_code": "rt-60001", "name": "т", "qty": 1, "price": 500.0}]      # Toysi 1482 > RT 500 → вибір toysi
+TOT = ems.items_total(SMALL_RT)
+# T1/T2: вибір toysi — трекер передав ТТН ДО підтвердження RT → замовлення лишається кандидатом (блокер 1)
+OT = new_order("8-200000020", items=SMALL_RT)
+d = AFake(live_total=TOT)
+d.ledger = ems.Ledger(OT, LD)
+d.confirm_result = lambda apply: {"ready": False, "unknown_status": True, "problems": [], "status_block": "Новий"}
+rep = ema.run_order(OT, d, ledger_dir=LD, alert=alert)
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET toysi_ttn='20450000000077', eva_ttn_pushed_at='2026-12-15T09:00:00' WHERE internal_order_id=?", (OT,))
+    c.commit()
+with orders_db.get_connection() as c:
+    chk("9a (блокер 1): вибір toysi, трекер уже передав ТТН, але RT не підтверджено → лишається кандидатом", rep["waiting"] and OT in ema.find_candidates(c, "2000-01-01T00:00:00", LD))
+d = AFake(live_total=TOT)
+d.ledger = ems.Ledger(OT, LD)
+rep = ema.run_order(OT, d, ledger_dir=LD, alert=alert)
+chk("9b: після підтвердження RT — done без власного PATCH 12 (ТТН Toysi передає трекер)", rep["done"] and "eva_push_ttn" not in d.calls and "rt_confirm_apply" in d.calls)
+with orders_db.get_connection() as c:
+    chk("9c: done → більше не кандидат", OT not in ema.find_candidates(c, "2000-01-01T00:00:00", LD))
+OT2 = new_order("8-200000021", items=SMALL_RT)
+d = AFake(live_total=TOT)
+d.ledger = ems.Ledger(OT2, LD)
+ALERTS.clear()
+rep = ema.run_order(OT2, d, ledger_dir=LD, alert=alert)
+chk("9d (п.7): вибір toysi, ТТН Toysi ще нема → очікування без проблеми й без алерту, PATCH 12 не робимо", rep["waiting"] and not rep["problems"] and "eva_push_ttn" not in d.calls and not ALERTS)
+# T4: ворота закриті → жодного кроку
+OG = new_order("8-200000022")
+d = AFake()
+ALERTS.clear()
+with orders_db.get_connection() as c:
+    for o2 in ("eva_8-200000012", "eva_8-200000013"):
+        pass
+    reps = ema.run_all(c, d, ledger_dir=LD, alert=alert, pre=lambda: (False, "NP_TTN_APPLY≠1"))
+chk("9e (п.2): ворота закриті → чек/Toysi/ТТН не чіпаємо + алерт mixed_gates", not (set(d.calls) & MUTATING) and any(a[1] == "mixed_gates" for a in ALERTS) and reps and all(r["problems"] for r in reps))
+# T5: довге очікування → алерт
+OW = new_order("8-200000023")
+d = AFake()
+d.ledger = ems.Ledger(OW, LD)
+d.confirm_result = lambda apply: {"ready": False, "already": True, "problems": []}
+t0 = datetime(2026, 12, 15, 8, 0)
+ALERTS.clear()
+ema.run_order(OW, d, ledger_dir=LD, alert=alert, now=t0)
+a1 = [a for a in ALERTS if a[1] == "mixed_wait"]
+ema.run_order(OW, d, ledger_dir=LD, alert=alert, now=t0 + timedelta(hours=7))
+chk("9f (п.3): очікування RT: до 6 год алерту нема, після 6 год — є", not a1 and any(a[1] == "mixed_wait" for a in ALERTS))
+# T6: NaN/0/від'ємне/рядок
+for bad in (float("nan"), 0, -5, float("inf"), "abc", None):
+    chk(f"9g (п.8): сума EVA {bad!r} → не прочитана", ema._live_total(AFake(live_total=bad), "x") is None)
+chk("9g2: сума-рядок \"408.09\" → 408.09", ema._live_total(AFake(live_total="408.09"), "x") == 408.09)
+# T7: скасування посеред ланцюга
+OC = new_order("8-200000024")
+d = AFake()
+d.ledger = ems.Ledger(OC, LD)
+d.confirm_result = lambda apply: {"ready": False, "unknown_status": True, "problems": [], "status_block": "Новий"}
+ema.run_order(OC, d, ledger_dir=LD, alert=alert)
+d = AFake()
+d.eva_status = 9
+ALERTS.clear()
+rep = ema.run_order(OC, d, ledger_dir=LD, alert=alert)
+txt = " ".join(a[2] for a in ALERTS)
+with orders_db.get_connection() as c:
+    chk("9h (п.5): скасовано покупцем посеред ланцюга → алерт із переліком виконаного, автоматику зупинено, не кандидат", rep["problems"] and "СКАСУВАВ" in txt and "чек ВИДАНО" in txt and OC not in ema.find_candidates(c, "2000-01-01T00:00:00", LD))
+# T3/T9: eligible
+base = get(OC)
+chk("9i (п.4): mixed+kv- позиція → не eligible (лишається в старому шляху з блокером)", not ema.eligible({**get(O7), "items": mk_items([{"toysi_code": "kv-5", "qty": 1, "price": 1}])}, "2000-01-01T00:00:00", {}))
+chk("9j: створене раніше за дату брами → не eligible", not ema.eligible({**base, "rt_state": None, "created_at": "2026-01-01T00:00:00"}, "2026-12-01T00:00:00", {}))
+chk("9k (п.6): rt_state=manual без журналу й без PARK_NOTE → не eligible; з PARK_NOTE → eligible", not ema.eligible({**base, "rt_state": "manual", "rt_error": "вручну", "payment_confirmed": 1}, "2000-01-01T00:00:00", {}) and ema.eligible({**base, "rt_state": "manual", "rt_error": ems.PARK_NOTE, "payment_confirmed": 1, "created_at": "2026-12-15T00:00:00"}, "2000-01-01T00:00:00", {}))
+# п.11: зіпсований журнал не блокує решту
+OB = new_order("8-200000025")
+(LD / f"{OB}.json").write_text("{не json", encoding="utf-8")
+ALERTS.clear()
+with orders_db.get_connection() as c:
+    cands = ema.find_candidates(c, "2000-01-01T00:00:00", LD, alert)
+chk("9l (п.11): зіпсований журнал одного замовлення → алерт і пропуск, інші кандидати живі", OB not in cands and any(a[1] == "mixed_ledger" for a in ALERTS))
+(LD / f"{OB}.json").unlink()
 
 # ── 8. хук раннера ──
 import rt_order_runner as rr  # noqa: E402

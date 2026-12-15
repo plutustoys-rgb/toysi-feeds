@@ -4195,7 +4195,7 @@ def _set_collection_rules(gift_plan_, brand_plan_, sel_plan_):
             r["brand"].append((slug, h1, fns[slug]))
     fns_s = {x[0]: x[5] for x in SELECTION_PAGES}
     for slug, h1, _title, par, _items, _tx in sel_plan_:   # SEO 21.11: усі збудовані добори (тарілки, Ерудит, зошити, адвент), не лише з батьком «хаб подарунків»
-        ids = {str(x["id"]) for x in _items} if (len(_items) >= SELECTION_MAX_ITEMS and slug not in SL_SLUGS and slug not in AI2_SLUGS) else None   # сторінка обрізана до SELECTION_MAX_ITEMS → лінкуємо лише картки, що реально на ній; інакше на ній усі, хто задовольняє правило
+        ids = {str(x["id"]) for x in _items} if (len(_items) >= SELECTION_MAX_ITEMS and slug not in SL_SLUGS and slug not in AI2_SLUGS and slug not in AI5_SLUGS) else None   # сторінка обрізана до SELECTION_MAX_ITEMS → лінкуємо лише картки, що реально на ній; інакше на ній усі, хто задовольняє правило
         r["sel"].append((slug, h1, fns_s[slug], ids))
     COLLECTION_RULES.clear()
     COLLECTION_RULES.update(r)
@@ -6210,6 +6210,8 @@ _AI2_GRA_RX = re.compile(r"(?<![а-яіїєґ'ʼ])гра(?![а-яіїєґ'ʼ])",
 _AI2_KROKODYL_BAD_RX = re.compile(r"уцін|кусачк|кусючк|зубаст|погодуй", re.I)
 _AI2_PAZL_RX = re.compile(r"пазл", re.I)
 _AI2_TVARYNY_RX = re.compile(r"тварин|звір|ферм|зоопарк|динозавр", re.I)
+_AI5_SQUISH_RX = re.compile(r"squishmallow", re.I)
+_AI5_RAINBOW_RX = re.compile(r"rainbow\s*high", re.I)
 _AI2_PAZLY_CATS = ("Пазли для малюків", "Пазли G-Toys", "Дерев'яні вкладиші", "Інші пазли", "Пазли Trefl")   # категорії, що лінкують добірку «Пазли з тваринами»
 
 
@@ -6247,8 +6249,15 @@ SELECTION_PAGES = (
      lambda p: _sl_ok(p) and bool(_AI2_KROKODYL_RX.search(p.get("name") or "")) and bool(_AI2_GRA_RX.search(p.get("name") or "")) and not _AI2_KROKODYL_BAD_RX.search(p.get("name") or "")),
     ("pazly-z-tvarynamy", "Пазли з тваринами для дітей", "Пазли з тваринами для дітей — купити | PlutusToys", tuple(slugify(c) for c in _AI2_PAZLY_CATS), "Пазли",
      lambda p: _sl_ok(p) and bool(_AI2_PAZL_RX.search(p.get("name") or "")) and bool(_AI2_TVARYNY_RX.search(p.get("name") or "")) and not _AI2_UCINKA_RX.search(p.get("name") or "")),
+    # AI5 (SEO 15.12, слабкі запити: 0 кліків за 90 днів): «squishmallow» у назві (м'які іграшки) і «Rainbow High» лише в категорії ляльок (без пазлів, розмальовок); уцінка відсіюється _sl_ok
+    ("squishmallows", "М'які іграшки Squishmallows", "Squishmallows — м'які іграшки | PlutusToys", ("miaki-ihrashky",), "М'які іграшки",
+     lambda p: _sl_ok(p) and bool(_AI5_SQUISH_RX.search(p.get("name") or ""))),
+    ("lialky-rainbow-high", "Ляльки Rainbow High", "Ляльки Rainbow High — купити | PlutusToys", ("lialky-lialkovi-nabory",), "Ляльки",
+     _sl_fn(("Ляльки + лялькові набори",), None, _AI5_RAINBOW_RX)),
 )
 AI2_SLUGS = ("nastilna-hra-mafiia", "nastilna-hra-krokodyl", "pazly-z-tvarynamy")
+AI5_SLUGS = ("squishmallows", "lialky-rainbow-high")
+AI5_FILES = frozenset(f"{s}.html" for s in AI5_SLUGS)   # SEO 15.12: sitemap-priority і llms.txt; на картках усіх відповідних товарів — посилання на добірку
 AI2_FILES = frozenset(f"{s}.html" for s in AI2_SLUGS)   # sitemap-priority (SEO 14.12) і llms.txt; на картках усіх відповідних товарів — посилання на добірку (як SL)
 SL_SLUGS = ("konstruktor-do-500-hrn", "miaka-ihrashka-do-300-hrn", "metaleva-mashynka-do-300-hrn", "lialka-do-500-hrn", "antystres-do-100-hrn", "kartyny-za-nomeramy-dlia-ditei", "almazna-mozaika-dlia-ditei")
 SL_FILES = frozenset(f"{s}.html" for s in SL_SLUGS)   # у sitemap-priority (SEO 14.12) і в llms.txt
@@ -6979,7 +6988,7 @@ def write_sitemap(prods, paged, static_urls=None, oos_prods=(), hidden_files=fro
     # інакше конфліктний сигнал каноніку (loc {SITE_URL}/{u} з u='' дає {SITE_URL}/).
     seg["priority"].append(("", "index.html", "1.0", "daily"))
     for u, pr, cf in (static_urls or []):
-        seg["priority" if (u in SL_FILES or u in AI2_FILES) else "static"].append((u, u, pr, cf))   # SL-добірки (SEO 14.12) — у sitemap-priority; решта static   # categories.html + сторінки довіри
+        seg["priority" if (u in SL_FILES or u in AI2_FILES or u in AI5_FILES) else "static"].append((u, u, pr, cf))   # SL-добірки (SEO 14.12) — у sitemap-priority; решта static   # categories.html + сторінки довіри
     for fn in sorted(paged):
         if fn in hidden_files:
             continue   # NOINDEX_CATEGORIES: сторінка категорії поза sitemap (SEO 22.10)
@@ -7072,6 +7081,7 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                        ("almazna-mozaika-dlia-ditei.html", "Алмазна мозаїка для дітей")]),
     ("Настільні ігри й пазли — добірки", [("nastilna-hra-mafiia.html", "Настільна гра Мафія"), ("nastilna-hra-krokodyl.html", "Настільна гра Крокодил"),
                                           ("pazly-z-tvarynamy.html", "Пазли з тваринами для дітей")]),
+    ("М'які іграшки й ляльки — добірки", [("squishmallows.html", "М'які іграшки Squishmallows"), ("lialky-rainbow-high.html", "Ляльки Rainbow High")]),
     ("Про магазин та умови", [("about.html", "Про нас"), ("contacts.html", "Контакти"), ("delivery.html", "Доставка й оплата"),
                               ("returns.html", "Повернення"), ("offer.html", "Публічна оферта"), ("privacy.html", "Політика конфіденційності")]),
 ]

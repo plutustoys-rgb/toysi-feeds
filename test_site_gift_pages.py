@@ -290,13 +290,19 @@ chk("чип: без хаба посилання нема", 'href="podarunky.html
 # ── статті-поради ──
 real_t = bs._load_gift_texts()
 real_p = bs._load_porady()
-chk(f"реальний site/gift_pages.json: усі {len(bs.GIFT_PAGES)} slug з текстом (вступ 80–150 слів, ≥3 питань)", set(real_t) == {s_ for s_, _h, _l, _r in bs.GIFT_PAGES if not _r.get("curated") or s_ in bs._load_curated()} and all(80 <= len(v["intro"].split()) <= 150 and len(v["faq"]) >= 3 for v in real_t.values()))
+HUB_KEY = "podarunky"   # текст хабу podarunky.html (SEO 15.12, AI4): не slug сторінки
+chk(f"реальний site/gift_pages.json: усі {len(bs.GIFT_PAGES)} slug з текстом (вступ 80–150 слів, ≥3 питань) + текст хабу окремим ключем", set(real_t) - {HUB_KEY} == {s_ for s_, _h, _l, _r in bs.GIFT_PAGES if not _r.get("curated") or s_ in bs._load_curated()} and all(80 <= len(v["intro"].split()) <= 150 and len(v["faq"]) >= 3 for k_, v in real_t.items() if k_ != HUB_KEY))
 AGE_SLUGS = ("podarunok-na-1-rik", "podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-4-roky", "podarunok-na-5-rokiv", "podarunok-na-6-rokiv", "podarunok-na-7-rokiv", "podarunok-na-8-rokiv", "podarunok-na-9-rokiv", "podarunok-na-10-rokiv")
-chk("вікові сторінки (SEO 21.11): 5 FAQ (3 + «хлопчику/дівчинці» + «похреснику/похресниці»), ≤ GIFT_FAQ_MAX, обидва нових питання на місці, без кутових дужок",
-    all(len(real_t[s_]["faq"]) == 5 and len(real_t[s_]["faq"]) <= bs.GIFT_FAQ_MAX and "хлопчику чи дівчинці" in real_t[s_]["faq"][3][0] and "похреснику чи похресниці" in real_t[s_]["faq"][4][0]
-        and "<" not in str(real_t[s_]["faq"]) and ">" not in str(real_t[s_]["faq"]) for s_ in AGE_SLUGS))
+_AI4 = ("podarunok-na-2-roky", "podarunok-na-3-roky", "podarunok-na-4-roky")   # SEO 15.12 (AI4): 6 FAQ — «хлопчику» і «дівчинці» окремо
+chk("вікові сторінки: 1/5–10 років — 5 FAQ (3 + «хлопчику чи дівчинці» + «похреснику/похресниці»); 2/3/4 роки — 6 FAQ з окремими «хлопчику на N» і «дівчинці на N»; ≤ GIFT_FAQ_MAX, без кутових дужок",
+    all(("<" not in str(real_t[s_]["faq"]) and ">" not in str(real_t[s_]["faq"]) and len(real_t[s_]["faq"]) <= bs.GIFT_FAQ_MAX and "похреснику чи похресниці" in real_t[s_]["faq"][-1][0]) for s_ in AGE_SLUGS)
+    and all(len(real_t[s_]["faq"]) == 5 and "хлопчику чи дівчинці" in real_t[s_]["faq"][3][0] for s_ in AGE_SLUGS if s_ not in _AI4)
+    and all(len(real_t[s_]["faq"]) == 6 and sum(q_.startswith("Що подарувати хлопчику на ") for q_, _a in real_t[s_]["faq"]) == 1 and sum(q_.startswith("Що подарувати дівчинці на ") for q_, _a in real_t[s_]["faq"]) == 1 for s_ in _AI4))
 _SEX_SLUGS = ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
-chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових, статевих і хабі Миколая)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS and k not in _SEX_SLUGS and k != "podarunok-na-mykolaia"))
+chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових, статевих і хабі Миколая)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS and k not in _SEX_SLUGS and k not in ("podarunok-na-mykolaia", HUB_KEY)))
+_hub = real_t[HUB_KEY]
+chk("хаб подарунків (SEO 15.12): вступ + 5 FAQ, без кутових дужок; не згадує бюджетну добірку «до 100 грн», якої нема (podarunok-do-100-hrn не будується)",
+    len(_hub["faq"]) == 5 and 30 <= len(_hub["intro"].split()) <= 120 and "<" not in str(_hub) and ">" not in str(_hub) and "до 100" not in str(_hub))
 chk("Миколай (SEO 01.12): хаб — 5 FAQ із садочком/«Таємним Миколаєм», «ребенку» один раз; сторінки хлопчику/дівчинці — 4 FAQ, без кутових дужок",
     len(real_t["podarunok-na-mykolaia"]["faq"]) == 5 and real_t["podarunok-na-mykolaia"]["intro"].count("подарок на Николая ребенку") == 1 and "Таємн" in str(real_t["podarunok-na-mykolaia"]["faq"])
     and all(len(real_t[s_]["faq"]) == 4 and "<" not in str(real_t[s_]) and ">" not in str(real_t[s_]) for s_ in _SEX_SLUGS))

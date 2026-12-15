@@ -452,6 +452,17 @@ _hb2 = (out_hub2 / "podarunky.html").read_text(encoding="utf-8")
 chk("хаб без тексту: без вступу, FAQ і FAQPage (поведінка як раніше), навігація на місці", "gift-intro" not in _hb2 and "gift-faq" not in _hb2 and "FAQPage" not in _hb2 and 'aria-label="Добірки подарунків"' in _hb2)
 chk("хаб-текст не потрапляє в сторінки: ключ podarunky не є slug-ом GIFT_PAGES", bs.GIFT_HUB_TEXT_KEY not in {s_ for s_, _h, _l, _r in bs.GIFT_PAGES})
 
+# ── SEO 15.12 (AI4): явне «Вік: N» старше за межу сторінки — картка не береться на вікову сторінку (248950 Funko POP: «від 3 років» у тексті, «Вік: 16 років» у характеристиках) ──
+_ex = bs.gift_explicit_age_max
+chk("явний вік: «Вік: 16 років» → 16; «Вік: 6 міс» → 0,5; найбільший з кількох; «від 3 років» без поля «Вік:» → None; HTML і <br> не заважають",
+    _ex("Рекомендовано від 3 років.<br>Вік: 16 років<br>Бренд: X") == 16.0 and abs(_ex("Вік: 6 міс") - 0.5) < 1e-9 and _ex("Вік: 3 роки. Вік: 5 років") == 5.0 and _ex("Для дітей від 3 років") is None and _ex("") is None and _ex(None) is None)
+_ok_cards = many("Іграшка вік3 «{}»", 14, 150, "ВікЯв-{}", "Рекомендовано для дітей від 3 років<br>Вік: 3 роки", start=2)
+_funko = [P("Іграшка героїня «Одинадцять»", 160, "ВікЯв-Фанко", "Рекомендовано для дітей від 3 років<br>Бренд: X<br>Вік: 16 років", contrib=500)]
+_pl4 = bs.gift_plan(_ok_cards + _funko, {"podarunok-na-4-roky": {"intro": "Вступ.", "faq": [("п1", "в1"), ("п2", "в2"), ("п3", "в3")]}})
+_ids4 = {p["id"] for _s, _h, _l, _r, its in _pl4 for p in its}
+chk(f"вікова сторінка «на 4 роки»: картка з «від 3 років» у тексті, але «Вік: 16 років» у характеристиках НЕ потрапляє ({len(_ids4)} карток), решта 14 — так",
+    len(_ids4) == 14 and _funko[0]["id"] not in _ids4 and all(p["id"] in _ids4 for p in _ok_cards))
+
 if F:
     print(f"\n❌ FAIL: {len(F)}")
     sys.exit(1)

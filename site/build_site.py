@@ -4954,6 +4954,18 @@ def gift_min_age(desc):
     return n / 12.0 if unit.lower() in ("міс", "мес") else float(n)
 
 
+def gift_explicit_age_max(desc):
+    """Найбільший ЯВНИЙ вік у РОКАХ із полів «Вік: N років/міс» усього опису (None — немає). gift_min_age бере лише ПЕРШУ позначку за позицією, тож картка з «від 3 років» у тексті
+    і «Вік: 16 років» у характеристиках (248950 Funko POP) потрапляла на вікову сторінку «на 4 роки»; SEO 15.12: така картка на сторінку не береться."""
+    txt = re.sub(r"<[^>]+>", " ", html.unescape(desc or ""))
+    best = None
+    for m in _GIFT_AGE_RXS[3].finditer(txt):
+        n = int(m.group(1))
+        a = n / 12.0 if (m.group(2) or "").lower() in ("міс", "мес") else float(n)
+        best = a if best is None or a > best else best
+    return best
+
+
 # SEO 05.12 (зовнішній аудит): побутове/сезонне/догляд — не подарунок: басейни, надувні матраци й круги, ланчбокси, термосумки, горщики, поїльники, нагрудники, пустушки.
 GIFT_NOT_GIFT_CATS = frozenset({"басейни", "надувні матраси", "круги і жилети", "круги для купання", "ланчбокси", "термосумки", "горщики і ванночки", "поїльники",
                                 "нагрудники та слинявчики", "догляд за дитиною", "каремати і килимки", "аксесуари  для надувки", "аксесуари для надувки"})
@@ -5173,6 +5185,9 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
             continue
         if "age" in rule:
             if a is None or not (rule["age"][0] <= a <= rule["age"][1]) or (price_cap and p["price"] > GIFT_AGE_PRICE_MAX):
+                continue
+            _ex = gift_explicit_age_max(p.get("desc"))
+            if _ex is not None and _ex > rule["age"][1]:   # явне «Вік: N» старше за межу сторінки (SEO 15.12)
                 continue
         elif a is not None and a > GIFT_MAX_AGE:
             continue

@@ -312,7 +312,8 @@ _os2 = {k: (_lst2[k] or {}).get("orphan_since") for k in ("rt-2", "rt-3")}
 chk("A2: мітка orphan_since — лише в осиротілих (rt-2, rt-3), валідний ISO; в активних її нема", all(_os2.values()) and all(datetime.fromisoformat(v) for v in _os2.values()) and not any("orphan_since" in (_lst2[k] or {}) for k in ("rt-1", "rt-4", "rt-5")))
 ra3 = base_root(5)
 sa3 = rt_prom.append_rt_offers(ra3, live, sel_o, sup_o2, total_cap=5 + 4)
-ids3 = [o.get("id") for o in ra3.find("shop").find("offers")][5:]
+ids3 = [o.get("id") for o in ra3.find("shop").find("offers") if str(o.get("id")).startswith("rt-")]       # за префіксом, не за індексом: загальний ліміт може зняти хвіст Toysi (13.12)
+chk("A2/ліміт: усього в фіді рівно cap 9 (Toysi обрізано до 4, 5 rt- збережено)", len(ra3.find("shop").find("offers")) == 9)
 chk("A2: ємність 4 < 5 колись листованих (2 осиротілі зайняті) → активних лише 2 (skip_no_free_slot=1), відсічений rt- стає заглушкою; жоден листований не зникає з фіду (5 offer'ів), вільних 0", sa3["emitted"] == 2 and sa3["skip_no_free_slot"] == 1 and len(ids3) == 5 and sa3["orphans"] == 3 and sa3["free_slots"] == 0)
 sup_o3 = dict(sup_o)                                                              # rt-2 повернувся як кандидат → знову активний (той самий слот), осиротілий лише rt-3 зник
 del sup_o3["rt-3"]
@@ -634,6 +635,39 @@ finally:
 chk("poll_once: нове Prom-замовлення з rt- → сповіщення «Нове замовлення» з позначкою ручного виконання; звичайне Prom-замовлення — без позначки",
     len(notes) == 2 and "rt-" in notes[0][1].get("note", "") and "ВРУЧНУ" in notes[0][1]["note"] and notes[1][1].get("note", "") == "")
 chk("orders_db.get_orders_ready_to_forward виключає rt- позиції на рівні SQL (Prom+RT не потрапляє в авто-форвард)", "NOT LIKE '%\"toysi_code\": \"rt-%'" in Path(orders_db.__file__).read_text(encoding="utf-8"))
+
+
+# ───────────────────────── Загальний ліміт фіду (рішення власника 13.12: Prom = 6000 разом із RT) ─────────────────────────
+os.environ.pop("PROM_RT_MAX", None)
+fresh_state()
+sel_t = dict(sel_ok, items={f"rt-{i}": dict(SI) for i in range(1, 4)})
+sup_t = {f"rt-{i}": rt_item(f"Обріз іграшка номер {i} Тест", cost=100 + 20 * i) for i in range(1, 4)}
+rt_prom.append_rt_offers(base_root(5), live, sel_t, sup_t, total_cap=5 + 3)          # перший прогін: 3 активні rt- → журнал із знімками
+rt_t = base_root(10)
+st_t = rt_prom.append_rt_offers(rt_t, live, sel_t, sup_t, total_cap=10)                  # тепер Toysi 10 = cap → слотів нема, rt- стають заглушками
+ids_t = [o.get("id") for o in rt_t.find("shop").find("offers")]
+chk("ЛІМІТ: Toysi 10 + 3 осиротілі rt- при cap 10 → у фіді рівно 10, знято 3 з хвоста Toysi", len(ids_t) == 10 and st_t.get("toysi_trimmed") == 3 and st_t["orphans"] == 3)
+chk("ЛІМІТ: знято саме ХВІСТ Toysi (500..506 лишились, 507..509 зняті), rt-заглушки всі на місці", [i for i in ids_t if not i.startswith("rt-")] == [str(500 + k) for k in range(7)] and sum(i.startswith("rt-") for i in ids_t) == 3)
+fresh_state()
+rt_prom.append_rt_offers(base_root(5), live, sel_t, sup_t, total_cap=5 + 3)
+rt_t2 = base_root(10)
+rt_prom.append_rt_offers(rt_t2, live, sel_t, sup_t, total_cap=14)
+chk("ЛІМІТ: фід у межах cap (10 + 3 ≤ 14) → нічого не знімаємо", len(rt_t2.find("shop").find("offers")) == 13)
+fresh_state()
+rt_t3 = base_root(10)
+s_t3 = rt_prom.append_rt_offers(rt_t3, live, sel_t, sup_t, total_cap=7)
+chk("ЛІМІТ: без жодної rt-картки Toysi НЕ чіпаємо навіть при перевищенні (RT не витісняють Toysi, а Toysi не обрізаємо через cap)", len(rt_t3.find("shop").find("offers")) == 10 and not s_t3.get("toysi_trimmed"))
+fresh_state()
+rt_prom.append_rt_offers(base_root(5), live, sel_t, sup_t, total_cap=5 + 3)
+rt_t4 = base_root(9)
+rt_prom.append_rt_offers(rt_t4, live, sel_t, sup_t, total_cap=10)
+chk("ЛІМІТ: перевищення 2 (9 + 3 при cap 10) → знімаємо рівно 2, не всі rt", len(rt_t4.find("shop").find("offers")) == 10)
+fresh_state()
+rt_prom.append_rt_offers(base_root(5), live, sel_t, sup_t, total_cap=5 + 3)
+rt_t5 = base_root(12)
+st5 = rt_prom.append_rt_offers(rt_t5, live, sel_t, sup_t, total_cap=10)
+chk("ЛІМІТ: Toysi САМ перевищує cap (12 > 10) + 3 rt- → знімаємо лише 3 (рівно стільки, скільки rt-карток), а не весь надлишок 5", len(rt_t5.find("shop").find("offers")) == 12 and st5.get("toysi_trimmed") == 3)
+chk("ЛІМІТ: журнал осиротілих (rt_prom_listed_state) не втратив жодного rt- після обрізання", len(rt_prom.load_listed()) == 3)
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

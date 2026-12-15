@@ -5830,6 +5830,19 @@ def brand_plan(prods, texts=None):
     return plan
 
 
+def _desc_by_sentence(text, n):
+    """meta/og description по МЕЖІ РЕЧЕННЯ (SEO 15.12: «…трапляються Funko POP!» читалось як закінчена хибна фраза): цілі речення, поки влізають у n;
+    якщо не влізає й перше — обрізка по слову з «…» (_cut). «POP!» / «Pop!» — назва моделі, а не кінець речення (інакше розрив усередині переліку)."""
+    sents = re.split(r"(?<!POP!)(?<!Pop!)(?<=[.!?])\s+", re.sub(r"\s+", " ", text or "").strip())
+    out = ""
+    for sn in sents:
+        cand = (out + " " + sn).strip()
+        if len(cand) > n:
+            break
+        out = cand
+    return out or _cut(sents[0] if sents and sents[0] else "", n)
+
+
 def write_brand_pages(plan):
     """Пише сторінки брендів і хаб; повертає [(файл, пріоритет, частота)] для sitemap. Підсторінка Funko будується лише разом із головною сторінкою Funko (інакше хлібні крихти ведуть у нікуди)."""
     if not plan:
@@ -5859,8 +5872,7 @@ def write_brand_pages(plan):
                             "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": f"{SITE_URL}/{product_file(x['id'])}"} for i, x in enumerate(items)]})
         head += _ld_script({"@context": "https://schema.org", "@type": "FAQPage",
                             "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in t["faq"]]})
-        first = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", t["intro"]).strip())
-        desc = _cut(" ".join(first[:2]), DESC_MAX) or h1
+        desc = _desc_by_sentence(t["intro"], DESC_MAX) or h1
         _write(fname, page(h1, body, extra_head=head, description=desc, canonical=fname, og_image=OG_IMAGE, title_full=(f"{h1} — купити в Україні | PlutusToys" if len(h1) + 29 <= TITLE_MAX else f"{h1} | PlutusToys")))
         written.append((fname, "0.6", "weekly"))
     top = [(s, h) for s, h, par, _i, _t in plan if par is None]

@@ -245,6 +245,11 @@ class LiveDeps:
         import eva_orders_client
         return (eva_orders_client.get_order(order_id) or {}).get("status")
 
+    def eva_live_total(self, order_id):
+        """Сума замовлення з EVA (поле `price` OrderExtended; живий замір 15.12: 408.09 = сума позицій, 3282.07 для 8-086580537). Лише читання."""
+        import eva_orders_client
+        return (eva_orders_client.get_order(order_id) or {}).get("price")
+
     def eva_confirm(self, order_id):
         import eva_orders_client as ec
         ec.update_order_status(order_id, status=ec.EVA_STATUS_CONFIRMED_BY_SELLER)
@@ -808,7 +813,8 @@ def step_rt_confirm(conn, order, args, deps, ledger) -> dict:
         r["problems"].append("нема суми резерву rt_total у журналі — без звірки суми «З балансу» не тискаємо")
     if r["problems"]:
         return r
-    if not eva_gate(deps, order, r, args.apply):
+    # вибір ТТН toysi: трекер передає ТТН Toysi в EVA, EVA сама ставить 5/7 — «З балансу» за RT-частину все одно треба виконати (аудит #2806 Б5); скасоване (9/10) і далі блокується
+    if not eva_gate(deps, order, r, args.apply, allowed=EVA_OK_BEFORE_SHIP + ((5, 7) if led.get("eva_ttn_from") == "toysi" else ())):
         return r
     r["preview"].update({"rt_order_ref": ref, "rt_total": float(total)})
     r["actions"].append(f"«З балансу» для {ref} на {float(total):.2f} грн: спишеться з балансу RoyalToys, замовлення піде на відправку (відсікання RT 14:00 пн–пт). Діє лише коли статус у кабінеті «Очікує оплати»")

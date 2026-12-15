@@ -879,11 +879,29 @@ def _prom_delivered_retry(conn, d) -> int:
     return n
 
 
-def _run_pipeline(apply: bool, deps=None, db_path=None) -> list:
+def _run_pipeline(apply: bool, deps=None, db_path=None, mixed_deps=None) -> list:
     import orders_db
+    import eva_mixed_auto
     since = _since()
     reports = []
     with orders_db.get_connection(db_path) if db_path else orders_db.get_connection() as conn:
+        # 15.12.2026: змішані EVA-замовлення (Toysi+rt) — автоматично через eva_mixed_auto (брама EVA_MIXED_AUTO=<дата>, лише в реальному режимі).
+        # Робиться ДО будь-яких записів цього запуску (кроки відкривають власні з'єднання). Брама закрита → усе як раніше (eva_blocker «mixed» + алерт).
+        _mixed_auto = bool(apply and eva_mixed_auto.gate_active())
+        _mixed_handled = set()
+        if _mixed_auto:
+            import eva_mixed_split
+            try:
+                _mr = eva_mixed_auto.run_all(conn, mixed_deps or eva_mixed_split.LiveDeps(), db_path=db_path, alert=_alert)
+                for _rep in _mr:
+                    print("[rt_runner]", json.dumps(_rep, ensure_ascii=False, default=str))
+                reports += _mr
+                _mixed_handled = {_x.get("order") for _x in _mr}
+            except Exception as e:  # noqa: BLE001 — збій автоматики не має гасити решту конвеєра RT
+                print(f"[rt_runner] eva_mixed_auto збій: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+                reports.append({"order": "eva_mixed_auto", "problems": [f"збій {type(e).__name__}"], "actions": []})
+        elif apply and eva_mixed_auto.gate_since() == "INVALID":
+            _alert("eva_mixed_gate", "mixed_gate_invalid", f"{eva_mixed_auto.GATE_ENV} задано некоректно (потрібна ISO-дата без часової зони, напр. 2026-12-15T08:00) — автоматика змішаних EVA-замовлень вимкнена")
         prom_on = orders_db.rt_prom_auto_enabled()          # брама RT_PROM_ORDERS_AUTO (за замовчуванням ВИМКНЕНО → Prom у конвеєр не потрапляє, виклики нижче бітово як раніше)
         pending = orders_db.get_rt_orders_pending(conn, include_prom=True) if prom_on else orders_db.get_rt_orders_pending(conn)
         _cod = orders_db.get_rt_cod_orders(conn, include_prom=True) if prom_on else orders_db.get_rt_cod_orders(conn)
@@ -892,6 +910,8 @@ def _run_pipeline(apply: bool, deps=None, db_path=None) -> list:
         _prom_ok_start = lambda o: o.get("platform") != "prom" or bool(o.get("rt_state")) or (prom_since not in (None, "INVALID") and str(o.get("created_at") or "") >= prom_since)
         _prom_held = [o for o in pending if o.get("platform") == "prom" and not o.get("rt_state")]
         pending = [o for o in pending if _prom_ok_start(o)]
+        if _mixed_auto:      # змішані EVA, які оркестратор ЦЬОГО запуску реально обробив (handled), звичайний шлях не бере (нема дубля «mixed»-блокера).
+            pending = [o for o in pending if not (o.get("rt_state") is None and o["internal_order_id"] in _mixed_handled)]      # Решта (не eligible, понад ліміт слотів…) лишається в старому шляху: блокер «mixed» + алерт — тихого дропу нема (аудит #2806 Б1/Б2)
         _cod = [o for o in _cod if _prom_ok_start(o)]
         if prom_since not in (None, "INVALID"):
             from datetime import datetime, timedelta
@@ -929,7 +949,7 @@ def _run_pipeline(apply: bool, deps=None, db_path=None) -> list:
             supplier = load_supplier()
         except RunnerError as e:
             print(f"[rt_runner] {e}", file=sys.stderr)
-            return [{"problems": [str(e)]}]
+            return reports + [{"problems": [str(e)]}]
         # відстеження посилок і «застряглі» — без ліміту (дешево); нові кроки — не більше MAX_ORDERS_PER_RUN, найдавніше пробовані першими (збої не заступають нові замовлення)
         light = [o for o in pending if o.get("rt_state") not in ACTION_STATES]
         action_all = sorted([o for o in pending if o.get("rt_state") in ACTION_STATES], key=lambda o: (o.get("rt_updated_at") or "", o.get("created_at") or ""))

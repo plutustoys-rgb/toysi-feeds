@@ -245,6 +245,11 @@ class LiveDeps:
         import eva_orders_client
         return (eva_orders_client.get_order(order_id) or {}).get("status")
 
+    def eva_live_total(self, order_id):
+        """Сума замовлення з EVA (поле `price` OrderExtended; живий замір 15.12: 408.09 = сума позицій, 3282.07 для 8-086580537). Лише читання."""
+        import eva_orders_client
+        return (eva_orders_client.get_order(order_id) or {}).get("price")
+
     def eva_confirm(self, order_id):
         import eva_orders_client as ec
         ec.update_order_status(order_id, status=ec.EVA_STATUS_CONFIRMED_BY_SELLER)

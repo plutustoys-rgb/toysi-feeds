@@ -879,11 +879,24 @@ def _prom_delivered_retry(conn, d) -> int:
     return n
 
 
-def _run_pipeline(apply: bool, deps=None, db_path=None) -> list:
+def _run_pipeline(apply: bool, deps=None, db_path=None, mixed_deps=None) -> list:
     import orders_db
+    import eva_mixed_auto
     since = _since()
     reports = []
     with orders_db.get_connection(db_path) if db_path else orders_db.get_connection() as conn:
+        # 15.12.2026: змішані EVA-замовлення (Toysi+rt) — автоматично через eva_mixed_auto (брама EVA_MIXED_AUTO=<дата>, лише в реальному режимі).
+        # Робиться ДО будь-яких записів цього запуску (кроки відкривають власні з'єднання). Брама закрита → усе як раніше (eva_blocker «mixed» + алерт).
+        _mixed_auto = bool(apply and eva_mixed_auto.gate_active())
+        if _mixed_auto:
+            import eva_mixed_split
+            try:
+                reports += eva_mixed_auto.run_all(conn, mixed_deps or eva_mixed_split.LiveDeps(), db_path=db_path, alert=_alert)
+            except Exception as e:  # noqa: BLE001 — збій автоматики не має гасити решту конвеєра RT
+                print(f"[rt_runner] eva_mixed_auto збій: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+                reports.append({"order": "eva_mixed_auto", "problems": [f"збій {type(e).__name__}"], "actions": []})
+        elif apply and eva_mixed_auto.gate_since() == "INVALID":
+            _alert("eva_mixed_gate", "mixed_gate_invalid", f"{eva_mixed_auto.GATE_ENV} задано некоректно (потрібна ISO-дата без часової зони, напр. 2026-12-15T08:00) — автоматика змішаних EVA-замовлень вимкнена")
         prom_on = orders_db.rt_prom_auto_enabled()          # брама RT_PROM_ORDERS_AUTO (за замовчуванням ВИМКНЕНО → Prom у конвеєр не потрапляє, виклики нижче бітово як раніше)
         pending = orders_db.get_rt_orders_pending(conn, include_prom=True) if prom_on else orders_db.get_rt_orders_pending(conn)
         _cod = orders_db.get_rt_cod_orders(conn, include_prom=True) if prom_on else orders_db.get_rt_cod_orders(conn)
@@ -892,6 +905,8 @@ def _run_pipeline(apply: bool, deps=None, db_path=None) -> list:
         _prom_ok_start = lambda o: o.get("platform") != "prom" or bool(o.get("rt_state")) or (prom_since not in (None, "INVALID") and str(o.get("created_at") or "") >= prom_since)
         _prom_held = [o for o in pending if o.get("platform") == "prom" and not o.get("rt_state")]
         pending = [o for o in pending if _prom_ok_start(o)]
+        if _mixed_auto:      # змішані EVA веде eva_mixed_auto (вище) — звичайний шлях їх не бере, щоб не було «mixed»-блокера й дубля
+            pending = [o for o in pending if not (eva_mixed_auto.is_mixed_eva(o) and o.get("rt_state") is None)]
         _cod = [o for o in _cod if _prom_ok_start(o)]
         if prom_since not in (None, "INVALID"):
             from datetime import datetime, timedelta

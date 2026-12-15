@@ -94,6 +94,12 @@ class Fake:
             raise self.eva_status
         return self.eva_status
 
+    def eva_live_tracking(self, oid):
+        self._c("eva_live_tracking")
+        if isinstance(self.eva_status, Exception):
+            raise self.eva_status
+        return self.eva_status, getattr(self, "eva_tracking", None)
+
     def eva_confirm(self, oid):
         self._c("eva_confirm")
 
@@ -526,6 +532,22 @@ for st in (1, 11):
     O, d = eva_case("8-1000002" + str(st), status=st)
     rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "rt")
     chk(f"10t: EVA={st} → ТТН передано", rep["problems"] == [] and d.calls.count("eva_push_ttn") == 1)
+
+# 10t2. EVA вже на 12 з НАШОЮ ТТН (передання відбулося, облік не записався) → не повторюємо, дописуємо облік
+O, d = eva_case("8-1000003", status=12)
+d.eva_tracking = "20450000000003"
+rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "rt")
+with orders_db.get_connection() as c:
+    row = orders_db.get_order(c, O)
+chk("10t2: EVA=12 з нашою ТТН → без нового PATCH, облік дописано, проблем нема", rep["problems"] == [] and "eva_push_ttn" not in d.calls and row["eva_ttn_pushed_at"] and "знайдено в EVA" in str(ems.Ledger(O, LD).load().get("eva_ttn_pushed")))
+O, d = eva_case("8-1000004", status=12)
+d.eva_tracking = "20459999999999"
+rep = run(O, d, "eva-ttn", "--apply", "--eva-ttn-from", "rt")
+chk("10t3: EVA=12 з ЧУЖОЮ ТТН → проблема, не чіпаємо, облік не пишемо", rep["problems"] != [] and "eva_push_ttn" not in d.calls and not ems.Ledger(O, LD).load().get("eva_ttn_pushed"))
+O, d = eva_case("8-1000005", status=12)
+d.eva_tracking = "20450000000003"
+rep = run(O, d, "eva-ttn", "--eva-ttn-from", "rt")
+chk("10t4: dry-run при EVA=12 з нашою ТТН → облік НЕ пишемо", rep["problems"] == [] and not ems.Ledger(O, LD).load().get("eva_ttn_pushed"))
 
 # 10u. auto-вибір ТТН за величиною
 chk("10u: auto: RT 1800 > Toysi 1482 → rt", ems.choose_eva_ttn(get(IID), "auto")[0] == "rt")

@@ -69,19 +69,19 @@ LOOKBACK = "3 days ago"  # достатньо, щоб знайти останн�
 # реальне замовлення якийсь час лишається в статусі 0 до обробки менеджером.
 TOYSI_RECONCILE_THRESHOLD_MINUTES = 120
 
-# ГРАФІК МЕНЕДЖЕРІВ TOYSI (слово власника 13.12.2026): пн–пт 09:00–17:00, субота й неділя —
+# ГРАФІК МЕНЕДЖЕРІВ TOYSI (слово власника 13.12.2026): пн–пт 09:00–18:00 (уточнено 16.12.2026 за сайтом toysi.ua: «з 9:00 до 18:00»; 13.12 власник казав 17:00), субота й неділя —
 # вихідні. Поза цим вікном замовлення в Toysi ніхто не підтверджує, тож поріг вище
 # рахується в РОБОЧИХ хвилинах Toysi (toysi_working_minutes), а не календарних — інакше
 # кожне вечірнє/вихідне замовлення давало хибний алерт «Toysi не підтверджує».
 # Час — наївний локальний (VPS = Київ, як і forwarded_to_toysi_at). Свята не враховано.
 TOYSI_WORK_DAYS = (0, 1, 2, 3, 4)  # datetime.weekday(): 0 = понеділок
 TOYSI_WORK_START_HOUR = 9
-TOYSI_WORK_END_HOUR = 17
+TOYSI_WORK_END_HOUR = 18
 
 
 def toysi_working_minutes(start: datetime, end: datetime) -> float:
     """Скільки хвилин між start і end припадає на робочий час менеджерів Toysi
-    (пн–пт 09:00–17:00). end <= start → 0."""
+    (пн–пт 09:00–18:00). end <= start → 0."""
     from datetime import timedelta
     if end <= start:
         return 0.0
@@ -693,7 +693,7 @@ def check_toysi_reconciliation() -> None:
         except (TypeError, ValueError):
             continue
         calendar_minutes = (now - forwarded_at).total_seconds() / 60
-        # поріг — у РОБОЧИХ хвилинах Toysi (пн–пт 9–17), див. TOYSI_WORK_DAYS
+        # поріг — у РОБОЧИХ хвилинах Toysi (пн–пт 9–18), див. TOYSI_WORK_DAYS
         age_minutes = toysi_working_minutes(forwarded_at, now)
         if age_minutes < TOYSI_RECONCILE_THRESHOLD_MINUTES:
             continue

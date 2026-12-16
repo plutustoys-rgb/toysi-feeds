@@ -105,7 +105,7 @@ groups = [{"name": "Конструктори", "display": "Конструкто�
           {"name": "Книги", "display": "Книги", "file": "group-knyhy.html", "subs": [("Кубики", 1)], "total": 1, "own": None, "main": [("Кубики", 1)], "other": [], "former": []}]
 bs.write_groups(groups, cats, {"Кубики": "kubyky"})
 a, b = written["group-konstruktory.html"], written["group-knyhy.html"]
-chk("група з FAQ: видимий блок ПІСЛЯ сітки (#cat-static)", 0 < a.index('id="cat-static"') < a.index('class="gift-faq'))
+chk("група з FAQ: видимий блок ПІСЛЯ сітки (#cat-static)", 'class="gift-faq' in a and 0 < a.index('id="cat-static"') < a.index('class="gift-faq'))
 chk("група з FAQ: FAQPage у head, поряд лишаються BreadcrumbList і ItemList", '"FAQPage"' in a and '"ItemList"' in a and '"BreadcrumbList"' in a)
 chk("видимих питань рівно стільки, скільки в розмітці", a.count("<h3>") == 3 and a.count('"@type": "Question"') + a.count('"@type":"Question"') == 3)
 chk("група без запису: ні блоку, ні FAQPage (як раніше)", 'gift-faq' not in b and "FAQPage" not in b and '"ItemList"' in b)

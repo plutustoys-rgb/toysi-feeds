@@ -296,6 +296,8 @@ def load_card_prices() -> dict:
                 pr = x.get("pr")
                 if isinstance(pr, (int, float)) and not isinstance(pr, bool) and pr > 0:
                     out[str(x["id"])] = float(pr)
+                    if x.get("u"):                       # RT/KV: g:id фіда = публічний slug `u`, а не id індексу (замір 16.12: 2234 позиції)
+                        out.setdefault(str(x["u"]), float(pr))
     except (OSError, ValueError, TypeError):
         return {}
     return out if len(out) >= 1000 else {}

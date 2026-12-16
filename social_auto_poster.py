@@ -282,6 +282,33 @@ def _price_grn(raw: str) -> str:
         return ""
 
 
+def load_card_prices() -> dict:
+    """{sku -> ціна картки (pr, грн)} з site/index.json. Запит SMM 16.12.2026: підпис брав ціну з meta_feed.xml (фід VPS
+    перегенеровується раз на 6 год, index.json — раз на 2 год), тож у пості могла стояти ціна на 1–2 грн старіша за сайт
+    (замір на VPS 16.12 12:20: 1683 із 12011 позицій фіда відрізнялись від index.json). Індекс недоступний/малий/биті
+    дані → {} (fail-open: підпис лишається з ціною фіда, як було)."""
+    site_dir = Path(os.environ.get("SITE_DIR", str(Path(__file__).parent / "site")))
+    try:
+        data = json.loads((site_dir / "index.json").read_text(encoding="utf-8"))
+        out = {}
+        for x in data:
+            if isinstance(x, dict) and "id" in x:
+                pr = x.get("pr")
+                if isinstance(pr, (int, float)) and not isinstance(pr, bool) and pr > 0:
+                    out[str(x["id"])] = float(pr)
+    except (OSError, ValueError, TypeError):
+        return {}
+    return out if len(out) >= 1000 else {}
+
+
+def with_card_price(p: dict, card_prices: dict) -> dict:
+    """Копія товару з ціною картки сайту на момент публікації (якщо товар є в індексі); інакше — як є."""
+    pr = card_prices.get(str(p.get("sku")))
+    if pr is None:
+        return p
+    return {**p, "price": f"{pr:.2f} UAH"}
+
+
 UTM_MEDIUM = "social"
 UTM_CAMPAIGN = "product_post"
 
@@ -650,6 +677,7 @@ def run(limit: int, publish: bool, targets=("fb",)) -> dict:
     stats = {"processed": 0, "posted": 0, "dryrun": 0, "skipped": 0, "dead_links": 0,
              "unsure_links": 0, "errors": 0, "tagged": 0, "plutus": 0}
     url_cache, pid_cache = {}, {}
+    card_prices = load_card_prices()      # свіжі ціни сайту на момент публікації (не 6-годинний фід)
     checks = 0            # перевірок посилань цього прогону — кап MAX_LINK_CHECKS проти self-throttle
     for p in products:
         if stats["processed"] >= limit:
@@ -683,6 +711,7 @@ def run(limit: int, publish: bool, targets=("fb",)) -> dict:
             continue
         checks += 1                   # st == "live"
         stats["processed"] += 1
+        p = with_card_price(p, card_prices)
         for pl in needed:
             # IG: спробувати знайти catalog product_id → product-мітка (тап → сторінка товару).
             product_id = _ig_product_id(sku, p["name"], pid_cache) if (pl == "ig" and pl in live) else None

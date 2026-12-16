@@ -1613,6 +1613,7 @@ def build():
     _load_category_texts()
     _load_category_ru_alt()
     _load_category_seo()
+    _load_group_faq()
     _load_product_texts()
     _load_category_related()
     _load_reviews()
@@ -1972,6 +1973,9 @@ def build():
     _seo_unmatched = sorted(set(_CATEGORY_SEO) - _written_slugs)
     if _seo_unmatched:
         print(f"[build] ⚠ category_seo.json: slug без сторінки категорії (друкарська помилка? перекриття не з'явиться): {_seo_unmatched[:10]}", file=sys.stderr)
+    _gfaq_unmatched = sorted(set(_GROUP_FAQ) - {g["file"][:-5] for g in SITE_GROUPS})   # SEO 16.12: ключі «group-<slug>» у group_faq.json без сторінки групи
+    if _gfaq_unmatched:
+        print(f"[build] ⚠ group_faq.json: ключ без сторінки групи (друкарська помилка? FAQ не з'явиться): {_gfaq_unmatched[:10]}", file=sys.stderr)
     _alt_unmatched = sorted(set(_CATEGORY_RU_ALT) - _written_slugs)
     if _alt_unmatched:
         print(f"[build] ⚠ category_ru_alt.json: slug без сторінки категорії (друкарська помилка? рядок не з'явиться): {_alt_unmatched[:10]}", file=sys.stderr)
@@ -6177,6 +6181,56 @@ def _ov_faq_html(ov):
     return '<section class="gift-faq coloring-wide"><h2>Питання й відповіді</h2>' + "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in ov["faq"]) + "</section>\n"
 
 
+GROUP_FAQ_FILE = os.path.join(OUT, "group_faq.json")
+_GROUP_FAQ = {}   # {"group-<slug>": [(q, a), …]} — сторінки груп (SEO 16.12, партія G2); нема запису → сторінка групи як раніше
+
+
+def _load_group_faq(path=None):
+    """site/group_faq.json → {"group-<slug>": [(q, a), …]}; формат файлу {"group-<slug>": {"faq": [{"q": …, "a": …}, …]}}. Валідація як у _load_category_seo:
+    ≥3 пар (максимум 6), _SEO_BAD_TEXT_RX, _kv_leaks, _warn_money_rendered. Кривий запис пропускаємо ГОЛОСНО (сторінка лишається без блоку). Нема файлу — тихо."""
+    global _GROUP_FAQ
+    path = path or GROUP_FAQ_FILE
+    _GROUP_FAQ = {}
+    if not os.path.isfile(path):
+        return _GROUP_FAQ
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError, RecursionError) as e:
+        print(f"[build] ⚠ group_faq.json не читається ({type(e).__name__}: {e}) — FAQ сторінок груп не буде", file=sys.stderr)
+        return _GROUP_FAQ
+    if not isinstance(raw, dict):
+        print('[build] ⚠ group_faq.json: корінь не об\'єкт {"group-<slug>": {"faq": [{q, a}]}} — FAQ сторінок груп не буде', file=sys.stderr)
+        return _GROUP_FAQ
+    for key, v in raw.items():
+        if str(key).startswith("_"):
+            continue
+        faq = _seo_clean_faq(v.get("faq")) if isinstance(v, dict) else []
+        if not re.fullmatch(r"group-[a-z0-9-]+", str(key)) or len(faq) < CATEGORY_SEO_FAQ_MIN:
+            print(f"[build] ⚠ group_faq.json[{key}]: потрібні ключ «group-<slug>» і ≥{CATEGORY_SEO_FAQ_MIN} пар q/a — запис пропущено", file=sys.stderr)
+            continue
+        _all = " ".join(q + " " + a for q, a in faq)
+        if _SEO_BAD_TEXT_RX.search(_all) or _kv_leaks(_all):
+            print(f"[build] ⚠ group_faq.json[{key}]: заборонене слово (оригінал/офіційний/ліцензійний/дистриб'ютор), ім'я постачальника чи «<» «>» — запис пропущено", file=sys.stderr)
+            continue
+        _warn_money_rendered("група-FAQ", key, _all)
+        _GROUP_FAQ[str(key)] = faq[:CATEGORY_SEO_FAQ_MAX]
+    return _GROUP_FAQ
+
+
+def _group_faq_html(fname):
+    """Видимий блок питань під сіткою сторінки групи; нема тексту — порожньо (сторінка як раніше)."""
+    faq = _GROUP_FAQ.get(fname[:-5]) if fname.endswith(".html") else None
+    return _ov_faq_html({"faq": faq}) if faq else ""
+
+
+def _group_faq_ld(fname):
+    """FAQPage JSON-LD у head сторінки групи — рівно ті самі пари, що й видимий блок."""
+    faq = _GROUP_FAQ.get(fname[:-5]) if fname.endswith(".html") else None
+    return _ld_script({"@context": "https://schema.org", "@type": "FAQPage",
+                       "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]}) if faq else ""
+
+
 # Сторінки-добори за назвою товару (не за категорією): slug, H1, title, slug категорії-батька, предикат за назвою. Тексти — site/selection_pages.json {slug: {intro, faq}} від Копірайтера.
 SELECTION_TEXTS_FILE = os.path.join(OUT, "selection_pages.json")
 SELECTION_MIN_ITEMS, SELECTION_MAX_ITEMS = 12, 48
@@ -6551,9 +6605,9 @@ def write_groups(groups, cats, cat_slug):
             _category_intro_html(g["file"]) +
             _catalog_js_grid() +
             f'<div id="cat-static">{grid(items[:PER_PAGE], eager_n=4)}</div>'
-            '</div></div>'
+            '</div></div>' + _group_faq_html(g["file"])
         )
-        head = breadcrumb_ld(trail) + _ld_script({"@context": "https://schema.org", "@type": "ItemList", "itemListElement": [
+        head = breadcrumb_ld(trail) + _group_faq_ld(g["file"]) + _ld_script({"@context": "https://schema.org", "@type": "ItemList", "itemListElement": [
             {"@type": "ListItem", "position": i + 1, "url": f"{SITE_URL}/{product_file(x['id'])}"} for i, x in enumerate(items[:PER_PAGE])]})
         n_sub = len(g["subs"])
         desc = f"{g['display']} у PlutusToys: {g['total']} товарів у {n_sub} підкатегоріях. Є в наявності, доставка Новою Поштою по Україні."[:DESC_MAX]

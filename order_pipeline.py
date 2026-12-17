@@ -53,7 +53,12 @@ if hasattr(sys.stdout, "reconfigure"):
 
 def run_once() -> None:
     orders_watcher.poll_once()
-    bank_check.check_pending_prepayments()
+    bank_err = None
+    try:    # 17.12.2026: збій bank_check (напр. «database is locked») НЕ має блокувати передачу нових замовлень постачальнику: роутимо далі, а збій піднімаємо в кінці (служба лишається failed → видно в health_check)
+        bank_check.check_pending_prepayments()
+    except Exception as e:  # noqa: BLE001
+        bank_err = e
+        print(f"[order_pipeline] bank_check збій, роутинг триває: {type(e).__name__}: {e}", file=sys.stderr)
     order_router.route_pending_orders()
     try:    # чек повернення за статусом LiqPay: best-effort, збій НЕ зриває забір/роутинг замовлень (сам не кидає, але страхуємось)
         site_refund_receipts.run_once()
@@ -63,6 +68,8 @@ def run_once() -> None:
         rozetka_refund_receipts.run_once()
     except Exception as e:  # noqa: BLE001
         print(f"[order_pipeline] rozetka_refund_receipts: {type(e).__name__}: {e}", file=sys.stderr)
+    if bank_err is not None:
+        raise bank_err
 
 
 if __name__ == "__main__":

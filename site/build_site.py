@@ -2043,13 +2043,15 @@ def _pager_plan(pages):
     return best[1] if best else (60, 60, -(-pages // 3600))
 
 
-def _pager_pages(k, pages):
+def _pager_pages(k, pages, ladder=True):
     """Номери, що показуються в пейджері сторінки k з pages. ≤7 — усі. Інакше: 1 … k-2 k-1 k k+1 k+2 … остання (як було) ПЛЮС «орієнтири», бо одного віконця ±2
     замало: з 1-ї сторінки до 21-ї з 42 було б ~10 кліків. Орієнтири (3 рівні): перші сторінки всіх «великих» блоків; перші сторінки «середніх» блоків у ПОТОЧНОМУ великому;
     усі сторінки ПОТОЧНОГО середнього блоку. Шлях з 1-ї до t: 1 → початок великого блоку t → початок середнього → t = ≤3 кліки."""
     if pages <= PAGER_ALL_MAX:
         return set(range(1, pages + 1))
     show = {1, pages} | set(range(max(1, k - 2), min(pages, k + 2) + 1))
+    if not ladder:   # SEO 17.12: на catalog.html «драбина» орієнтирів давала 31 посилання на catalog_N (до catalog_1325) за ~1 % показів — лишаємо 1, вікно ±2, остання й «Назад/Далі»
+        return show
     l, m, c = _pager_plan(pages)
     big, i = l * m, k - 1
     show |= {j * big + 1 for j in range(c) if j * big + 1 <= pages}
@@ -2060,7 +2062,7 @@ def _pager_pages(k, pages):
     return show
 
 
-def _pager(fname, k, pages):
+def _pager(fname, k, pages, ladder=True):
     """Навігація сторінками: вікно ±2 + перша/остання + орієнтири (_pager_pages), щоб будь-яка сторінка була ≤3 кліків від першої. Порожньо, якщо сторінка одна."""
     if pages <= 1:
         return ""
@@ -2070,7 +2072,7 @@ def _pager(fname, k, pages):
     if k > 1:
         out.append(lnk(k - 1, "← Назад", "pg nav"))
     prev = 0
-    for i in sorted(_pager_pages(k, pages)):
+    for i in sorted(_pager_pages(k, pages, ladder)):
         if i - prev > 1:
             out.append('<span class="pg gap">…</span>')
         out.append(f'<span class="pg cur">{i}</span>' if i == k else lnk(i, str(i)))
@@ -3444,7 +3446,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
         # без JS лишається статична пагінована сітка (SEO), контроли сховані (hidden) до ініціалізації.
         is_full = active is None and not special   # повний каталог (catalog.html і його сторінки)
         controls = _catalog_controls() if (is_full and k == 1) else ""
-        static_grid = grid(chunk, eager_n=(4 if k == 1 else 0)) + _pager(fname, k, pages)
+        static_grid = grid(chunk, eager_n=(4 if k == 1 else 0)) + _pager(fname, k, pages, ladder=not is_full)
         if special and special.get("list"):   # /aktsii: select_item/view_item_list за data-list (initListTracking шукає #sale-list)
             static_grid = f'<div class="sale-list" id="sale-list" data-list="{special["list"]}">{static_grid}</div>'
         if controls:
@@ -4111,6 +4113,28 @@ def home_chip_defs(chip_sets):
 
 
 
+# Тематичні посилання на головній (SEO 17.12, GSC: ці запити мають сотні показів на позиціях 41–78 — головна передає їм внутрішню вагу): лише збудовані сторінки поточної збірки.
+HOME_TOPIC_CATS = (("М'які іграшки", "М'які іграшки"), ("Іграшки для ванної", "Іграшки для ванни"))
+HOME_TOPIC_SELECTION = ("zoshyty-u-kosu-liniiu", "Зошити в косу лінію")
+
+
+def _home_topics_html(cats, cat_slug):
+    def _norm(x):
+        return str(x or "").replace("\u2019", "'").replace("\u02bc", "'").casefold().strip()
+    by_norm = {_norm(c): c for c in (cat_slug or {})}
+    links = []
+    for name, label in HOME_TOPIC_CATS:
+        real = by_norm.get(_norm(name))
+        if real and (cats or {}).get(real):
+            links.append((f"category-{cat_slug[real]}.html", label))
+    if any(s_ == HOME_TOPIC_SELECTION[0] for s_, _h, _p in SELECTION_BUILT):
+        links.append((f"{HOME_TOPIC_SELECTION[0]}.html", HOME_TOPIC_SELECTION[1]))
+    if not links:
+        return ""
+    return ('<div class="sec-title"><h2>Популярні розділи</h2></div><nav class="chips home-topics" aria-label="Популярні розділи">'
+            + "".join(f'<a class="chip" href="{href}"><span>{esc(t)}</span></a>' for href, t in links) + '</nav>')
+
+
 def write_home(prods, cats, cat_list, cat_slug):
     sale_picks = home_sale_picks(prods)
     picks = sale_picks or home_pick(prods)
@@ -4156,6 +4180,7 @@ def write_home(prods, cats, cat_list, cat_slug):
       + season_strip_html()   # SEO 25.11: сезонні посилання (Миколай, Новий рік, адвент, новорічні розмальовки) просто під героєм
       + (f'<p class="coloring-strip"><a href="{COLORING_HUB_FILE}"><b>Безкоштовні розмальовки з Плутусом</b><span> — завантажити й роздрукувати</span></a></p>' if COLORING_BUILT else "")   # SMM 21.11: на головній посилання на розмальовки було лише в підвалі; смужка під героєм, лише коли хаб справді побудовано
       + carousel
+      + _home_topics_html(cats, cat_slug)
       + '<div class="sec-title more-title"><a href="catalog.html">Усі товари →</a></div>' + (grid(more) if more else "")   # власник 16.10: замість «Більше іграшок» — посилання «Усі товари →» (вигляд як «Усі знижки →», зліва) і під ним 10 випадкових зі «Популярне зараз»
     )
     _write("index.html", page(
@@ -6663,8 +6688,8 @@ def write_categories_index(cat_list, cat_slug, cats, groups=None):
         total = sum(len(s[2]) for s in sections)
         trail = [("Головна", "index.html"), ("Усі категорії товарів", None)]
         body = (crumbs_html(trail) + '<div class="chub"><h1 class="page">Усі категорії товарів</h1>'
-                f'<p class="pagenote">{total} категорій у {len(sections)} розділах — оберіть потрібну.</p>' + blocks + '</div>')
-        desc = f"Усі {total} категорій іграшок PlutusToys одним списком: конструктори, ляльки, машинки, настільні ігри, творчість та інші. Доставка Новою Поштою по Україні."[:DESC_MAX]
+                f'<p class="pagenote">{total} {_uk_forms(total, "категорія", "категорії", "категорій")} у {len(sections)} {_uk_forms(len(sections), "розділі", "розділах", "розділах")} — оберіть потрібну.</p>' + blocks + '</div>')
+        desc = f"Усі {total} {_uk_forms(total, 'категорія', 'категорії', 'категорій')} іграшок PlutusToys одним списком: конструктори, ляльки, машинки, настільні ігри, творчість та інші. Доставка Новою Поштою по Україні."[:DESC_MAX]
         _write("categories.html", page("Усі категорії товарів", body, extra_head=breadcrumb_ld(trail), description=desc, canonical="categories.html", og_image=OG_IMAGE,
                                        title_full="Усі категорії товарів — каталог PlutusToys"))
         return "categories.html"
@@ -6702,6 +6727,15 @@ def write_categories_index(cat_list, cat_slug, cats, groups=None):
             "творчість, розвиваючі та інші. Доставка Новою Поштою по всій Україні.")
     _write("categories.html", page("Усі категорії", body, description=desc, canonical="categories.html", og_image=OG_IMAGE))
     return "categories.html"
+
+def _uk_forms(n, one, few, many):
+    """Форма слова за числом: 1 категорія / 2 категорії / 5 категорій (11–14 — many)."""
+    m = abs(n) % 100
+    if 11 <= m <= 14:
+        return many
+    d = m % 10
+    return one if d == 1 else (few if 2 <= d <= 4 else many)
+
 
 def _plural(n):
     """Українське закінчення для слова «товар» (1 товар / 2 товари / 5 товарів)."""

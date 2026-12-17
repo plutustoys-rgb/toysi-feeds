@@ -3466,7 +3466,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 '<div class="cat-bar"><h1 class="page cat-h1">Усі категорії<span class="sr-only"> — каталог іграшок</span></h1>' + _catalog_controls(groups_json=gj) + catalog_mascot_html() + '</div>\n' +
                 _catalog_js_grid() + static_grid + _catalog_cats_block(cat_list, cat_slug) + '</div></div>'
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=((special or {}).get("canonical_to") or cur), og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         if special and special.get("filters") and k == 1:
@@ -3479,7 +3479,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 f'<script type="application/json" id="cat-ids">{ids_json}</script>\n' +
                 ((special.get("notice") or "") if not special.get("notice_bar") else "") + _catalog_js_grid() + f'<div id="cat-static">{static_grid}</div>'
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=((special or {}).get("canonical_to") or cur), og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         if is_full:
@@ -3490,7 +3490,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 (f'<p class="pagenote">Сторінка {k} з {pages}</p>\n' if k > 1 else "") +
                 static_grid
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=((special or {}).get("canonical_to") or cur), og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         if active and not special and k == 1:
@@ -3508,7 +3508,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
                 (_ov_faq_html(_ov) if _ov else "") +
                 _relcats_html(fname, cat_slug, active)
             )
-            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
+            _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=((special or {}).get("canonical_to") or cur), og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
             written.add(cur)
             continue
         body = (
@@ -3522,7 +3522,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
             static_grid +
             (_relcats_html(fname, cat_slug, active) if (active and k == 1) else "")
         )
-        _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=cur, og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
+        _write(cur, page(ptitle, body, extra_head=head, description=desc, canonical=((special or {}).get("canonical_to") or cur), og_image=OG_IMAGE, title_full=full_t, noindex=bool(active and category_hidden(active)), age_gate=adult_category(active)))
         written.add(cur)
     return written
 
@@ -4080,6 +4080,14 @@ def home_sale_picks(prods):
 # власник 16.10: «коли нажимаєш на чіп — перекидає на окрему сторінку, як при Уцінці, зі своїми сортувальниками». Чип → файл сторінки (Хелловін — наявний /helovin.html).
 CHIP_PAGE_FILES = {"ukr": "podibrka-ukrainske.html", "pop": "podibrka-populiarne.html", "bday": "podibrka-den-narodzhennia.html",
                    "ny": "podibrka-mykolai-novyi-rik.html", "xmas": "podibrka-do-rizdva.html", "hel": "halloween.html", "new": "podibrka-novynky.html"}
+BDAY_GIFT_SLUG = "podarunok-na-den-narodzhennia"
+def _chip_href(k):
+    """Чип «День народження» веде на сторінку подарунків, якщо її збудовано (SEO 17.12); інакше — на власну сторінку чипа."""
+    if k == "bday" and any(s_ == BDAY_GIFT_SLUG for s_, _h, _lb in GIFT_BUILT):
+        return BDAY_GIFT_SLUG + ".html"
+    return CHIP_PAGE_FILES[k]
+def _chip_canonical(k):
+    return _chip_href(k) if k == "bday" and _chip_href(k) != CHIP_PAGE_FILES[k] else ""
 CHIP_PAGE_N = 72           # до 3 сторінок по PER_PAGE
 CHIP_PAGE_PER_CAT = 4      # різноманітність: не більше стількох з однієї категорії
 
@@ -4100,7 +4108,7 @@ def write_chip_pages(prods, cat_list=None, cat_slug=None):
         n = len(items)
         desc = f"{label}: добірка іграшок PlutusToys — {_fmt_int(n)} товар{_plural(n)} у наявності. " + (sub.rstrip(".") + ". " if sub else "") + "Відправляємо Новою Поштою по Україні."
         written |= write_catalog(label, items, cat_list or [], cat_slug or {}, CHIP_PAGE_FILES[k], active=None,
-                                 special={"h1": label, "title": f"{label} — іграшки | PlutusToys", "desc": desc, "notice": (gift_chip_notice() if (k == "ny" and GIFT_BUILT) else ""), "filters": True})
+                                 special={"h1": label, "title": f"{label} — іграшки | PlutusToys", "desc": desc, "notice": (gift_chip_notice() if (k == "ny" and GIFT_BUILT) else ""), "filters": True, "canonical_to": _chip_canonical(k)})
     return written
 
 
@@ -4157,7 +4165,7 @@ def write_home(prods, cats, cat_list, cat_slug):
             # власник 16.10: чип = посилання на окрему сторінку (як «Уцінка»); карусель чипами не перемикається
             chips_html = (
               '<div class="chips home-chips" id="home-chips" role="group" aria-label="Підбір іграшок">'
-              + "".join(f'<a class="chip{" chip-theme" if k in CHIP_ICONS else ""}" data-set="{k}" href="{CHIP_PAGE_FILES[k]}">{CHIP_ICONS.get(k, "")}<span>{esc(t)}</span></a>' for k, t, sb in home_chip_defs(chip_sets))
+              + "".join(f'<a class="chip{" chip-theme" if k in CHIP_ICONS else ""}" data-set="{k}" href="{_chip_href(k)}">{CHIP_ICONS.get(k, "")}<span>{esc(t)}</span></a>' for k, t, sb in home_chip_defs(chip_sets))
               + (f'<a class="chip chip-theme chip-link chip-sale" href="utsinka.html">{CHIP_ICON_SALE}<span>Уцінка</span></a>' if utsinka_pick(prods) else "")
               + '</div>')
         car_title = "Акції" if sale_picks else "Добірка Плутуса"
@@ -4943,6 +4951,8 @@ GIFT_FAQ_MIN, GIFT_FAQ_MAX = 3, 6
 GIFT_HUB_FILE = "podarunky.html"
 GIFT_HUB_TEXT_KEY = "podarunky"   # ключ тексту хабу (intro + faq) у gift_pages.json
 # (slug, H1 = запит, підпис, правило). Правило: pmin/pmax — ціна (₴); age=(lo, hi) — мінімальний вік з опису в РОКАХ (місяці = N/12), включно; ny=True — спершу назви з HOME_SEASONAL «ny» (при bands — першими в межах смуги; на сторінці порядок за ціною); bands=N — діапазон pmin..pmax ділиться на N цінових смуг, у кожній по одному найкращому за внеском у кожній під-смузі ціни (SEO 16.11).
+BDAY_DISTINCT_FROM = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo", "podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci",
+                      "novorichnyi-podarunok-khlopchyku", "novorichnyi-podarunok-divchynci", "podarunok-na-rizdvo-khlopchyku", "podarunok-na-rizdvo-divchynci")   # усі 9 зимових добірок: текст сторінки стверджує «не повторює» (аудит #2865)
 GIFT_PAGES = (
     ("podarunok-na-mykolaia", "Подарунок на Миколая дитині", "На Миколая", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS}),
     ("novorichnyi-podarunok-dytyni", "Новорічний подарунок дитині", "На Новий рік", {"pmin": 100, "pmax": 700, "ny": True, "bands": GIFT_BANDS}),
@@ -4959,6 +4969,9 @@ GIFT_PAGES = (
     ("podarunok-do-250-hrn", "Подарунок дитині до 250 грн", "До 250 грн", {"pmin": 0, "pmax": 250}),
     ("podarunok-do-300-hrn", "Подарунок дитині до 300 грн", "До 300 грн", {"pmin": 0, "pmax": 300}),
     ("podarunok-do-500-hrn", "Подарунок дитині до 500 грн", "До 500 грн", {"pmin": 0, "pmax": 500}),
+    ("taiemnyi-santa-do-150-hrn", "Таємний Санта до 150 грн", "Таємний Санта до 150 грн", {"pmin": 0, "pmax": 150, "distinct_from": ("podarunok-do-150-hrn",)}),   # SEO 17.12: обмін подарунками за фіксовану суму; не повторює товари «до 150 грн»
+    ("taiemnyi-santa-do-200-hrn", "Таємний Санта до 200 грн", "Таємний Санта до 200 грн", {"pmin": 0, "pmax": 200, "distinct_from": ("podarunok-do-200-hrn", "taiemnyi-santa-do-150-hrn")}),
+    ("podarunok-na-den-narodzhennia", "Подарунок на день народження", "На день народження", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": BDAY_DISTINCT_FROM}),   # SEO 17.12: замінює чип «День народження» (podibrka-den-narodzhennia → canonical сюди)
     ("podarunok-na-1-rik", "Подарунок дитині на 1 рік", "На 1 рік", {"age": (0, 1)}),
     ("podarunok-na-2-roky", "Подарунок дитині на 2 роки", "На 2 роки", {"age": (1, 2)}),
     ("podarunok-na-3-roky", "Подарунок дитині на 3 роки", "На 3 роки", {"age": (1, 3)}),
@@ -7128,6 +7141,8 @@ def write_sitemap(prods, paged, static_urls=None, oos_prods=(), hidden_files=fro
     for fn in sorted(paged):
         if fn in hidden_files:
             continue   # NOINDEX_CATEGORIES: сторінка категорії поза sitemap (SEO 22.10)
+        if fn == CHIP_PAGE_FILES["bday"] and _chip_canonical("bday"):
+            continue   # стара сторінка чипа «День народження» має canonical на подарункову (SEO 17.12): у sitemap — лише канонічна
         if re.search(r"_\d+\.html$", fn):
             continue   # SEO 11.10.2026: у sitemap лише 1-ша сторінка категорії/каталогу; пагінація лишається доступною через посилання, canonical і rel=prev/next
         if fn in pri_cats:
@@ -7241,6 +7256,8 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                          ("porady-podarunok-khreshcheniku-na-rizdvo.html", "Порада: подарунок хрещенику на Різдво"), ("rozmalovky-novorichni.html", "Новорічні розмальовки для друку")]),
     ("Добірки за бюджетом і віком", [("podarunok-do-100-hrn.html", "Подарунок дитині до 100 грн"), ("podarunok-do-150-hrn.html", "Подарунок дитині до 150 грн"), ("podarunok-do-200-hrn.html", "Подарунок дитині до 200 грн"),
                                      ("podarunok-do-250-hrn.html", "Подарунок дитині до 250 грн"),
+                                     ("taiemnyi-santa-do-150-hrn.html", "Таємний Санта до 150 грн"), ("taiemnyi-santa-do-200-hrn.html", "Таємний Санта до 200 грн"),
+                                     ("podarunok-na-den-narodzhennia.html", "Подарунок на день народження дитині"),
                                      ("podarunok-do-300-hrn.html", "Подарунок дитині до 300 грн"), ("podarunok-do-500-hrn.html", "Подарунок дитині до 500 грн"),
                                      ("podarunok-na-1-rik.html", "Подарунок на 1 рік"), ("podarunok-na-2-roky.html", "Подарунок на 2 роки"), ("podarunok-na-3-roky.html", "Подарунок на 3 роки"),
                                      ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),

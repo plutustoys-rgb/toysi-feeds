@@ -7209,7 +7209,7 @@ def write_llms():
 def _html_to_plain(h):
     """Фрагмент HTML сторінки умов → простий текст (заголовки ###, списки «- »); жодного окремого тексту — той самий, що на сторінці."""
     h = re.sub(r"<h1>.*?</h1>", "", h, flags=re.S).replace("\r", " ").replace("\n", " ")
-    h = re.sub(r"<h2>(.*?)</h2>", lambda m: "\n### " + m.group(1) + "\n", h, flags=re.S)
+    h = re.sub(r"<h2>(.*?)</h2>", lambda m: "\n#### " + m.group(1) + "\n", h, flags=re.S)
     h = h.replace("<li>", "- ")
     h = re.sub(r"</(?:p|ul|ol)>|<br\s*/?>", "\n\n", h)
     h = h.replace("</li>", "\n")

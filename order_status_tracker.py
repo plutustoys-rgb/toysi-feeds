@@ -911,6 +911,12 @@ def _retry_site_final_notifications(conn) -> None:
 
 def track_orders() -> None:
     with get_connection() as conn:
+        # 17.12.2026: БЕЗ довгої транзакції. sqlite3 відкриває транзакцію на першому UPDATE і тримає блокування запису до виходу з get_connection();
+        # у циклі нижче між UPDATE-ами стоять мережеві виклики (Prom/Rozetka/EVA/НП, таймаути десятки секунд). Коли Prom з VPS недоступний, прогін
+        # тривав хвилини й тримав блокування довше за BUSY_TIMEOUT_S (90 с) → order-pipeline падав «database is locked» у bank_check і не доходив
+        # до order_router (журнал VPS 09:26/09:56/10:26 17.12). isolation_level=None: кожен запис комітиться одразу, блокування не живе під час HTTP.
+        # Усі записи трекера ідемпотентні (прапорці *_pushed_at, delivery_status), тож часткове виконання безпечне; явні conn.commit() нижче лишаються нешкідливими.
+        conn.isolation_level = None
         _retry_site_final_notifications(conn)
         active = get_active_toysi_orders(conn)
         if not active:

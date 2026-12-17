@@ -33,7 +33,7 @@ chk("не-група, не-категорія: порожньо", bs._category_i
 # інтеграція: write_groups кладе вступ між H1+фільтрами і сіткою; без ключа — без блоку
 written = {}
 bs._write = lambda fname, content: written.__setitem__(fname, content)
-bs.grid = lambda prods, eager_n=0, badge=False: '<div class="grid">G</div>'
+bs.grid = lambda prods, eager_n=0, badge=False, buy=False: '<div class="grid">G</div>'
 cats = {"Кубики": [{"id": "1", "name": "Кубики", "price": 100}]}
 groups = [{"name": "Конструктори", "display": "Конструктори", "file": "group-konstruktory.html", "subs": [("Кубики", 1)], "total": 1, "own": None, "main": [("Кубики", 1)], "other": [], "former": []},
           {"name": "Книги", "display": "Книги", "file": "group-knyhy.html", "subs": [("Кубики", 1)], "total": 1, "own": None, "main": [("Кубики", 1)], "other": [], "former": []}]

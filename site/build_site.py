@@ -816,10 +816,10 @@ def index_entries(prods):
     """Записи index.json (клієнтський пошук/сорт, site_order_api): pr — ціна, за якою ПРОДАЄМО (акційна під час «Знижки тижня»), op — стара ціна акції (лише інформація: замовлення її ігнорує)."""
     return [{"id": p["id"], **({"u": public_slug(p["id"])} if public_slug(p["id"]) != p["id"] else {}), "n": p["name"], "pr": p["price"], "p": p["photo"],
              "c": p["category"], "s": 1 if p["stock"] > 0 else 0, **({"op": p["old_price"]} if p.get("old_price") else {}),
-             **({"rt": 1, "ix": 0 if p.get("noindex") else 1} if p.get("rt") else {}), **({"sup": "kv"} if p.get("kv") else {})} for p in prods]   # rt/ix — для фідів Google/Meta/Bing (Код): RoyalToys лише з ix=1
+             **({"rt": 1, "ix": 0 if p.get("noindex") else 1} if p.get("rt") else {}), **({"sup": "kv"} if p.get("kv") else {}), **({"ad": 1} if is_adult(p) else {})} for p in prods]   # rt/ix — для фідів Google/Meta/Bing (Код): RoyalToys лише з ix=1
 
 
-def tile(p, cls="", eager=False, prio=False, badge=False):
+def tile(p, cls="", eager=False, prio=False, badge=False, buy=False):
     """Картка товару. cls — додатковий клас (напр. «slide» у каруселі); eager=True — без loading=lazy (перші слайди каруселі = кандидат на LCP)."""
     # Бейдж «Остання штука» (SMM 21.10; було «Залишилось N шт» при 1–3, SMM 12.10): лише коли залишок Toysi рівно 1 (ТОЧНЕ число з <ostatok>, перевірено на VPS: діапазонів «1…5» у цій зоні немає; значення береться на момент збірки, раз на ~2 год).
     # Без вигаданих «останній у місті»/таймерів. Де є бейдж — зелений «У наявності» не дублюємо.
@@ -835,17 +835,22 @@ def tile(p, cls="", eager=False, prio=False, badge=False):
     img = (f'<img src="{esc(p["photo"])}" alt="{esc(p["name"])}" width="400" height="400"{lazy}>'   # SEO 18.10: width/height на всіх <img>; розмір оригіналу невідомий, кадр завжди 1:1 (.card .ph{aspect-ratio:1/1} + img 100%×100% object-fit:contain) — атрибути лише резервують пропорцію
            if p["photo"] else '<div class="ph"></div>')
     klass = ("card " + cls) if cls else "card"
+    # Кнопка «У кошик» у картці СПИСКУ (SEO 17.12: з ChatGPT 54 сеанси, 0 покупок — у списку не було кнопки). Лише buy=True (категорії, добірки, бренди) і лише в наявності.
+    # Кнопка всередині <a class="card">: клік ловить делегований [data-add] в app.js (preventDefault — посилання не відкривається). Термін доставки на картку НЕ додаємо (рішення власника).
+    _add = json.dumps({"id": p["id"], "name": p["name"], "price": p["price"], "photo": p["photo"]}, ensure_ascii=False)
+    buy_html = (f"<button type=\"button\" class=\"buy-mini\" data-add='{esc(_add)}' aria-label=\"У кошик: {esc(p['name'])}\">У кошик</button>"
+                if (buy and p["stock"] > 0 and p.get("price") and not is_adult(p)) else "")   # 18+/16+ (adult_18.json): швидке додавання зі списку обходило б оверлей віку — кнопки нема
     return (
       f'<a class="{klass}" href="{esc(product_file(p["id"]))}">'
       f'<div class="ph">{img}{badge}{md}{sb}</div>'
       f'<div class="info"><div class="nm">{esc(p["name"])}</div>'
-      f'<div class="foot">{price_html}{av}</div></div></a>'
+      f'<div class="foot">{price_html}{av}</div>{buy_html}</div></a>'
     )
 
-def grid(prods, eager_n=0, badge=False):
+def grid(prods, eager_n=0, badge=False, buy=False):
     """Сітка карток. eager_n — скільки ПЕРШИХ карток без loading=lazy (перша — fetchpriority=high): на сторінках списків перше фото було lazy,
     і воно ж є LCP-елементом (Lighthouse mobile 11.10.2026: LCP 5,3–6,5 с на категорії)."""
-    return '<div class="grid">\n' + "\n".join(tile(p, eager=(i < eager_n), prio=(i == 0 and eager_n > 0), badge=badge) for i, p in enumerate(prods)) + '\n</div>'
+    return '<div class="grid">\n' + "\n".join(tile(p, eager=(i < eager_n), prio=(i == 0 and eager_n > 0), badge=badge, buy=buy) for i, p in enumerate(prods)) + '\n</div>'
 
 def _addon_ok(p):
     """Чи можна пропонувати товар як доповнення (cross-sell): без уцінки/«розпродажу» й копійчаних позицій."""
@@ -3446,7 +3451,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
         # без JS лишається статична пагінована сітка (SEO), контроли сховані (hidden) до ініціалізації.
         is_full = active is None and not special   # повний каталог (catalog.html і його сторінки)
         controls = _catalog_controls() if (is_full and k == 1) else ""
-        static_grid = grid(chunk, eager_n=(4 if k == 1 else 0)) + _pager(fname, k, pages, ladder=not is_full)
+        static_grid = grid(chunk, eager_n=(4 if k == 1 else 0), buy=True) + _pager(fname, k, pages, ladder=not is_full)
         if special and special.get("list"):   # /aktsii: select_item/view_item_list за data-list (initListTracking шукає #sale-list)
             static_grid = f'<div class="sale-list" id="sale-list" data-list="{special["list"]}">{static_grid}</div>'
         if controls:
@@ -4392,6 +4397,9 @@ def write_product(p, related=None, cat_slug=None, related_title="Додайте 
     _gt = _valid_gtin(p.get("barcode"))
     if _gt:
         ld[_gt[0]] = _gt[1]
+    _sma = _schema_min_age(p)
+    if _sma is not None:
+        ld["audience"] = {"@type": "PeopleAudience", "suggestedMinAge": _sma}
     if _rv:   # лише коли блок відгуків відрендерено на ЦІЙ сторінці (shippingDetails не ставимо — рішення власника)
         ld["aggregateRating"] = {"@type": "AggregateRating", "ratingValue": _review_avg(_rv), "reviewCount": str(len(_rv)), "bestRating": "5", "worstRating": "1"}
         ld["review"] = [{"@type": "Review", "author": {"@type": "Person", "name": r["author"]}, "datePublished": r["date"],
@@ -4521,7 +4529,11 @@ def write_cart(addons=None, picks=None):
     # 29.11.2026 (SMM, GA4: 6 сеансів із chatgpt.com прямо на /cart.html): порожній кошик був глухим кутом («Кошик порожній. Оберіть іграшки в каталозі»). «Популярне зараз» (ті самі перевірені картки, що на головній) —
     # статично в HTML, але ПОКАЗУЄМО лише коли кошик порожній (app.js знімає hidden); з товарами в кошику блок не видно й не заважає оформленню.
     if picks:
-        body += '<section id="cart-empty-picks" class="err-picks" hidden><h2>Популярне зараз</h2>' + grid(picks) + '</section>'
+        # SEO 17.12: у порожньому кошику — ще й шлях у добірки (бюджет і вік), які читають і ШІ-боти, і покупці з чатів; лише ті, що збудовані в цій збірці.
+        _cl = [(s_, h_) for s_, h_, _lb in GIFT_BUILT if s_ in SL_BUDGET_GIFT or s_ in ("podarunok-na-5-rokiv", "podarunok-na-7-rokiv", "podarunok-na-10-rokiv")]
+        _cart_links = ('<p class="err-cats">' + " · ".join(f'<a href="{s_}.html">{esc(h_)}</a>' for s_, h_ in _cl)
+                       + (f' · <a href="{GIFT_HUB_FILE}">Усі добірки подарунків</a>' if GIFT_BUILT else '') + '</p>') if _cl else ""
+        body += '<section id="cart-empty-picks" class="err-picks" hidden><h2>Популярне зараз</h2>' + grid(picks, buy=True) + _cart_links + '</section>'
     _write("cart.html", page("Кошик і оформлення", body,
         description="Ваш кошик і оформлення замовлення в PlutusToys.", noindex=True, extra_head=gcr_head()))
 
@@ -5000,6 +5012,32 @@ def gift_explicit_age_max(desc):
     return best
 
 
+# Product.audience.suggestedMinAge (SEO 17.12, GEO-аудит): лише коли ВСІ позначки віку в описі (від N років, N+, N–M років, «Вік: N років») дають ОДНЕ число й є явне «від N років/р.»;
+# суперечність («від 3 років» в описі при «Вік: 10 років» у характеристиках, пакування «14+») або вік у місяцях — поля немає (не вигадуємо). Стоп-id — відомі суперечливі картки.
+SCHEMA_AGE_STOP_IDS = frozenset({"306533", "309415", "309827", "311989", "309474"})
+SCHEMA_AGE_MAX = 18
+
+
+def _schema_min_age(p):
+    """int-вік для Product.audience.suggestedMinAge або None (див. SCHEMA_AGE_STOP_IDS / правило вище)."""
+    if str(p.get("id")) in SCHEMA_AGE_STOP_IDS:
+        return None
+    txt = re.sub(r"<[^>]+>", " ", html.unescape(p.get("desc") or ""))
+    vals, explicit = set(), False
+    for i, rx in enumerate(_GIFT_AGE_RXS):
+        for m in rx.finditer(txt):
+            unit = (m.group(2) if rx.groups >= 2 else "") or ""
+            if unit.lower() in ("міс", "мес"):
+                return None
+            vals.add(int(m.group(1)))
+            if i == 0:
+                explicit = True
+    if not explicit or len(vals) != 1:
+        return None
+    n = next(iter(vals))
+    return n if 0 < n <= SCHEMA_AGE_MAX else None
+
+
 # SEO 05.12 (зовнішній аудит): побутове/сезонне/догляд — не подарунок: басейни, надувні матраци й круги, ланчбокси, термосумки, горщики, поїльники, нагрудники, пустушки.
 GIFT_NOT_GIFT_CATS = frozenset({"басейни", "надувні матраси", "круги і жилети", "круги для купання", "ланчбокси", "термосумки", "горщики і ванночки", "поїльники",
                                 "нагрудники та слинявчики", "догляд за дитиною", "каремати і килимки", "аксесуари  для надувки", "аксесуари для надувки",
@@ -5462,14 +5500,14 @@ def mykolai_anchor(h):
 def _gift_list_inner(slug, rule, items):
     """Сітка(и) товарів сторінки: звичайна — одна сітка; ручна (rule["curated"]) — блоки <h2> + абзац + сітка в порядку gift_curated.json (items уже відібрано _curated_blocks)."""
     if not rule.get("curated"):
-        return grid(items, eager_n=min(3, len(items)), badge=True)
+        return grid(items, eager_n=min(3, len(items)), badge=True, buy=True)
     ids = {str(p["id"]) for p in items}
     out, first = [], True
     for h2, text, its in _curated_blocks_cached(slug):
         its = [p for p in its if str(p["id"]) in ids]
         if not its:
             continue
-        out.append(f"<h2>{esc(h2)}</h2><p>{esc(text)}</p>" + grid(its, eager_n=(min(3, len(its)) if first else 0), badge=True))
+        out.append(f"<h2>{esc(h2)}</h2><p>{esc(text)}</p>" + grid(its, eager_n=(min(3, len(its)) if first else 0), badge=True, buy=True))
         first = False
     return "".join(out)
 
@@ -5897,7 +5935,7 @@ def write_brand_pages(plan):
             crumbs_html(trail) +
             f'<h1 class="page">{esc(h1)}</h1>'
             f'<div class="gift-intro">{_gift_paras(t["intro"])}</div>'
-            f'<div class="gift-list" id="gift-list" data-list="{BRAND_LIST_NAME}">' + grid(items, eager_n=min(3, len(items)), badge=True) + '</div>'
+            f'<div class="gift-list" id="gift-list" data-list="{BRAND_LIST_NAME}">' + grid(items, eager_n=min(3, len(items)), badge=True, buy=True) + '</div>'
             f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>' + art_html +
             f'<nav class="gift-links" aria-label="Інші бренди"><h2>Інші бренди та добірки</h2><ul>{links}</ul>'
             f'<p><a href="{BRAND_HUB_FILE}">Усі бренди</a> · <a href="catalog.html">Увесь каталог</a></p></nav>'
@@ -6509,7 +6547,7 @@ def write_selection_pages(plan):
             crumbs_html(trail) +
             f'<h1 class="page">{esc(h1)}</h1>'
             f'<div class="gift-intro">{_gift_paras(t["intro"])}</div>'
-            f'<div class="gift-list" id="gift-list" data-list="selection_{slug}">' + grid(items, eager_n=min(3, len(items)), badge=True) + '</div>'
+            f'<div class="gift-list" id="gift-list" data-list="selection_{slug}">' + grid(items, eager_n=min(3, len(items)), badge=True, buy=True) + '</div>'
             f'<section class="gift-faq"><h2>Питання й відповіді</h2>{faq_html}</section>'
             f'<nav class="gift-links" aria-label="Інші розділи"><p>{_back} · <a href="catalog.html">Увесь каталог</a></p></nav>'
             + (_sl_nav_html(exclude=slug, with_gifts=True) if slug in SL_SLUGS else "")
@@ -6634,7 +6672,7 @@ def write_groups(groups, cats, cat_slug):
             f'<div class="cat-bar"><h1 class="page cat-h1">{esc(g["display"])}</h1>' + _catalog_controls(group=subs_json, own=g["own"], others=json.dumps([c for c, _n in g["other"]], ensure_ascii=False) if g["other"] else None, rtonly=bool(items) and all(p.get("rt") for p in items)) + '</div>\n' +
             _category_intro_html(g["file"]) +
             _catalog_js_grid() +
-            f'<div id="cat-static">{grid(items[:PER_PAGE], eager_n=4)}</div>'
+            f'<div id="cat-static">{grid(items[:PER_PAGE], eager_n=4, buy=True)}</div>'
             '</div></div>' + _group_faq_html(g["file"])
         )
         head = breadcrumb_ld(trail) + _group_faq_ld(g["file"]) + _ld_script({"@context": "https://schema.org", "@type": "ItemList", "itemListElement": [

@@ -730,3 +730,7 @@ html.age-pending body{overflow:hidden}
 .ny-snow i.f::before{content:"\2744"}
 @keyframes ny-fall{0%{transform:translate3d(0,0,0)}50%{transform:translate3d(var(--dx),150px,0)}100%{transform:translate3d(0,320px,0)}}
 @media (prefers-reduced-motion:reduce){.ny-snow{display:none}}
+
+/* Кнопка «У кошик» у картці списку (17.12): на всю ширину картки, під ціною */
+.card .buy-mini{margin-top:8px;width:100%;min-height:38px;border:1px solid var(--accent);background:var(--surface);color:var(--accent);border-radius:999px;padding:7px 12px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+.card .buy-mini:hover,.card .buy-mini:focus-visible{background:var(--accent);color:#fff}

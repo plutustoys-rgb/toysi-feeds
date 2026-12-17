@@ -431,7 +431,9 @@
     var price = sale ? '<span class="pr pr-sale">'+p.pr+' ₴</span><s class="pr-old">'+p.op+' ₴</s>' : '<span class="pr">'+p.pr+' ₴</span>';
     return '<a class="card" href="product-'+esc(p.u||p.id)+'.html"><div class="ph">'+img+badge+'</div>'+
       '<div class="info"><div class="nm">'+esc(p.n)+'</div>'+
-      '<div class="foot">'+price+av+'</div></div></a>';
+      '<div class="foot">'+price+av+'</div>'+
+      (p.s && p.pr>0 && !p.ad ? '<button type="button" class="buy-mini" data-add=\''+esc(JSON.stringify({id:p.id,name:p.n,price:p.pr,photo:p.p||""}))+'\' aria-label="У кошик: '+esc(p.n)+'">У кошик</button>' : '')+
+      '</div></a>';
   }
   function initCatalog(){
     var controls=document.getElementById("cat-controls");
@@ -828,6 +830,7 @@
         var m=/product-([\w-]+)\.html/.exec(a.getAttribute("href")||""); if(!m) return; var live=stockOf(snap, slugId(m[1])); if(live===null) return; if(live>0){ liveBadge(a, a.querySelector(".stock-badge"), live); return; }
         var av=a.querySelector(".av"); if(av){ av.textContent="Немає"; av.className="av oos"; } else { var ff=a.querySelector(".foot"); if(ff){ av=document.createElement("span"); av.className="av oos"; av.textContent="Немає"; ff.appendChild(av); } }   // картка з бейджем «Залишилось N» не має .av — без цього після нуля лишалась картка без жодного статусу
         var sb=a.querySelector(".stock-badge"); if(sb && sb.parentNode) sb.parentNode.removeChild(sb);
+        var bm=a.querySelector(".buy-mini"); if(bm && bm.parentNode) bm.parentNode.removeChild(bm);   // «Немає» — без кнопки «У кошик»
       });
     });
   }
@@ -929,7 +932,7 @@
     // делеговані кліки: додати в кошик, пошук, кошик-керування
     document.body.addEventListener("click", function(e){
       var t=e.target.closest("[data-add]");
-      if(t){ e.preventDefault(); PT.add(JSON.parse(t.getAttribute("data-add")), t.getAttribute("data-list")||""); if(document.getElementById("cart-body")) renderCart(); return; }
+      if(t){ e.preventDefault(); var dl=t.getAttribute("data-list"); if(!dl && t.closest){ var lb=t.closest("[data-list]"); dl=lb ? lb.getAttribute("data-list") : ""; } PT.add(JSON.parse(t.getAttribute("data-add")), dl||""); if(document.getElementById("cart-body")) renderCart(); return; }
       var sc=e.target.closest(".sku-copy");
       if(sc){ e.preventDefault(); copySku(sc); return; }
       if(e.target.closest("#open-search")){ e.preventDefault(); openSearch(); return; }
@@ -1267,6 +1270,7 @@
       io.observe(cards[0] || box);
     } else { fireList(); }
     box.addEventListener("click", function(e){
+      if(e.target.closest(".buy-mini")) return;   // клік «У кошик» у картці — це add_to_cart (обробник [data-add]), а не вибір товару
       var a=e.target.closest("a.card"); if(!a) return;
       var i=cards.indexOf(a); var d=slideData(a, i<0?0:i); d.item_list_name=listName;
       trackRaw("select_item", {item_list_id:listName, item_list_name:listName, items:[d]});

@@ -13,6 +13,8 @@ ExecStart=-/opt/plutustoys/venv/bin/python3 /opt/plutustoys/gmc_status_report.py
 ExecStart=-/opt/plutustoys/venv/bin/python3 /opt/plutustoys/gmc_account_settings.py
 # Щоденне зведення Googlebot з Apache-логів (читання, запит SEO 15.10): ТРЕТІЙ крок без «-»: збій звіту Merchant Center (перший, з «-») його не блокує, а власний збій зведення Googlebot видно в статусі служби (systemctl --failed).
 ExecStart=/opt/plutustoys/venv/bin/python3 /opt/plutustoys/googlebot_log_report.py 14
+# Щоденне зведення ШІ-ботів (OAI-SearchBot, GPTBot, ChatGPT-User, PerplexityBot, ClaudeBot, bingbot, Applebot, … ) з Apache-логів (ai_bots_log_report.py, лише читання, запит SEO (GEO) 17.12): бот × доба, коди 200/301/304/403/404/410/429/5xx, типи сторінок, llms/robots/sitemap + окремий блок 403/429/5xx (чи хостинг не ріже ботів). Крок з «-»: збій не блокує gsc_report/ga4/trend_radar після нього.
+ExecStart=-/opt/plutustoys/venv/bin/python3 /opt/plutustoys/ai_bots_log_report.py 14
 # Знімок Google Search Console для SEO (gsc_report.py, лише читання, запит SEO 15.10): ОСТАННІЙ крок, щоб його повільні запити (бюджет inspect 700 с) не позбавили часу Googlebot-крок; з «-»: сам шле алерт про збій частин; API вимкнено → мовчки код 0 (очікувано до дії власника).
 ExecStart=-/opt/plutustoys/venv/bin/python3 /opt/plutustoys/gsc_report.py
 # Знімок Google Analytics 4 «сесії/покупки за джерелами» (ga4_report.py, лише читання, запит SMM/власника 15.11): без GA4_PROPERTY_ID / ga4_config.json — тихий пропуск; доступ сервіс-акаунта в GA4 і ввімкнення Data API — дії власника (див. docstring).

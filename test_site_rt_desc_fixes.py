@@ -68,7 +68,7 @@ e = io.StringIO()
 with contextlib.redirect_stderr(e):
     real = dict(rdf.load_fixes())
 raw = json.loads(Path(REAL).read_text(encoding="utf-8"))
-chk("справжній rt_desc_fixes.json: 7 карток rt-… + 8 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229, 252510, 177885, 268077, 310464), жоден запис не відкинуто", len(real) == 17 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 10)
+chk("справжній rt_desc_fixes.json: 7 карток rt-… + 9 карток Toysi (311550, 289270, 252511, 223812, 31323, 287229, 252510, 177885, 268077, 310464, 155565), жоден запис не відкинуто", len(real) == 18 and e.getvalue() == "" and set(real) == {k for k in raw if not k.startswith("_")} and {k for k in real if k.startswith("rt-")} and len([k for k in real if not k.startswith("rt-")]) == 11)
 SRC = {
     "rt-67599": "зорість.\n\nМіцна основа: Задня стінка виготовлена з щільного картону, що гарантує надійну фіксацію вмісту",
     "rt-58696": "педалей 45 см\n\nДопустиме навантаження За вагою до 50 кг\n\n За віком 3-7 років",
@@ -105,6 +105,10 @@ chk("export.build_item: id без запису виправлень → опис
 # (4) Toysi (10.12.2026, SEO): «Mini Kitchen від Toysi подарує» → «Mini Kitchen подарує» (Toysi — постачальник, не бренд); застосовується в parser.fetch_toysi_catalog і в build_site
 rdf.FIX_FILE = REAL
 rdf.load_fixes()
+_A_SRC = "Соска м'яка і абсолютно безпечна для дитини. Для дітей від 6 до 12 років."
+_A_OUT = rdf.apply_fixes("155565", _A_SRC)
+chk("Toysi 155565: «від 6 до 12 років» → «від 6 до 12 місяців» (шаблон Lindo, SEO 17.12)", "від 6 до 12 місяців." in _A_OUT and "років" not in _A_OUT)
+chk("suggestedMinAge не береться з картки 155565 (діапазон «від 6 до 12 …» → None, шість років у розмітку не потрапляє)", bs._schema_min_age({"id": "155565", "desc": _A_OUT, "name": "Пустушка"}) is None)
 T_SRC = "Виготовлено в Китаї.Mini Kitchen від Toysi подарує дитині години творчої гри: спочатку складання."
 T_OUT = rdf.apply_fixes("311550", T_SRC)
 chk("Toysi 311550: «від Toysi» прибрано, речення цілісне", "Mini Kitchen подарує дитині" in T_OUT and "Toysi" not in T_OUT)

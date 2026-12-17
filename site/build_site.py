@@ -4939,6 +4939,8 @@ GIFT_FAQ_MIN, GIFT_FAQ_MAX = 3, 6
 GIFT_HUB_FILE = "podarunky.html"
 GIFT_HUB_TEXT_KEY = "podarunky"   # ключ тексту хабу (intro + faq) у gift_pages.json
 # (slug, H1 = запит, підпис, правило). Правило: pmin/pmax — ціна (₴); age=(lo, hi) — мінімальний вік з опису в РОКАХ (місяці = N/12), включно; ny=True — спершу назви з HOME_SEASONAL «ny» (при bands — першими в межах смуги; на сторінці порядок за ціною); bands=N — діапазон pmin..pmax ділиться на N цінових смуг, у кожній по одному найкращому за внеском у кожній під-смузі ціни (SEO 16.11).
+BDAY_DISTINCT_FROM = ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo", "podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci",
+                      "novorichnyi-podarunok-khlopchyku", "novorichnyi-podarunok-divchynci", "podarunok-na-rizdvo-khlopchyku", "podarunok-na-rizdvo-divchynci")   # усі 9 зимових добірок: текст сторінки стверджує «не повторює» (аудит #2865)
 GIFT_PAGES = (
     ("podarunok-na-mykolaia", "Подарунок на Миколая дитині", "На Миколая", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS}),
     ("novorichnyi-podarunok-dytyni", "Новорічний подарунок дитині", "На Новий рік", {"pmin": 100, "pmax": 700, "ny": True, "bands": GIFT_BANDS}),
@@ -4957,7 +4959,7 @@ GIFT_PAGES = (
     ("podarunok-do-500-hrn", "Подарунок дитині до 500 грн", "До 500 грн", {"pmin": 0, "pmax": 500}),
     ("taiemnyi-santa-do-150-hrn", "Таємний Санта до 150 грн", "Таємний Санта до 150 грн", {"pmin": 0, "pmax": 150, "distinct_from": ("podarunok-do-150-hrn",)}),   # SEO 17.12: обмін подарунками за фіксовану суму; не повторює товари «до 150 грн»
     ("taiemnyi-santa-do-200-hrn", "Таємний Санта до 200 грн", "Таємний Санта до 200 грн", {"pmin": 0, "pmax": 200, "distinct_from": ("podarunok-do-200-hrn", "taiemnyi-santa-do-150-hrn")}),
-    ("podarunok-na-den-narodzhennia", "Подарунок на день народження дитині", "На день народження", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": ("podarunok-na-mykolaia", "novorichnyi-podarunok-dytyni", "podarunok-na-rizdvo")}),   # SEO 17.12: замінює чип «День народження» (podibrka-den-narodzhennia → canonical сюди)
+    ("podarunok-na-den-narodzhennia", "Подарунок на день народження", "На день народження", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": BDAY_DISTINCT_FROM}),   # SEO 17.12: замінює чип «День народження» (podibrka-den-narodzhennia → canonical сюди)
     ("podarunok-na-1-rik", "Подарунок дитині на 1 рік", "На 1 рік", {"age": (0, 1)}),
     ("podarunok-na-2-roky", "Подарунок дитині на 2 роки", "На 2 роки", {"age": (1, 2)}),
     ("podarunok-na-3-roky", "Подарунок дитині на 3 роки", "На 3 роки", {"age": (1, 3)}),
@@ -7101,6 +7103,8 @@ def write_sitemap(prods, paged, static_urls=None, oos_prods=(), hidden_files=fro
     for fn in sorted(paged):
         if fn in hidden_files:
             continue   # NOINDEX_CATEGORIES: сторінка категорії поза sitemap (SEO 22.10)
+        if fn == CHIP_PAGE_FILES["bday"] and _chip_canonical("bday"):
+            continue   # стара сторінка чипа «День народження» має canonical на подарункову (SEO 17.12): у sitemap — лише канонічна
         if re.search(r"_\d+\.html$", fn):
             continue   # SEO 11.10.2026: у sitemap лише 1-ша сторінка категорії/каталогу; пагінація лишається доступною через посилання, canonical і rel=prev/next
         if fn in pri_cats:

@@ -33,6 +33,10 @@ finally:
 src = open(os.path.join(HERE, "site", "build_site.py"), encoding="utf-8").read()
 a = src.index("def write_catalog("); b = src.index("\ndef ", a + 10)
 chk("write_catalog: усі 5 page(...) беруть canonical_to зі special", src[a:b].count('canonical=((special or {}).get("canonical_to") or cur)') == 5 and "canonical=cur," not in src[a:b])
+chk("distinct_from дня народження — усі 9 зимових добірок (текст каже «не повторює зимових»)", set(bs.BDAY_DISTINCT_FROM) == {r[0] for r in bs.GIFT_PAGES if r[0] in bs.BDAY_DISTINCT_FROM} and len(bs.BDAY_DISTINCT_FROM) == 9 and all(("Миколая" in h or "Новорічн" in h or "Різдво" in h) for s_, h, _l, _r in bs.GIFT_PAGES if s_ in bs.BDAY_DISTINCT_FROM))
+h1_ = next(h for s_, h, _l, _r in bs.GIFT_PAGES if s_ == "podarunok-na-den-narodzhennia")
+chk(f"title сторінки дня народження ≤ {bs.TITLE_MAX}: {len(h1_ + ' — ідеї та добірка | PlutusToys')}", len(h1_ + " — ідеї та добірка | PlutusToys") <= bs.TITLE_MAX)
+chk("sitemap: стара сторінка чипа пропускається, коли є canonical_to", 'if fn == CHIP_PAGE_FILES["bday"] and _chip_canonical("bday"):' in src)
 print()
 if F:
     print(f"❌ FAIL: {len(F)}"); sys.exit(1)

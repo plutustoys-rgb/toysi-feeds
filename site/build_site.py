@@ -816,7 +816,7 @@ def index_entries(prods):
     """Записи index.json (клієнтський пошук/сорт, site_order_api): pr — ціна, за якою ПРОДАЄМО (акційна під час «Знижки тижня»), op — стара ціна акції (лише інформація: замовлення її ігнорує)."""
     return [{"id": p["id"], **({"u": public_slug(p["id"])} if public_slug(p["id"]) != p["id"] else {}), "n": p["name"], "pr": p["price"], "p": p["photo"],
              "c": p["category"], "s": 1 if p["stock"] > 0 else 0, **({"op": p["old_price"]} if p.get("old_price") else {}),
-             **({"rt": 1, "ix": 0 if p.get("noindex") else 1} if p.get("rt") else {}), **({"sup": "kv"} if p.get("kv") else {})} for p in prods]   # rt/ix — для фідів Google/Meta/Bing (Код): RoyalToys лише з ix=1
+             **({"rt": 1, "ix": 0 if p.get("noindex") else 1} if p.get("rt") else {}), **({"sup": "kv"} if p.get("kv") else {}), **({"ad": 1} if is_adult(p) else {})} for p in prods]   # rt/ix — для фідів Google/Meta/Bing (Код): RoyalToys лише з ix=1
 
 
 def tile(p, cls="", eager=False, prio=False, badge=False, buy=False):
@@ -839,7 +839,7 @@ def tile(p, cls="", eager=False, prio=False, badge=False, buy=False):
     # Кнопка всередині <a class="card">: клік ловить делегований [data-add] в app.js (preventDefault — посилання не відкривається). Термін доставки на картку НЕ додаємо (рішення власника).
     _add = json.dumps({"id": p["id"], "name": p["name"], "price": p["price"], "photo": p["photo"]}, ensure_ascii=False)
     buy_html = (f"<button type=\"button\" class=\"buy-mini\" data-add='{esc(_add)}' aria-label=\"У кошик: {esc(p['name'])}\">У кошик</button>"
-                if (buy and p["stock"] > 0 and p.get("price")) else "")
+                if (buy and p["stock"] > 0 and p.get("price") and not is_adult(p)) else "")   # 18+/16+ (adult_18.json): швидке додавання зі списку обходило б оверлей віку — кнопки нема
     return (
       f'<a class="{klass}" href="{esc(product_file(p["id"]))}">'
       f'<div class="ph">{img}{badge}{md}{sb}</div>'

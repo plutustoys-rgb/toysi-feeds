@@ -53,6 +53,12 @@ chk("tile(buy=True) з апострофом у назві: атрибут не �
 g = bs.grid([p_in, p_out], buy=True)
 chk("grid(buy=True): кнопка лише в наявного (1 із 2)", g.count("buy-mini") == 1 and g.count('class="buy-mini"') == 1)
 chk("grid() за замовчуванням: без кнопок", "buy-mini" not in bs.grid([p_in, p_out]))
+_old_ids = bs._ADULT["ids"]; bs._ADULT["ids"] = frozenset(_old_ids | {"10"})
+chk("18+ (id у adult_18.json): кнопки в списку нема (обхід оверлею віку)", "buy-mini" not in bs.tile(p_in, buy=True))
+chk("index.json: запис 18+ має прапор ad=1, звичайний — без нього", bs.index_entries([p_in | {"category": "X", "rt": 0, "kv": 0}])[0].get("ad") == 1 and "ad" not in bs.index_entries([dict(p_in, id="11", category="X", rt=0, kv=0)])[0])
+bs._ADULT["ids"] = _old_ids
+app_js = open(os.path.join(HERE, "site", "assets", "app.js"), encoding="utf-8").read()
+chk("app.js: select_item у списках пропускає клік по .buy-mini; OOS-оновлення прибирає кнопку; JS-каталог не малює кнопку для ad", 'if(e.target.closest(".buy-mini")) return;' in app_js and 'a.querySelector(".buy-mini")' in app_js and "!p.ad" in app_js)
 print()
 if F:
     print(f"FAILED ({len(F)}):")

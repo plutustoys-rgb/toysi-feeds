@@ -53,6 +53,7 @@ logs.mkdir()
     + line(d2, "/llms-full.txt", 200, GPT) + line(d2, "/robots.txt", 200, GPT) + line(d2, "/sitemap.xml", 200, GPT) + line(d2, "/product-3.html", 403, GPT, ip="198.51.100.9")
     + line(d2, "/group-x.html", 404, GPT) + line(d2, "/brend-lego.html", 200, GPT) + line(d2, "/catalog_2.html", 304, GPT) + line(d2, "/img/t/enl_1.jpg", 200, GPT)
     + line(d2, "/podarunok-na-den.html", 200, GPT) + line(d2, "/product-4.html", 429, GPT) + line(d2, "/product-5.html", 503, GPT) + line(d2, "/product-6.html", 410, GPT)
+    + line(d2, "/", 200, GPT) + line(d2, "/p3139-old.html", 301, GPT) + line(d2, "/ua/g55-old", 404, GPT) + line(d2, "http://198.51.100.77/x", 404, GPT) * 3
     + line(d2, "/product-7.html", 200, OAI) + line(d2, "/product-8.html", 200, CLAUDE) + line(d2, "/product-9.html", 200, CUSER)
     + line(d2, "/product-10.html", 200, BING) + line(d2, "/product-11.html", 200, APPLE)
     + line(d2, "/product-20.html", 200, CHROME) + line(d2, "/product-21.html", 200, GBOT)
@@ -67,11 +68,11 @@ r = subprocess.run([sys.executable, SCRIPT, "14", str(out_csv), str(out_txt)], e
 chk("скрипт завершується кодом 0", r.returncode == 0)
 rows = {(x["date"], x["bot"]): x for x in csv.DictReader(open(out_csv, encoding="utf-8-sig"))}
 g2 = rows.get((d2.isoformat(), "GPTBot"))
-chk("GPTBot за d-1: 16 запитів (Chrome, Googlebot і токен у Referer не рахуються)", g2 is not None and g2["requests"] == "16")
-chk("GPTBot коди d-1: 200→9, 301→1, 304→1, 403→1, 404→1, 410→1, 429→1, 5xx→1",
-    g2 is not None and tuple(g2[k] for k in ("200", "301", "304", "403", "404", "410", "429", "5xx")) == ("9", "1", "1", "1", "1", "1", "1", "1"))
-chk("GPTBot категорії d-1: product 6, category 1, catalog 1, group 1, brand 1, llms 2, robots 1, sitemap 1, assets_img 1, other 1",
-    g2 is not None and tuple(g2["cat_" + k] for k in ("product", "category", "catalog", "group", "brand", "llms", "robots", "sitemap", "assets_img", "other")) == ("6", "1", "1", "1", "1", "2", "1", "1", "1", "1"))
+chk("GPTBot за d-1: 22 запити (Chrome, Googlebot і токен у Referer не рахуються)", g2 is not None and g2["requests"] == "22")
+chk("GPTBot коди d-1: 200→10, 301→2, 304→1, 403→1, 404→5, 410→1, 429→1, 5xx→1",
+    g2 is not None and tuple(g2[k] for k in ("200", "301", "304", "403", "404", "410", "429", "5xx")) == ("10", "2", "1", "1", "5", "1", "1", "1"))
+chk("GPTBot категорії d-1: product 6, category 1, catalog 1, group 1, brand 1, llms 2, robots 1, sitemap 1, home 1, old_prom 2, assets_img 1, other 4",
+    g2 is not None and tuple(g2["cat_" + k] for k in ("product", "category", "catalog", "group", "brand", "llms", "robots", "sitemap", "home", "old_prom", "assets_img", "other")) == ("6", "1", "1", "1", "1", "2", "1", "1", "1", "2", "1", "4"))
 for bot in ("OAI-SearchBot", "ClaudeBot", "Claude-User", "bingbot", "Applebot"):
     x = rows.get((d2.isoformat(), bot))
     chk(f"{bot} d-1: рівно 1 запит (Applebot не плутається з Safari/AppleWebKit)", x is not None and x["requests"] == "1")
@@ -83,6 +84,7 @@ txt = out_txt.read_text(encoding="utf-8")
 chk("обрізаний .gz названо в УВАГА", "УВАГА" in txt and "access_log-broken.gz" in txt)
 alltext = txt + out_csv.read_text(encoding="utf-8-sig")
 chk("у вихідних файлах нема жодної IP-адреси відвідувачів", not re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", alltext))
+chk("IP у шляху (GET http://1.2.3.4/…) замасковано: у виході x.x.x.x", "x.x.x.x" in alltext)
 chk("query-рядок відкинуто зі шляхів (utm=x немає у виході)", "utm=x" not in alltext)
 chk("summary: таблиця ботів, ТОП-20 шляхів GPTBot, блок БЛОКУВАННЯ/ЗБОЇ з 403 і 429 і 503→5xx", "ТОП-20 шляхів: GPTBot" in txt and "БЛОКУВАННЯ/ЗБОЇ" in txt and "403  /product-3.html" in txt and "429  /product-4.html" in txt and "503  /product-5.html" in txt)
 chk("summary: бот без запитів названий явно (DuckAssistBot), примітка про відсутній час відповіді і rDNS", "DuckAssistBot" in txt and "запитів з цим UA у логах за період нема" in txt and "НЕ логується" in txt and "rDNS" in txt)

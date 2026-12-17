@@ -1964,6 +1964,7 @@ def build():
                 pass
 
     _remove_stale_tmp(OUT)
+    write_llms_full()   # перед write_llms: той додає посилання на llms-full.txt, лише якщо файл збудовано
     write_llms()   # ПІСЛЯ прибирання застарілих сторінок: перелік звіряється з файлами, що реально лишились (інакше старий utsinka.html потрапив би в llms.txt і зник)
 
     _written_slugs = {m.group(1) for m in (re.fullmatch(r"category-(.+)\.html", f) for f in paged if not re.search(r"_\d+\.html$", f)) if m}
@@ -7102,15 +7103,20 @@ def write_sitemap(prods, paged, static_urls=None, oos_prods=(), hidden_files=fro
            + "\n".join(index_items) + "\n</sitemapindex>\n")
 
 
+# Явні блоки для ШІ-пошуку й помічників (SEO 17.12, запит власника «geo під усі ші сервіси»). Група зі своїм User-agent НЕ успадковує `*`, тому Disallow повторюємо в кожній.
+AI_BOT_AGENTS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Perplexity-User", "ClaudeBot", "Claude-SearchBot", "Claude-User",
+                 "Google-Extended", "Bingbot", "Applebot", "Applebot-Extended", "meta-externalagent", "DuckAssistBot", "MistralAI-User", "Amazonbot"]
+ROBOTS_DISALLOW = ["/cart.html", "/thanks.html", "/review.html", "/search.html"]
+
+
+def robots_txt():
+    def block(ua):
+        return f"User-agent: {ua}\nAllow: /\n" + "".join(f"Disallow: {d}\n" for d in ROBOTS_DISALLOW)
+    return "\n".join(block(ua) for ua in ["*"] + AI_BOT_AGENTS) + f"\nSitemap: {SITE_URL}/sitemap.xml\n"
+
+
 def write_robots():
-    _write("robots.txt",
-           "User-agent: *\n"
-           "Allow: /\n"
-           "Disallow: /cart.html\n"
-           "Disallow: /thanks.html\n"
-           "Disallow: /review.html\n"
-           "Disallow: /search.html\n"
-           f"Sitemap: {SITE_URL}/sitemap.xml\n")
+    _write("robots.txt", robots_txt())
 
 
 LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — файл потрапляє в llms.txt лише якщо збудований (без 404 у файлі для ШІ-пошуку)
@@ -7179,17 +7185,72 @@ LLMS_FACTS = ["Доставка по Україні Новою Поштою — 
               "До кожного замовлення — фіскальний чек."]
 
 
-def write_llms():
-    """/llms.txt — короткий опис сайту для ШІ-пошуку (SEO 23.11): хто ми й куди дивитись. Без цін, без обіцянок; лише збудовані сторінки."""
+def _llms_base_parts():
+    """Заголовок, опис і розділи-посилання (лише збудовані сторінки) — спільне для llms.txt і llms-full.txt."""
     parts = ["# PlutusToys", "",
              "> Інтернет-магазин дитячих іграшок в Україні: конструктори, ляльки, машинки, розвиваючі та творчі набори. Мова сайту — українська.", ""]
     for title, items in LLMS_SECTIONS:
         lines = [f"- [{label}]({SITE_URL}/{f})" for f, label in items if os.path.exists(os.path.join(OUT, f))]
         if lines:
             parts += [f"## {title}", ""] + lines + [""]
+    return parts
+
+
+def write_llms():
+    """/llms.txt — короткий опис сайту для ШІ-пошуку (SEO 23.11): хто ми й куди дивитись. Без цін, без обіцянок; лише збудовані сторінки."""
+    parts = _llms_base_parts()
     if os.path.exists(os.path.join(OUT, "about.html")):
         parts += ["## Коротко про умови", ""] + [f"- {f}" for f in LLMS_FACTS] + [""]
+    if os.path.exists(os.path.join(OUT, "llms-full.txt")):
+        parts += ["## Повна версія", "", f"- [Повна версія для ШІ: питання й відповіді, умови доставки, оплати й повернення]({SITE_URL}/llms-full.txt)", ""]
     _write("llms.txt", chr(10).join(parts))
+
+
+def _html_to_plain(h):
+    """Фрагмент HTML сторінки умов → простий текст (заголовки ###, списки «- »); жодного окремого тексту — той самий, що на сторінці."""
+    h = re.sub(r"<h1>.*?</h1>", "", h, flags=re.S).replace("\r", " ").replace("\n", " ")
+    h = re.sub(r"<h2>(.*?)</h2>", lambda m: "\n#### " + m.group(1) + "\n", h, flags=re.S)
+    h = h.replace("<li>", "- ")
+    h = re.sub(r"</(?:p|ul|ol)>|<br\s*/?>", "\n\n", h)
+    h = h.replace("</li>", "\n")
+    h = html.unescape(re.sub(r"<[^>]+>", "", h))
+    h = re.sub(r"[ \t]*\n[ \t]*", "\n", h)
+    return re.sub(r"\n{3,}", "\n\n", h).strip()
+
+
+def _page_indexable(fname):
+    """Сторінка збудована й не noindex (FAQ прихованих категорій у файл для ШІ не потрапляє)."""
+    path = os.path.join(OUT, fname)
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return 'content="noindex' not in fh.read(6000)
+
+
+def write_llms_full():
+    """/llms-full.txt (SEO 17.12): ті самі розділи, що в llms.txt + питання-відповіді категорій (category_seo.json) і розділів каталогу (group_faq.json)
+    + умови доставки, оплати й повернення. Усе береться з тих самих даних і текстів, що рендеряться на сайті, тож розходжень немає; лише збудовані видимі сторінки."""
+    parts = _llms_base_parts()
+    parts += ["## Умови доставки, оплати й повернення", ""]
+    for label, f, body in (("Доставка й оплата", "delivery.html", _DELIVERY), ("Повернення й обмін", "returns.html", _RETURNS)):
+        if os.path.exists(os.path.join(OUT, f)):
+            parts += [f"### {label}", "", f"Сторінка: {SITE_URL}/{f}", "", _html_to_plain(body), ""]
+    cats = [(v["h1"], slug, v["faq"]) for slug, v in _CATEGORY_SEO.items() if _page_indexable(f"category-{slug}.html")]
+    if cats:
+        parts += ["## Питання й відповіді за категоріями", ""]
+        for h1, slug, faq in sorted(cats):
+            parts += [f"### {h1}", "", f"Сторінка: {SITE_URL}/category-{slug}.html", ""]
+            for q, a in faq:
+                parts += [f"**{q}**", a, ""]
+    disp = {g["file"][:-5]: g["display"] for g in SITE_GROUPS}
+    grps = [(disp.get(k, k), k, faq) for k, faq in _GROUP_FAQ.items() if _page_indexable(f"{k}.html")]
+    if grps:
+        parts += ["## Питання й відповіді за розділами каталогу", ""]
+        for name, k, faq in sorted(grps):
+            parts += [f"### {name}", "", f"Сторінка: {SITE_URL}/{k}.html", ""]
+            for q, a in faq:
+                parts += [f"**{q}**", a, ""]
+    _write("llms-full.txt", chr(10).join(parts))
 
 
 if __name__ == "__main__":

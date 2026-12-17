@@ -96,7 +96,7 @@ chk("не-група/None не падає", bs._group_faq_html("catalog.html") =
 # ── інтеграція: write_groups ──
 written = {}
 bs._write = lambda fname, content: written.__setitem__(fname, content)
-bs.grid = lambda prods, eager_n=0, badge=False: '<div class="grid">G</div>'
+bs.grid = lambda prods, eager_n=0, badge=False, buy=False: '<div class="grid">G</div>'
 bs._CATEGORY_TEXTS = {}
 bs._CATEGORY_SEO = {}
 bs._CATEGORY_RU_ALT = {}

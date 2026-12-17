@@ -40,7 +40,7 @@ def render(**kw):
 h0 = render()
 chk("без picks: секції немає, кошик як був", "cart-empty-picks" not in h0 and 'id="cart-body"' in h0)
 orig = bs.grid
-bs.grid = lambda prods, eager_n=0, badge=False: '<div class="grid">MARK-' + ",".join(str(p["id"]) for p in prods) + "</div>"
+bs.grid = lambda prods, eager_n=0, badge=False, buy=False: '<div class="grid">MARK-' + ",".join(str(p["id"]) for p in prods) + "</div>"
 try:
     h1 = render(picks=[{"id": "111"}, {"id": "222"}])
 finally:

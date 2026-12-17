@@ -41,7 +41,7 @@ chk("сторінка noindex", re.search(r'<meta name="robots" content="[^"]*no
 chk("сторінка має <base> (відносні посилання працюють на глибоких адресах)", "<base " in h0)
 
 orig_grid = bs.grid
-bs.grid = lambda prods, eager_n=0, badge=False: '<div class="grid">MARK-' + ",".join(str(p["id"]) for p in prods) + "</div>"
+bs.grid = lambda prods, eager_n=0, badge=False, buy=False: '<div class="grid">MARK-' + ",".join(str(p["id"]) for p in prods) + "</div>"
 try:
     h1 = render(picks=[{"id": "111"}, {"id": "222"}], cats=[("category-skvishi.html", "Сквіші"), ("category-x.html", 'A<b>"&')])
 finally:
@@ -50,7 +50,7 @@ chk("з picks: секція «Популярне зараз» із сіткою 
 chk("з cats: рядок розділів, посилання відносні й не вказують на чужі домени", 'class="err-cats"' in h1 and 'href="category-skvishi.html">Сквіші</a>' in h1 and "http" not in re.search(r'class="err-cats".*?</nav>', h1, re.S).group(0))
 chk("з cats: значення екрановані (немає сирого <b>)", "<b>" not in re.search(r'class="err-cats".*?</nav>', h1, re.S).group(0) and "&lt;b&gt;" in h1)
 chk("секції після повідомлення, не перед ним", h1.index("Такої сторінки немає") < h1.index("err-picks") < h1.index("err-cats"))
-chk("з picks, але без cats — лише картки", "err-cats" not in (lambda: (setattr(bs, "grid", lambda p, eager_n=0, badge=False: "G"), render(picks=[{"id": "1"}]), setattr(bs, "grid", orig_grid))[1])())
+chk("з picks, але без cats — лише картки", "err-cats" not in (lambda: (setattr(bs, "grid", lambda p, eager_n=0, badge=False, buy=False: "G"), render(picks=[{"id": "1"}]), setattr(bs, "grid", orig_grid))[1])())
 
 src = (HERE / "site" / "build_site.py").read_text(encoding="utf-8").replace("\r\n", "\n")
 m = re.search(r"\n    write_404\(picks=([^\n]*), cats=([^\n]*)\)\n", src)

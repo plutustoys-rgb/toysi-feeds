@@ -3,8 +3,8 @@
 """test_rt_cancel_react.py — автореакція на скасування покупцем ПІСЛЯ оформлення RoyalToys (рішення власника 18.12.2026).
 Офлайн: тимчасова БД, підміна НП/EVA/Prom. Усі дані СИНТЕТИЧНІ (публічний репозиторій).
 Інваріанти: (1) НП «створена, не передана» (код 1) → ТТН видаляється, rt_state→manual, алерт buyer_cancel_reacted з текстом менеджеру, «З балансу»/ретрай НЕ виконуються;
-(2) НП код 2 (вже видалена) → без повторного видалення, стан manual; (3) посилка вже в НП (інший код) → НІЧОГО не видаляємо, стан rt_ordered, алерт np_moving;
-(4) НП недоступна → не видаляємо, стан rt_ordered, алерт np_unknown, повтор; (5) видалення не вдалось/брама закрита → стан rt_ordered, алерт delete_failed;
+(2) НП код 2 (вже видалена) → без повторного видалення, стан manual; (3) посилка вже в НП (інший код) → НІЧОГО не видаляємо, стан rt_ordered; (4) НП недоступна → не видаляємо, повтор; (5) видалення не вдалось/брама закрита → стан rt_ordered, повтор;
+(3-5) власник 18.12: успіх — ⚪ звіт (не в Telegram); невдача — тихий ⚪ перші 2 цикли, справжній 🟠 алерт лише на 3-му невдалому циклі поспіль;
 (6) повторний цикл після manual — замовлення вже не в черзі, нових видалень нема; (7) RT_CANCEL_REACT=0 → стара поведінка (алерт eva_cancelled, ТТН не чіпаємо);
 (8) без rt_ttn_ref → стара поведінка; (9) Prom canceled → те саме; (10) НЕ скасоване покупцем → жодної реакції."""
 import os
@@ -118,24 +118,57 @@ d = D(np_code="2", np_status="Видалено")
 run(e2, d)
 chk("(2) НП код 2: повторне видалення НЕ викликається, стан manual, алерт reacted", d.deleted == [] and "delete_ttn" not in d.calls and get(e2)["rt_state"] == "manual" and keys() == ["buyer_cancel_reacted"])
 
-# (3) посилка вже в НП
+# (3)(4)(5) невдачі: перші 2 цикли — тихий ⚪ buyer_cancel_try, на 3-му — 🟠 з власним ключем; успіх — лише ⚪ buyer_cancel_reacted
+def three_cycles(iid, d):
+    out = []
+    for _ in range(3):
+        run(iid, d)
+        out.append(keys())
+    return out
+
+
 e3 = mk("R3", ttn="20450000000013", ref="ref-r3")
 d = D(np_code="5", np_status="Прибув на відділення")
-run(e3, d)
-chk("(3) посилка вже в НП (код 5): ТТН НЕ видаляється, стан rt_ordered, алерт np_moving", d.deleted == [] and "delete_ttn" not in d.calls and get(e3)["rt_state"] == "rt_ordered" and keys() == ["buyer_cancel_np_moving"])
+c3 = three_cycles(e3, d)
+chk("(3) посилка вже в НП (код 5): ТТН НЕ видаляється, стан rt_ordered; цикли 1-2 тихі ⚪, цикл 3 — 🟠 np_moving", d.deleted == [] and "delete_ttn" not in d.calls and get(e3)["rt_state"] == "rt_ordered"
+    and c3 == [["buyer_cancel_try"], ["buyer_cancel_try"], ["buyer_cancel_np_moving"]])
 
-# (4) НП недоступна
 e4 = mk("R4", ttn="20450000000014", ref="ref-r4")
 d = D(np_boom=True)
-run(e4, d)
-chk("(4) НП недоступна: не видаляємо, стан rt_ordered, алерт np_unknown (повтор наступного циклу)", d.deleted == [] and get(e4)["rt_state"] == "rt_ordered" and keys() == ["buyer_cancel_np_unknown"])
+c4 = three_cycles(e4, d)
+chk("(4) НП недоступна: не видаляємо, стан rt_ordered; ⚪,⚪,🟠 np_unknown", d.deleted == [] and get(e4)["rt_state"] == "rt_ordered" and c4 == [["buyer_cancel_try"], ["buyer_cancel_try"], ["buyer_cancel_np_unknown"]])
 
-# (5) видалення не вдалось (False / виняток)
 for tag, mode in (("R5", False), ("R5B", "raise")):
     e5 = mk(tag, ttn="2045000000002" + ("5" if tag == "R5" else "6"), ref="ref-" + tag.lower())
     d = D(delete_ok=mode)
-    run(e5, d)
-    chk(f"(5) видалення не вдалось ({mode!r}): стан rt_ordered, алерт delete_failed, manual не виставлено", get(e5)["rt_state"] == "rt_ordered" and keys() == ["buyer_cancel_delete_failed"])
+    c5 = three_cycles(e5, d)
+    chk(f"(5) видалення не вдалось ({mode!r}): стан rt_ordered, manual не виставлено; ⚪,⚪,🟠 delete_failed", get(e5)["rt_state"] == "rt_ordered" and c5 == [["buyer_cancel_try"], ["buyer_cancel_try"], ["buyer_cancel_delete_failed"]])
+
+# невдача → успіх на наступному циклі: лічильник не заважає, 🟠 не було, у кінці лише ⚪ reacted
+e5c = mk("R5C", ttn="20450000000027", ref="ref-r5c")
+d = D(delete_ok=False)
+run(e5c, d)
+d.delete_ok = True
+run(e5c, d)
+chk("(5c) перша спроба невдала, друга вдала: manual, ТТН видалена, 🟠 не було (лише ⚪ try, ⚪ reacted)", get(e5c)["rt_state"] == "manual" and d.deleted == ["ref-r5c"] and keys() == ["buyer_cancel_reacted"])
+
+chk("маркер ⚪: buyer_cancel_reacted і buyer_cancel_try у INFO_ALERT_KEYS (у Telegram не йдуть); ключі 🟠-невдач — ні",
+    "buyer_cancel_reacted" in rr.INFO_ALERT_KEYS and "buyer_cancel_try" in rr.INFO_ALERT_KEYS and not any(k in rr.INFO_ALERT_KEYS for k in ("buyer_cancel_np_moving", "buyer_cancel_np_unknown", "buyer_cancel_delete_failed")))
+
+# лічильник не пишеться (БД locked) → fail-loud: 🟠 одразу, а не тиха нескінченна ⚪
+e5d = mk("R5D", ttn="20450000000028", ref="ref-r5d")
+_orig_set = orders_db.set_rt_state
+
+
+def _boom(*a, **k):
+    raise RuntimeError("database is locked")
+
+
+orders_db.set_rt_state = _boom
+d = D(np_boom=True)
+run(e5d, d)
+orders_db.set_rt_state = _orig_set
+chk("(5d) лічильник спроб не записується (збій БД): 🟠 np_unknown одразу (fail-loud), не нескінченне тихе ⚪", keys() == ["buyer_cancel_np_unknown"])
 
 # (7) вимкнено RT_CANCEL_REACT=0 → стара поведінка
 os.environ["RT_CANCEL_REACT"] = "0"

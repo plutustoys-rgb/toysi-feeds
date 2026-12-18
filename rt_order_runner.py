@@ -411,6 +411,63 @@ def _prom_wait_mark(conn, oid: str, order: dict) -> None:
         print(f"[rt_runner] {oid}: позначку очікування статусу Prom не записано ({type(e).__name__})", file=sys.stderr)
 
 
+def cancel_react_enabled() -> bool:
+    """Автореакція на скасування покупцем ПІСЛЯ оформлення (рішення власника 18.12.2026). Вимкнути: RT_CANCEL_REACT=0."""
+    return os.environ.get("RT_CANCEL_REACT", "1") != "0"
+
+
+NP_STATUS_NOT_HANDED = "1"      # НП: «Відправник самостійно створив накладну, але ще не надав до відправки»
+NP_STATUS_DELETED = "2"         # НП: «Видалено»
+CANCEL_REACT_NOTE = "buyer_cancelled_after_rt_order: ТТН видалено, скасування в RoyalToys — менеджер"
+
+
+def _react_applies(order: dict) -> bool:
+    """Чи візьме react_buyer_cancelled це замовлення (тоді воно саме шле алерт — звичайний «потрібне рішення» не дублюємо)."""
+    return bool(order.get("rt_state") == "rt_ordered" and order.get("toysi_ttn") and order.get("rt_ttn_ref") and cancel_react_enabled())
+
+
+def react_buyer_cancelled(conn, d, order: dict, rep: dict, label: str) -> bool:
+    """Покупець скасував замовлення ПІСЛЯ того, як ми оформили RoyalToys + створили ТТН (інцидент EVA 17.12.2026: ТТН і оплата з балансу RT пройшли, а покупець
+    скасував пізніше — посилка могла піти покупцю, який відмовиться, і повернення оплатили б ми). Єдина безпечна автодія: ВИДАЛИТИ НЕпередану в НП ТТН
+    (живий статус НП == «створена, не передана»), щоб посилку скасованого замовлення НП не прийняла; далі rt_state→manual (раннер більше не чіпає), 🟠 алерт із
+    готовим текстом менеджеру RoyalToys (скасувати замовлення й повернути суму на баланс; сам текст менеджеру НЕ шлемо — його показують власнику).
+    Якщо посилка вже в НП (будь-який інший статус), статус невідомий чи видалення не вдалось — НІЧОГО не видаляємо, лише алерт «потрібне рішення».
+    Повертає True, якщо ТТН вилучена з обігу (видалена зараз або вже була видалена)."""
+    import orders_db
+    oid = order["internal_order_id"]
+    ttn, ref, rt_ref = order.get("toysi_ttn"), order.get("rt_ttn_ref"), order.get("rt_order_ref") or "(номер не відомий)"
+    if not _react_applies(order):
+        return False
+    try:
+        st = d.tracking(ttn)
+    except Exception as e:  # noqa: BLE001
+        print(f"[rt_runner] {oid}: статус ТТН у НП не прочитано ({type(e).__name__}) — автовидалення відкладено", file=sys.stderr)
+        _alert(oid, "buyer_cancel_np_unknown", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), але статус ТТН у НП не прочитано — автовидалення відкладено, повторю наступного циклу; якщо НП недоступна довго — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys")
+        return False
+    code = str((st or {}).get("status_code") or "")
+    sum_txt = f"{order.get('rt_total'):g} грн" if isinstance(order.get("rt_total"), (int, float)) else "суму замовлення"
+    if code not in (NP_STATUS_NOT_HANDED, NP_STATUS_DELETED):
+        _alert(oid, "buyer_cancel_np_moving", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), але посилка вже в НП (статус «{(st or {}).get('status') or 'невідомий'}») — ТТН НЕ видаляю; потрібне рішення: зупинити/повернути посилку, скасувати замовлення в RoyalToys, повернути {sum_txt}")
+        rep["actions"].append(f"{label}: скасоване покупцем, але ТТН уже в НП (код {code or '?'}) — автовидалення не виконано")
+        return False
+    if code == NP_STATUS_NOT_HANDED:
+        try:
+            ok = d.delete_ttn(ref)
+        except Exception as e:  # noqa: BLE001
+            ok, _e = False, f"{type(e).__name__}: {str(e)[:200]}"
+            print(f"[rt_runner] {oid}: видалення ТТН {ttn} у НП не вдалось: {_e}", file=sys.stderr)
+        if not ok:
+            _alert(oid, "buyer_cancel_delete_failed", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), автовидалення ТТН НЕ вдалось — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys; повторю наступного циклу")
+            rep["actions"].append(f"{label}: скасоване покупцем, автовидалення ТТН не вдалось — повтор")
+            return False
+        rep["actions"].append(f"{label}: скасоване покупцем — ТТН {ttn} видалено в НП")
+    if orders_db.claim_rt_state(conn, oid, "rt_ordered", "manual"):
+        orders_db.set_rt_state(conn, oid, rt_error=CANCEL_REACT_NOTE)
+        conn.commit()
+    _alert(oid, "buyer_cancel_reacted", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення — ТТН {ttn} видалена в НП, посилка не піде. Замовлення RoyalToys {rt_ref} ({sum_txt}) треба скасувати у менеджера і повернути суму на баланс. Текст менеджеру: «Добрий день! Замовлення {rt_ref} (ТТН {ttn}) скасував покупець. Будь ласка, скасуйте замовлення, не відправляйте посилку і поверніть {sum_txt} на наш баланс. Підтвердьте, будь ласка.» (покажіть власнику, надсилати лише за його словом)")
+    return True
+
+
 def _prom_live(d, oid: str, order: dict, rep: dict) -> str:
     """Живий статус Prom безпосередньо ПЕРЕД незворотною дією (аудит #2013 Б2): 'ok' — можна; 'unknown' — статус невідомий/API недоступний → НЕ виконуємо (лише лог, повтор наступного циклу); 'canceled' — покупець скасував →
     стоп + 🟠 алерт «потрібне ручне скасування ТТН/резерву» (автоскасування ТТН/резерву НЕ робимо)."""
@@ -420,7 +477,8 @@ def _prom_live(d, oid: str, order: dict, rep: dict) -> str:
         rep["actions"].append("Prom: живий статус невідомий — крок відкладено на наступний цикл")
         return "unknown"
     if st == "canceled":
-        _alert(oid, "prom_cancelled", f"покупець скасував замовлення на Prom (RT {order.get('rt_order_ref')}, ТТН {order.get('toysi_ttn')}) — потрібне РУЧНЕ скасування ТТН НП і резерву/замовлення RoyalToys (автоскасування не робимо); «З балансу» і ЕН у Prom зупинено; кошти покупцю повертає Prom")
+        if not _react_applies(order):
+            _alert(oid, "prom_cancelled", f"покупець скасував замовлення на Prom (RT {order.get('rt_order_ref')}, ТТН {order.get('toysi_ttn')}) — потрібне РУЧНЕ скасування ТТН НП і резерву/замовлення RoyalToys (автоскасування не робимо); «З балансу» і ЕН у Prom зупинено; кошти покупцю повертає Prom")
         rep["actions"].append("Prom: замовлення скасоване покупцем — «З балансу»/ЕН зупинено, потрібне ручне скасування ТТН/резерву")
         return "canceled"
     return "ok"
@@ -449,7 +507,9 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
             if apply and order.get("platform") == "eva":
                 _cancelled = hasattr(d, "eva_cancelled_live") and d.eva_cancelled_live(order)
                 if _cancelled:
-                    _alert(oid, "eva_cancelled", f"покупець скасував замовлення на EVA ПІСЛЯ нашого оформлення (RT {order.get('rt_order_ref')}, ТТН {order.get('toysi_ttn')}) — потрібне рішення: зупинити/повернути посилку, відмова від резерву/відвантаження в RoyalToys; кошти покупцю повертає EVA (не LiqPay)")
+                    _react_done = state == "rt_ordered" and react_buyer_cancelled(conn, d, order, rep, "EVA")
+                    if not _react_done and not _react_applies(order):
+                        _alert(oid, "eva_cancelled", f"покупець скасував замовлення на EVA ПІСЛЯ нашого оформлення (RT {order.get('rt_order_ref')}, ТТН {order.get('toysi_ttn')}) — потрібне рішення: зупинити/повернути посилку, відмова від резерву/відвантаження в RoyalToys; кошти покупцю повертає EVA (не LiqPay)")
                     rep["actions"].append("EVA: замовлення скасоване покупцем — «З балансу»/ретрай ТТН пропущено")
                     return rep                  # скасоване покупцем: НЕ підтверджуємо «З балансу» (гроші на скасоване не йдуть)
                 elif not order.get("eva_ttn_pushed_at") and hasattr(d, "eva_accept_and_push_ttn") and (not auto_confirm_enabled() or order.get("rt_confirmed_at")):
@@ -463,6 +523,8 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                 if state == "rt_ordered" or _need:      # скасування — щоциклу в rt_ordered (log-only при невідомому статусі); перед «З балансу»/ЕН (shipped теж) — СУВОРО (Б2): невідомо → крок не виконуємо
                     _lv = _prom_live(d, oid, order, rep)
                     if _lv == "canceled":
+                        if state == "rt_ordered":
+                            react_buyer_cancelled(conn, d, order, rep, "Prom")
                         return rep              # скасоване покупцем: НЕ підтверджуємо «З балансу», ЕН не передаємо; алерт «ручне скасування ТТН/резерву» вже надіслано
                     _prom_hold = (_lv == "unknown") and _need
                 if not _prom_hold and not order.get("prom_ttn_pushed_at") and hasattr(d, "prom_accept_and_push_ttn") and (not auto_confirm_enabled() or order.get("rt_confirmed_at")):
@@ -796,6 +858,10 @@ class _Deps:
     def create_ttn(self, ttn_order):
         import np_ttn
         return np_ttn.create_ttn(np_ttn.with_supplier_dims(ttn_order), apply=True)
+
+    def delete_ttn(self, ref):
+        import np_ttn
+        return np_ttn.delete_ttn(ref, apply=True)       # ворота NP_TTN_APPLY=1 всередині; False = брама закрита
 
     def save_marking(self, ref, path):
         import np_ttn

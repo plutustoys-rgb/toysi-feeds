@@ -4986,6 +4986,8 @@ GIFT_PAGES = (
     ("podarunok-na-8-rokiv", "Подарунок дитині на 8 років", "На 8 років", {"age": (6, 8)}),
     ("podarunok-na-9-rokiv", "Подарунок дитині на 9 років", "На 9 років", {"age": (7, 9)}),
     ("podarunok-na-10-rokiv", "Подарунок дитині на 10 років", "На 10 років", {"age": (7, 10)}),
+    ("podarunok-na-11-rokiv", "Подарунок дитині на 11 років", "На 11 років", {"teen": True, "distinct_from": ("podarunok-na-10-rokiv",)}),   # SEO 18.12 (слово власника): добір за категоріями (GIFT_TEEN_CATS), не за віком у картці
+    ("podarunok-na-12-rokiv", "Подарунок дитині на 12 років", "На 12 років", {"teen": True, "distinct_from": ("podarunok-na-10-rokiv", "podarunok-na-11-rokiv")}),
 )
 GIFT_PAGE_FILES = frozenset(f"{s}.html" for s, _h, _l, _r in GIFT_PAGES) | {GIFT_HUB_FILE}
 GIFT_CHIP_NOTICE = '<p class="sale-lead">Подарунки до дня святого Миколая і на Новий рік: добірка товарів у наявності, у назві яких є новорічна чи зимова тематика.</p><p class="sale-lead">Подарунки за віком і бюджетом: <a href="podarunky.html">усі добірки</a>.</p>'   # на сторінці чипа «Миколай і Новий рік» (SEO 15.11): посилання на хаб
@@ -5110,6 +5112,43 @@ GIFT_SEX_CATS = {
 GIFT_SEX_NAME_NOT = {
     "myk_not_f": re.compile(r"барбі|barbie|принцес|єдиноріг|\bфе[яї]|русалк|\blol\b|l\.\s?o\.\s?l|my little pony|поні|hello kitty|холодне серце|ельз|рапунцел|monster high|мінні|леді|для\s+дівч|дівчат|дівчин|unicorn|frozen|\bкраси\b|спальня", re.I),
 }
+
+
+# «На 11/12 років» (слово власника 18.12 через SEO: «майже весь каталог — іграшки для підлітків»): вік добираємо за ЗАГАЛЬНИМ знанням — білий список категорій каталогу (вибір SEO),
+# а не лише за віком у картці; це добірка ідей за категоріями, а не твердження про вік конкретного товару. На рівні картки відсікаємо: явний малий вік (≤ 3: «0+»…«3+», «від N міс»),
+# «для малюків», явну верхню межу віку < 10 («3–5 років», «до 6 років»), пазли без кількості елементів у назві або < 300 елементів.
+GIFT_TEEN_CATS = frozenset(_cat_key(c) for c in (
+    "Настільні ігри", "Економічні", "Логічні", "Головоломки", "Наукові ігри", "Набори для фокусів",
+    "Металеві моделі", "Незвичайні конструктори", "Конструктори типу Лего", "Магнітні конструктори", "Металеві конструктори",
+    "Пазли Trefl", "Пазли Castorland", "Інші пазли",
+    "Алмазна мозаїка", "Гравюри і карбування", "Набори для вишивання, в'язання, плетіння", "Бісер і намистини",
+    "Машинки РУ", "Літаки і вертольоти РУ",
+    "Скейти і пеніборди", "Ролики", "Самокати двоколісні", "Теніс і бадмінтон", "Футбол", "Баскетбол і волейбол", "Дартс", "Бокс", "Фризбі",
+    "Спіннери", "Бейблейд", "Іграшки антистрес", "Сквіші", "Лизуни, слайми та жуйки для рук", "Дитячі гаджети", "Рації і біноклі"))
+GIFT_TEEN_PUZZLE_CATS = frozenset(_cat_key(c) for c in ("Пазли Trefl", "Пазли Castorland", "Інші пазли"))
+GIFT_TEEN_PUZZLE_MIN = 300
+_GIFT_TEEN_UP_RANGE_RX = re.compile(r"(\d{1,2})\s*[-–]\s*(\d{1,2})\s*(?:-х\s*)?(?:рок|років|лет)", re.I)
+_GIFT_TEEN_UP_DO_RX = re.compile(r"(?<![\d])до\s*(\d{1,2})\s*(?:-х\s*)?(?:рок|років|лет)", re.I)
+_GIFT_TEEN_BABY_RX = re.compile(r"для\s+малюк|малюкам|освіжувач", re.I)   # «освіжувач повітря» у категорії «Іграшки антистрес» — не подарунок-іграшка (аудит #2887)
+_GIFT_TEEN_PCS_RX = re.compile(r"(\d{2,5})\s*(?:ел\b|ел\.|елем|шт|деталей|pcs|pieces|pc\b)", re.I)
+
+
+def _gift_teen_ok(p, a):
+    """Картка придатна для добірки «на 11/12 років» (a — мінімальний вік з опису або None). Категорію перевіряє виклик (GIFT_TEEN_CATS)."""
+    name = p.get("name") or ""
+    desc = re.sub(r"<[^>]+>", " ", html.unescape(p.get("desc") or ""))
+    if a is not None and a <= 3:
+        return False
+    txt = name + " " + desc
+    if _GIFT_TEEN_BABY_RX.search(txt):
+        return False
+    if any(int(m.group(2)) < 10 for m in _GIFT_TEEN_UP_RANGE_RX.finditer(txt)) or any(int(m.group(1)) < 10 for m in _GIFT_TEEN_UP_DO_RX.finditer(txt)):
+        return False
+    if _cat_key(p.get("category")) in GIFT_TEEN_PUZZLE_CATS:
+        m = _GIFT_TEEN_PCS_RX.search(name)
+        if not m or int(m.group(1)) < GIFT_TEEN_PUZZLE_MIN:
+            return False
+    return True
 
 
 def _gift_sex(p):
@@ -5273,6 +5312,8 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
     cand = []
     for p, a in pool:
         if "pmax" in rule and not (rule.get("pmin", 0) <= p["price"] <= rule["pmax"]):
+            continue
+        if rule.get("teen") and (_cat_key(p.get("category")) not in GIFT_TEEN_CATS or not _gift_teen_ok(p, a)):   # SEO 18.12: на 11/12 років — білий список категорій + відсікання карток
             continue
         if "age" in rule:
             if a is None or not (rule["age"][0] <= a <= rule["age"][1]) or (price_cap and p["price"] > GIFT_AGE_PRICE_MAX):
@@ -5647,6 +5688,8 @@ PORADY_FOR_GIFT = {
     "podarunok-na-5-rokiv": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-na-7-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-10-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "podarunok-na-11-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
+    "podarunok-na-12-rokiv": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru"),
 }   # зворотно: на які сторінки подарунків веде стаття (лише побудовані); статті лінкують і одна одну («Інші поради»)
 
 
@@ -7269,7 +7312,8 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                      ("podarunok-na-1-rik.html", "Подарунок на 1 рік"), ("podarunok-na-2-roky.html", "Подарунок на 2 роки"), ("podarunok-na-3-roky.html", "Подарунок на 3 роки"),
                                      ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),
                                      ("podarunok-na-7-rokiv.html", "Подарунок на 7 років"), ("podarunok-na-8-rokiv.html", "Подарунок на 8 років"), ("podarunok-na-9-rokiv.html", "Подарунок на 9 років"),
-                                     ("podarunok-na-10-rokiv.html", "Подарунок на 10 років")]),
+                                     ("podarunok-na-10-rokiv.html", "Подарунок на 10 років"),
+                                     ("podarunok-na-11-rokiv.html", "Подарунок на 11 років"), ("podarunok-na-12-rokiv.html", "Подарунок на 12 років")]),
     ("Добірки за категорією і ціною", [("konstruktor-do-500-hrn.html", "Конструктори до 500 грн"), ("miaka-ihrashka-do-300-hrn.html", "М'які іграшки до 300 грн"),
                                        ("metaleva-mashynka-do-300-hrn.html", "Металеві машинки до 300 грн"), ("lialka-do-500-hrn.html", "Ляльки до 500 грн"),
                                        ("antystres-do-100-hrn.html", "Антистрес іграшки до 100 грн"), ("kartyny-za-nomeramy-dlia-ditei.html", "Картини за номерами для дітей"),

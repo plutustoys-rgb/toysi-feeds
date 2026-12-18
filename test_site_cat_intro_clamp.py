@@ -53,7 +53,10 @@ function mkBox(paras, alt){
     appendChild(b){ kids.push(b); } };
 }
 let boxes=[]; const ready=[]; const events=[];
-const doc={addEventListener(t,f){ if(t==="DOMContentLoaded") ready.push(f); }, getElementById(){return null}, querySelector(sel){ return sel===".cat-intro" ? (boxes[0]||null) : null; },
+const doc={addEventListener(t,f){ if(t==="DOMContentLoaded") ready.push(f); }, getElementById(){return null}, querySelector(sel){
+    if(scen.gift){ if(sel===".cat-intro") return null; if(sel==='#gift-list[data-list="gift_page"]') return {}; if(sel===".gift-intro") return (boxes[0]||null); return null; }
+    if(scen.giftOther){ return null; }   // бренд-/добірки-сторінки: #gift-list[data-list="gift_page"] нема
+    return sel===".cat-intro" ? (boxes[0]||null) : null; },
   querySelectorAll(){return []}, body:{addEventListener(){}},
   createElement(tag){ const h={}; const e={tag, className:"", textContent:"", attrs:{}, h, type:"", addEventListener(t,f){ (h[t]=h[t]||[]).push(f); }, setAttribute(k,v){ e.attrs[k]=v; }}; return e; }};
 const win={PT_ANALYTICS:{ga4:true}, gtag:function(){ events.push(Array.prototype.slice.call(arguments)); }, matchMedia: scen.noMatchMedia ? undefined : function(q){ return {matches: scen.mobile}; }};
@@ -74,6 +77,7 @@ if(box){
     out.evAfterOpen=events.filter(e=>e[0]==="event"&&e[1]==="cat_intro_expand").map(e=>e[2]);
     (btn.h.click||[]).forEach(f=>f()); out.open2=box.classList.contains("open"); out.label2=btn.textContent;
     out.evAfterClose=events.filter(e=>e[0]==="event"&&e[1]==="cat_intro_expand").length;
+    out.evGift=events.filter(e=>e[0]==="event"&&e[1]==="gift_intro_expand").map(e=>e[2]); out.evCatInGift=events.filter(e=>e[0]==="event"&&e[1]==="cat_intro_expand").length;
   }
   ready.forEach(f=>{ try{ f(); }catch(e){} }); out.buttonsAfterRerun=box.kids.length;   // повторний DOMContentLoaded не дублює кнопку
 }
@@ -110,6 +114,15 @@ console.log(JSON.stringify(out));
     chk("[mobile, короткий текст <220] нічого не змінюється", o is not None and o["clamped"] is False and o["buttons"] == 0)
     o = run({"mobile": True, "paras": ["Короткий вступ."], "alt": True})
     chk("[mobile, «Також шукають» не рахується в довжину] короткий вступ + alt — не згортається", o is not None and o["clamped"] is False)
+    o = run({"mobile": True, "paras": LONG, "alt": False, "gift": True})
+    chk("[сторінка подарунків, mobile] .gift-intro згортається тим самим кодом: кнопка, 2 абзаци позначено, текст у DOM цілий", o is not None and o["err"] == 0 and o["clamped"] is True and o["buttons"] == 1 and o["pMarked"] == 2 and o["textIntact"].count("|") == 1 and o["label0"] == "Читати далі" and o["aria0"] == "false")
+    chk("[сторінка подарунків] клік розгортає й шле gift_intro_expand (не cat_intro_expand) без PII", o is not None and o["open1"] is True and o["label1"] == "Згорнути" and len(o["evGift"]) == 1 and o["evGift"][0] == {"page_path": "/category-skvishi.html"} and o["evCatInGift"] == 0)
+    o = run({"mobile": False, "paras": LONG, "alt": False, "gift": True})
+    chk("[сторінка подарунків, широкий екран] нічого не змінюється", o is not None and o["clamped"] is False and o["buttons"] == 0 and o["pMarked"] == 0)
+    o = run({"mobile": True, "paras": ["Короткий вступ подарунків."], "alt": False, "gift": True})
+    chk("[сторінка подарунків, короткий текст] нічого не змінюється", o is not None and o["clamped"] is False and o["buttons"] == 0)
+    o = run({"mobile": True, "paras": LONG, "alt": False, "giftOther": True})
+    chk("[бренд-/добірки-сторінка з .gift-intro, але без data-list=gift_page] не чіпаємо", o is not None and o["err"] == 0 and o["buttons"] == 0 and o["clamped"] is False)
     o = run({"noMatchMedia": True, "paras": LONG, "alt": False})
     chk("[без matchMedia] нічого не змінюється, без винятків", o is not None and o["clamped"] is False and o["err"] == 0)
     o = run({"mobile": True, "paras": LONG, "alt": False, "noBox": True})

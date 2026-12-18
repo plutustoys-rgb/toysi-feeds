@@ -5127,7 +5127,7 @@ GIFT_TEEN_PUZZLE_CATS = frozenset(_cat_key(c) for c in ("Пазли Trefl", "П�
 GIFT_TEEN_PUZZLE_MIN = 300
 _GIFT_TEEN_UP_RANGE_RX = re.compile(r"(\d{1,2})\s*[-–]\s*(\d{1,2})\s*(?:-х\s*)?(?:рок|років|лет)", re.I)
 _GIFT_TEEN_UP_DO_RX = re.compile(r"(?<![\d])до\s*(\d{1,2})\s*(?:-х\s*)?(?:рок|років|лет)", re.I)
-_GIFT_TEEN_BABY_RX = re.compile(r"для\s+малюк|малюкам", re.I)
+_GIFT_TEEN_BABY_RX = re.compile(r"для\s+малюк|малюкам|освіжувач", re.I)   # «освіжувач повітря» у категорії «Іграшки антистрес» — не подарунок-іграшка (аудит #2887)
 _GIFT_TEEN_PCS_RX = re.compile(r"(\d{2,5})\s*(?:ел\b|ел\.|елем|шт|деталей|pcs|pieces|pc\b)", re.I)
 
 

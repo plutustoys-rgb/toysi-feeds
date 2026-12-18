@@ -47,8 +47,8 @@ def fake_post(url, **kw):
         return Resp(200, bad_json=True)
 pcp.requests.post = fake_post
 
-def reset():
-    pcp._NET_FAIL_STREAK = 0; pcp._NET_ABORTED = False; pcp._RUN_DEADLINE = None; calls.clear()
+def reset(active=True):
+    pcp._NET_BREAKER_ACTIVE = active; pcp._NET_FAIL_STREAK = 0; pcp._NET_ABORTED = False; pcp._RUN_DEADLINE = None; calls.clear()
 
 N = pcp.NET_FAIL_ABORT
 reset(); mode["v"] = "down"
@@ -87,6 +87,10 @@ check("5: пошук і «Дивись також» — одна серія", pc
 
 reset(); pcp._RUN_DEADLINE = 0.0
 check("6: бюджет часу працює як раніше", pcp._time_budget_exceeded())
+reset(active=False); mode["v"] = "down"
+for i in range(N * 5): pcp.search_prom_products("x")
+mode["v"] = "ok"; n0 = len(calls); pcp.search_prom_products("x")
+check("8: імпорт-сценарій (скан/dumping-fix, main() не викликано): запобіжник вимкнено, запити тривають", not pcp._NET_ABORTED and not pcp._time_budget_exceeded() and len(calls) == n0 + 1)
 reset()
 check("7: без збоїв і дедлайну — не зупинено", not pcp._time_budget_exceeded())
 

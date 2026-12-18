@@ -491,13 +491,17 @@ _RT_CTX: dict = {}
 
 
 # Мережевий запобіжник (18.12.2026): після NET_FAIL_ABORT збоїв з'єднання/HTTP ПІДРЯД до Prom GraphQL (пошук і «Дивись також») прогін
-# чисто завершується (усі цикли бачать це через _time_budget_exceeded(); уже зібране застосовується як при вичерпанні бюджету).
+# завершується достроково (усі цикли бачать це через _time_budget_exceeded() — і пошукові, і apply/delist: після спрацювання НІЧОГО не
+# застосовується й не знімається, рішення партії відкладаються на наступний прогін; це консервативний напрямок). Діє ЛИШЕ коли main()
+# цього процесу виставив _NET_BREAKER_ACTIVE (інші процеси, що імпортують find_best_competitor — full_catalog_competitor_scan,
+# apply_live_dumping_fix — запобіжника не мають: інакше 10 збоїв назавжди отруїли б решту їхнього скану записами «конкурента нема»).
 # Причина: 17.12 і 18.12 my.prom.ua/prom.ua ставали недоступні з VPS приблизно через 2 год роботи репрайсера (перша помилка пошуку
 # 09:03 обидва дні) і відновлювались після завершення пайплайна; репрайсер годинами бив у мертвий ендпоінт (помилка -> `return []`),
 # а чат-бот/трекер/sync Prom падали. Причинність не доведена — запобіжник лише припиняє годування блоку. Лічильник — лише транспортні
 # збої (RequestException, крім помилки розбору JSON); GraphQL-помилки/порожня видача не рахуються; будь-яка успішна відповідь
 # обнуляє серію.
 NET_FAIL_ABORT = 10
+_NET_BREAKER_ACTIVE = False
 _NET_FAIL_STREAK = 0
 _NET_ABORTED = False
 
@@ -509,6 +513,8 @@ def _net_note_ok() -> None:
 
 def _net_note_failure(exc: BaseException) -> None:
     global _NET_FAIL_STREAK, _NET_ABORTED
+    if not _NET_BREAKER_ACTIVE:
+        return
     if not isinstance(exc, requests.exceptions.RequestException) or isinstance(exc, requests.exceptions.JSONDecodeError):
         return
     _NET_FAIL_STREAK += 1
@@ -2026,8 +2032,9 @@ def main() -> None:
                           "true за замовчуванням, інакше breaker перестає захищати від справжніх аномалій.")
     args = ap.parse_args()
 
-    global _RUN_DEADLINE
+    global _RUN_DEADLINE, _NET_BREAKER_ACTIVE
     _RUN_DEADLINE = time.monotonic() + MAX_RUNTIME_SECONDS
+    _NET_BREAKER_ACTIVE = True  # мережевий запобіжник — лише в процесі репрайсера (див. NET_FAIL_ABORT)
 
     # Надійність, п.3: SAFETY_HOLD — ручний, миттєвий стоп-кран, незалежний
     # від git merge/deploy циклу. Прецедент, якого це запобігає: відомий
@@ -2750,9 +2757,11 @@ def main() -> None:
     # лише якщо adjust реально виконувався цього разу — інакше заблокований
     # прогін (де to_adjust взагалі не торкались) спотворив би базу
     # порівняння для наступного circuit breaker.
-    if avg_margin_this_run is not None and not adjust_blocked:
+    # Не зберігається й після мережевого запобіжника: adjust не виконувався, а середня маржа — з обрізаної вибірки з хибними цінами «без конкурента».
+    _baseline_ok = avg_margin_this_run is not None and not adjust_blocked and not _NET_ABORTED
+    if _baseline_ok:
         price_state.setdefault("_meta", {})["last_avg_margin_pct"] = avg_margin_this_run
-    if applied_count or (avg_margin_this_run is not None and not adjust_blocked):
+    if applied_count or _baseline_ok:
         save_prom_price_state(price_state)
 
     # КРИТИЧНИЙ ФІКС (2026-07-18, реальний інцидент — SKU 266990/265230 та
@@ -2841,12 +2850,14 @@ def main() -> None:
         + (f" (кап {MAX_DELIST_PER_RUN}, відкладено {deferred_delist} на наступний прогін)" if deferred_delist else "")
         + (f", виключено через непідтверджену комісію — {len(default_commission_skipped)}" if default_commission_skipped else "")
         + f". Помилок: {error_count}."
+        + (" ⛔ Мережевий запобіжник: Prom-пошук недоступний, прогін зупинено достроково — рішення партії відкладено." if _NET_ABORTED else "")
     )
     send_telegram_message(digest)
     write_pricer_summary(
         "Режим: --apply"
         + (" (коригування ціни заблоковано circuit breaker'ом — див. Telegram)." if adjust_blocked else " (реальні зміни застосовано).")
-        + " Ротаційна партія оброблена."
+        + (" ⛔ Мережевий запобіжник: Prom-пошук недоступний, прогін зупинено достроково, зміни партії відкладено."
+           if _NET_ABORTED else " Ротаційна партія оброблена.")
         + (f" Delist капіровано на {MAX_DELIST_PER_RUN}, відкладено {deferred_delist}." if deferred_delist else "")
         + (f" {len(default_commission_skipped)} SKU на дефолтній комісії виключено з auto-apply."
            + default_commission_category_detail if default_commission_skipped else ""),

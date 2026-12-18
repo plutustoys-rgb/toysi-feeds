@@ -155,6 +155,21 @@ chk("(5c) перша спроба невдала, друга вдала: manual,
 chk("маркер ⚪: buyer_cancel_reacted і buyer_cancel_try у INFO_ALERT_KEYS (у Telegram не йдуть); ключі 🟠-невдач — ні",
     "buyer_cancel_reacted" in rr.INFO_ALERT_KEYS and "buyer_cancel_try" in rr.INFO_ALERT_KEYS and not any(k in rr.INFO_ALERT_KEYS for k in ("buyer_cancel_np_moving", "buyer_cancel_np_unknown", "buyer_cancel_delete_failed")))
 
+# лічильник не пишеться (БД locked) → fail-loud: 🟠 одразу, а не тиха нескінченна ⚪
+e5d = mk("R5D", ttn="20450000000028", ref="ref-r5d")
+_orig_set = orders_db.set_rt_state
+
+
+def _boom(*a, **k):
+    raise RuntimeError("database is locked")
+
+
+orders_db.set_rt_state = _boom
+d = D(np_boom=True)
+run(e5d, d)
+orders_db.set_rt_state = _orig_set
+chk("(5d) лічильник спроб не записується (збій БД): 🟠 np_unknown одразу (fail-loud), не нескінченне тихе ⚪", keys() == ["buyer_cancel_np_unknown"])
+
 # (7) вимкнено RT_CANCEL_REACT=0 → стара поведінка
 os.environ["RT_CANCEL_REACT"] = "0"
 e7 = mk("R7", ttn="20450000000017", ref="ref-r7")

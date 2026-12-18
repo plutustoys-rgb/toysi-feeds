@@ -1545,7 +1545,8 @@
   function initCatIntroClamp(){
     try{
       if(!window.matchMedia || !window.matchMedia("(max-width:600px)").matches) return;
-      var box=document.querySelector(".cat-intro");
+      var box=document.querySelector(".cat-intro"), evName="cat_intro_expand";
+      if(!box && document.querySelector('#gift-list[data-list="gift_page"]')){ box=document.querySelector(".gift-intro"); evName="gift_intro_expand"; }   // 18.12 (SEO): те саме на сторінках подарунків (GIFT_PAGES) — на 375×812 вступ ≈ 43 % екрана, перша картка ледве видна; бренд-/добірки-сторінки не чіпаємо
       if(!box || box.getAttribute("data-clamp")) return;
       var ps=box.querySelectorAll("p:not(.cat-alt)"), len=0;
       for(var i=0;i<ps.length;i++){ len+=(ps[i].textContent||"").length; }
@@ -1557,7 +1558,7 @@
       btn.addEventListener("click", function(){
         var open=box.classList.toggle("open");
         btn.textContent=open?"Згорнути":"Читати далі"; btn.setAttribute("aria-expanded", open?"true":"false");
-        if(open){ trackRaw("cat_intro_expand", {page_path:location.pathname}); }
+        if(open){ trackRaw(evName, {page_path:location.pathname}); }
       });
       box.appendChild(btn);
     }catch(e){}

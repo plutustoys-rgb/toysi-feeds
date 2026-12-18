@@ -4970,7 +4970,9 @@ GIFT_PAGES = (
     ("podarunok-do-200-hrn", "Подарунок дитині до 200 грн", "До 200 грн", {"pmin": 0, "pmax": 200}),
     ("podarunok-do-250-hrn", "Подарунок дитині до 250 грн", "До 250 грн", {"pmin": 0, "pmax": 250}),
     ("podarunok-do-300-hrn", "Подарунок дитині до 300 грн", "До 300 грн", {"pmin": 0, "pmax": 300}),
+    ("podarunok-do-400-hrn", "Подарунок дитині до 400 грн", "До 400 грн", {"pmin": 0, "pmax": 400}),   # SEO 18.12 (GA4: ChatGPT веде на добірки за бюджетом): пул ≈3,9 тис., 36 показаних, перетин з do-300/do-500 = 0
     ("podarunok-do-500-hrn", "Подарунок дитині до 500 грн", "До 500 грн", {"pmin": 0, "pmax": 500}),
+    ("podarunok-do-1000-hrn", "Подарунок дитині до 1000 грн", "До 1000 грн", {"pmin": 0, "pmax": 1000}),   # SEO 18.12: пул ≈5,6 тис., показані 711–998 грн (добірка бере верх діапазону за внеском), перетин з do-500 = 0
     ("taiemnyi-santa-do-150-hrn", "Таємний Санта до 150 грн", "Таємний Санта до 150 грн", {"pmin": 0, "pmax": 150, "distinct_from": ("podarunok-do-150-hrn",)}),   # SEO 17.12: обмін подарунками за фіксовану суму; не повторює товари «до 150 грн»
     ("taiemnyi-santa-do-200-hrn", "Таємний Санта до 200 грн", "Таємний Санта до 200 грн", {"pmin": 0, "pmax": 200, "distinct_from": ("podarunok-do-200-hrn", "taiemnyi-santa-do-150-hrn")}),
     ("podarunok-na-den-narodzhennia", "Подарунок на день народження", "На день народження", {"pmin": 100, "pmax": 700, "bands": GIFT_BANDS, "distinct_from": BDAY_DISTINCT_FROM}),   # SEO 17.12: замінює чип «День народження» (podibrka-den-narodzhennia → canonical сюди)
@@ -5626,7 +5628,9 @@ PORADY_FOR_GIFT = {
     "podarunok-do-200-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-250-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-300-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-do-400-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-500-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
+    "podarunok-do-1000-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-na-1-rik": ("porady-shcho-podaruvaty-na-mykolaia", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-2-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-shcho-podaruvaty-khlopchyku-i-divchynci-na-2-3-roky"),
     "podarunok-na-3-roky": ("porady-shcho-podaruvaty-na-mykolaia", "porady-yak-vybraty-nastilnu-hru", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-shcho-podaruvaty-khlopchyku-i-divchynci-na-2-3-roky", "porady-podarunok-khreshcheniku-na-rizdvo"),
@@ -7261,7 +7265,7 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                      ("podarunok-do-250-hrn.html", "Подарунок дитині до 250 грн"),
                                      ("taiemnyi-santa-do-150-hrn.html", "Таємний Санта до 150 грн"), ("taiemnyi-santa-do-200-hrn.html", "Таємний Санта до 200 грн"),
                                      ("podarunok-na-den-narodzhennia.html", "Подарунок на день народження дитині"),
-                                     ("podarunok-do-300-hrn.html", "Подарунок дитині до 300 грн"), ("podarunok-do-500-hrn.html", "Подарунок дитині до 500 грн"),
+                                     ("podarunok-do-300-hrn.html", "Подарунок дитині до 300 грн"), ("podarunok-do-400-hrn.html", "Подарунок дитині до 400 грн"), ("podarunok-do-500-hrn.html", "Подарунок дитині до 500 грн"), ("podarunok-do-1000-hrn.html", "Подарунок дитині до 1000 грн"),
                                      ("podarunok-na-1-rik.html", "Подарунок на 1 рік"), ("podarunok-na-2-roky.html", "Подарунок на 2 роки"), ("podarunok-na-3-roky.html", "Подарунок на 3 роки"),
                                      ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),
                                      ("podarunok-na-7-rokiv.html", "Подарунок на 7 років"), ("podarunok-na-8-rokiv.html", "Подарунок на 8 років"), ("podarunok-na-9-rokiv.html", "Подарунок на 9 років"),

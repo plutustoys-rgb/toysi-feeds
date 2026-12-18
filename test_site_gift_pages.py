@@ -76,7 +76,7 @@ texts = {s: {"intro": f"Вступ для {s}. Другий абзац.\n\nТр�
 tf = Path(tempfile.mkdtemp()) / "gift_pages.json"
 tf.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
 lt = bs._load_gift_texts(str(tf))
-chk("тексти: 28 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 28 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
+chk("тексти: 30 slug завантажено, у кожному intro і ≥3 пар q/a", len(lt) == 30 and all(v["intro"] and len(v["faq"]) >= 3 for v in lt.values()))
 
 # ── добір ──
 by_slug = {s: r for s, _h, _l, r in bs.GIFT_PAGES}
@@ -300,9 +300,11 @@ chk("вікові сторінки: усі 1–10 років — 6 FAQ з окр
     and all(len(real_t[s_]["faq"]) == 6 and sum(q_.startswith("Що подарувати хлопчику на ") for q_, _a in real_t[s_]["faq"]) == 1 and sum(q_.startswith("Що подарувати дівчинці на ") for q_, _a in real_t[s_]["faq"]) == 1 for s_ in _AI4))
 _SEX_SLUGS = ("podarunok-na-mykolaia-khlopchyku", "podarunok-na-mykolaia-divchynci")
 _GIFT2 = ("taiemnyi-santa-do-150-hrn", "taiemnyi-santa-do-200-hrn", "podarunok-na-den-narodzhennia")   # SEO 17.12 (GIFT2): Таємний Санта до 150/200 і день народження — вступ + 5 FAQ
+_GIFT3 = ("podarunok-do-400-hrn", "podarunok-do-1000-hrn")   # SEO 18.12 (GIFT3): добірки до 400 і до 1000 грн (GA4: ChatGPT веде на бюджетні добірки) — вступ + 5 FAQ
 _BUDGET_NEW = ("podarunok-do-150-hrn", "podarunok-do-250-hrn")   # SEO 17.12: дві нові цінові добірки — вступ + 5 FAQ (Копірайтер, GEO-аудит)
 chk("GIFT2: Санта 150/200 {pmin:0,pmax} з distinct_from; день народження {100–700, bands 6} з distinct_from усіх 9 зимових добірок; текст — 5 FAQ, без «<», Миколай лише не в Санті", all(len(real_t[k]["faq"]) == 5 and "<" not in json.dumps(real_t[k], ensure_ascii=False) for k in _GIFT2) and by_slug["taiemnyi-santa-do-150-hrn"] == {"pmin": 0, "pmax": 150, "distinct_from": ("podarunok-do-150-hrn",)} and by_slug["taiemnyi-santa-do-200-hrn"]["distinct_from"] == ("podarunok-do-200-hrn", "taiemnyi-santa-do-150-hrn") and by_slug["podarunok-na-den-narodzhennia"]["bands"] == 6 and set(by_slug["podarunok-na-den-narodzhennia"]["distinct_from"]) == set(bs.BDAY_DISTINCT_FROM) and len(bs.BDAY_DISTINCT_FROM) == 9 and not any("Микола" in real_t[k]["intro"] for k in _GIFT2))
-chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових, статевих, хабі Миколая і добірках до 150/250 грн)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS and k not in _SEX_SLUGS and k not in _BUDGET_NEW and k not in _GIFT2 and k not in ("podarunok-na-mykolaia", HUB_KEY)))
+chk("GIFT3: до 400 і до 1000 грн — правило {pmin:0, pmax:400/1000}, у GIFT_PAGES після 300/500, текст 5 FAQ без «<», без Миколая, без «від N грн»/«найдешевш»", all(by_slug[k] == {"pmin": 0, "pmax": int(k.split("-")[2])} and len(real_t[k]["faq"]) == 5 and "<" not in json.dumps(real_t[k], ensure_ascii=False) and ">" not in json.dumps(real_t[k], ensure_ascii=False) and "Микола" not in json.dumps(real_t[k], ensure_ascii=False) and "найдешевш" not in json.dumps(real_t[k], ensure_ascii=False) and "рівномірно" not in json.dumps(real_t[k], ensure_ascii=False) for k in _GIFT3) and [s_ for s_, _h, _l, _r in bs.GIFT_PAGES].index("podarunok-do-400-hrn") == [s_ for s_, _h, _l, _r in bs.GIFT_PAGES].index("podarunok-do-300-hrn") + 1 and [s_ for s_, _h, _l, _r in bs.GIFT_PAGES].index("podarunok-do-1000-hrn") == [s_ for s_, _h, _l, _r in bs.GIFT_PAGES].index("podarunok-do-500-hrn") + 1)
+chk("решта сторінок подарунків лишилась із 3 FAQ (нові FAQ — лише на вікових, статевих, хабі Миколая і добірках до 150/250/400/1000 грн)", all(len(v["faq"]) == 3 for k, v in real_t.items() if k not in AGE_SLUGS and k not in _SEX_SLUGS and k not in _BUDGET_NEW and k not in _GIFT2 and k not in _GIFT3 and k not in ("podarunok-na-mykolaia", HUB_KEY)))
 chk("добірки до 150 і до 250 грн: у GIFT_PAGES правило {pmin:0, pmax:150/250}, текст із 5 FAQ без кутових дужок, без Миколая", all(any(s_ == k and r_ == {"pmin": 0, "pmax": int(k.split("-")[2])} for s_, _h, _l, r_ in bs.GIFT_PAGES) and len(real_t[k]["faq"]) == 5 and "<" not in str(real_t[k]) and ">" not in str(real_t[k]) and "Микола" not in str(real_t[k]) for k in _BUDGET_NEW))
 _hub = real_t[HUB_KEY]
 chk("хаб подарунків (SEO 15.12): вступ + 5 FAQ, без кутових дужок; не згадує бюджетну добірку «до 100 грн», якої нема (podarunok-do-100-hrn не будується)",

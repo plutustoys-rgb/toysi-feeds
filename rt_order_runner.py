@@ -114,7 +114,7 @@ def apply_enabled() -> tuple:
     return True, ""
 
 
-INFO_ALERT_KEYS = ("waiting", "wait", "since", "since_mid")      # інформаційні (dry-run/ворота): маркер «⚪» — у Telegram НЕ йдуть (режим «лише замовлення»); решта (reserved, returned, stale, збої кроків) — «🟠» → власнику (виняток 20.10)
+INFO_ALERT_KEYS = ("waiting", "wait", "since", "since_mid", "buyer_cancel_reacted", "buyer_cancel_try")      # інформаційні (dry-run/ворота): маркер «⚪» — у Telegram НЕ йдуть (режим «лише замовлення»); решта (reserved, returned, stale, збої кроків) — «🟠» → власнику (виняток 20.10)
 
 
 def _alert(oid: str, key: str, text: str, cooldown: int = 24 * 60 * 60) -> None:      # 24 год (аудит #926): «🟠» тепер іде власнику в Telegram — не більше одного повідомлення на замовлення+подію на добу
@@ -426,6 +426,29 @@ def _react_applies(order: dict) -> bool:
     return bool(order.get("rt_state") == "rt_ordered" and order.get("toysi_ttn") and order.get("rt_ttn_ref") and cancel_react_enabled())
 
 
+CANCEL_REACT_ALERT_AFTER = 3      # 🟠 лише коли автореакція НЕ вдалась 3 цикли поспіль (власник 18.12.2026: «алерт — якщо провалили кілька спроб, вдалося — просто звіт»)
+_TRY_RE = re.compile(r"^cancel_react_try:(\d+):")
+
+
+def _cancel_react_failed(conn, order: dict, rep: dict, key: str, text: str) -> bool:
+    """Неуспішна спроба автореакції: рахуємо цикли в rt_error («cancel_react_try:N:key»). Перші CANCEL_REACT_ALERT_AFTER-1 спроби — тихий ⚪-запис у журнал,
+    з N-ї — справжній 🟠 алерт (key). Завжди повертає False (стан лишається rt_ordered — наступний цикл спробує знову)."""
+    import orders_db
+    oid = order["internal_order_id"]
+    m = _TRY_RE.match(str(order.get("rt_error") or ""))
+    n = (int(m.group(1)) if m else 0) + 1
+    try:
+        orders_db.set_rt_state(conn, oid, rt_error=f"cancel_react_try:{n}:{key}")
+        conn.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"[rt_runner] {oid}: лічильник спроб автореакції не записано ({type(e).__name__}) — рахуємо як нову", file=sys.stderr)
+    if n >= CANCEL_REACT_ALERT_AFTER:
+        _alert(oid, key, f"{text} (спроб автореакції: {n} — сама не впоралась)")
+    else:
+        _alert(oid, "buyer_cancel_try", f"{text} (спроба {n} із {CANCEL_REACT_ALERT_AFTER}, повторю наступного циклу)")
+    return False
+
+
 def react_buyer_cancelled(conn, d, order: dict, rep: dict, label: str) -> bool:
     """Покупець скасував замовлення ПІСЛЯ того, як ми оформили RoyalToys + створили ТТН (інцидент EVA 17.12.2026: ТТН і оплата з балансу RT пройшли, а покупець
     скасував пізніше — посилка могла піти покупцю, який відмовиться, і повернення оплатили б ми). Єдина безпечна автодія: ВИДАЛИТИ НЕпередану в НП ТТН
@@ -442,14 +465,12 @@ def react_buyer_cancelled(conn, d, order: dict, rep: dict, label: str) -> bool:
         st = d.tracking(ttn)
     except Exception as e:  # noqa: BLE001
         print(f"[rt_runner] {oid}: статус ТТН у НП не прочитано ({type(e).__name__}) — автовидалення відкладено", file=sys.stderr)
-        _alert(oid, "buyer_cancel_np_unknown", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), але статус ТТН у НП не прочитано — автовидалення відкладено, повторю наступного циклу; якщо НП недоступна довго — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys")
-        return False
+        return _cancel_react_failed(conn, order, rep, "buyer_cancel_np_unknown", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), але статус ТТН у НП не прочитано — автовидалення відкладено, повторю наступного циклу; якщо НП недоступна довго — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys")
     code = str((st or {}).get("status_code") or "")
     sum_txt = f"{order.get('rt_total'):g} грн" if isinstance(order.get("rt_total"), (int, float)) else "суму замовлення"
     if code not in (NP_STATUS_NOT_HANDED, NP_STATUS_DELETED):
-        _alert(oid, "buyer_cancel_np_moving", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), але посилка вже в НП (статус «{(st or {}).get('status') or 'невідомий'}») — ТТН НЕ видаляю; потрібне рішення: зупинити/повернути посилку, скасувати замовлення в RoyalToys, повернути {sum_txt}")
         rep["actions"].append(f"{label}: скасоване покупцем, але ТТН уже в НП (код {code or '?'}) — автовидалення не виконано")
-        return False
+        return _cancel_react_failed(conn, order, rep, "buyer_cancel_np_moving", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), але посилка вже в НП (статус «{(st or {}).get('status') or 'невідомий'}») — ТТН НЕ видаляю; потрібне рішення: зупинити/повернути посилку, скасувати замовлення в RoyalToys, повернути {sum_txt}")
     if code == NP_STATUS_NOT_HANDED:
         try:
             ok = d.delete_ttn(ref)
@@ -457,14 +478,13 @@ def react_buyer_cancelled(conn, d, order: dict, rep: dict, label: str) -> bool:
             ok, _e = False, f"{type(e).__name__}: {str(e)[:200]}"
             print(f"[rt_runner] {oid}: видалення ТТН {ttn} у НП не вдалось: {_e}", file=sys.stderr)
         if not ok:
-            _alert(oid, "buyer_cancel_delete_failed", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), автовидалення ТТН НЕ вдалось — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys; повторю наступного циклу")
             rep["actions"].append(f"{label}: скасоване покупцем, автовидалення ТТН не вдалось — повтор")
-            return False
+            return _cancel_react_failed(conn, order, rep, "buyer_cancel_delete_failed", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), автовидалення ТТН НЕ вдалось — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys; повторю наступного циклу")
         rep["actions"].append(f"{label}: скасоване покупцем — ТТН {ttn} видалено в НП")
     if orders_db.claim_rt_state(conn, oid, "rt_ordered", "manual"):
         orders_db.set_rt_state(conn, oid, rt_error=CANCEL_REACT_NOTE)
         conn.commit()
-    _alert(oid, "buyer_cancel_reacted", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення — ТТН {ttn} видалена в НП, посилка не піде. Замовлення RoyalToys {rt_ref} ({sum_txt}) треба скасувати у менеджера і повернути суму на баланс. Текст менеджеру: «Добрий день! Замовлення {rt_ref} (ТТН {ttn}) скасував покупець. Будь ласка, скасуйте замовлення, не відправляйте посилку і поверніть {sum_txt} на наш баланс. Підтвердьте, будь ласка.» (покажіть власнику, надсилати лише за його словом)")
+    _alert(oid, "buyer_cancel_reacted", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення — ТТН {ttn} видалена в НП, посилка не піде. Замовлення RoyalToys {rt_ref} ({sum_txt}) треба скасувати у менеджера і повернути суму на баланс. Текст менеджеру: «Добрий день! Замовлення {rt_ref} (ТТН {ttn}) скасував покупець. Будь ласка, скасуйте замовлення, не відправляйте посилку і поверніть {sum_txt} на наш баланс. Підтвердьте, будь ласка.» (звіт, дій від власника не потрібно: далі веде Код; менеджеру RoyalToys текст надсилається лише після показу власнику)")
     return True
 
 

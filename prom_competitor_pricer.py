@@ -310,6 +310,8 @@ def fetch_recommended_products(prom_id: int) -> list:
         "variables": {"limit": RECOMMENDED_QUANTITY, "productId": prom_id},
         "query": _RECOMMENDED_QUERY,
     }
+    if _NET_ABORTED:
+        return []
     try:
         response = requests.post(
             PROM_GRAPHQL_URL,
@@ -319,6 +321,7 @@ def fetch_recommended_products(prom_id: int) -> list:
             timeout=REQUEST_TIMEOUT,
         )
         response.raise_for_status()
+        _net_note_ok()
         data = response.json()
         items = (data.get("data") or {}).get("recommended") or []
         products = []
@@ -335,7 +338,8 @@ def fetch_recommended_products(prom_id: int) -> list:
                 "image": p.get("image"),
             })
         return products
-    except (requests.exceptions.RequestException, ValueError, KeyError):
+    except (requests.exceptions.RequestException, ValueError, KeyError) as e:
+        _net_note_failure(e)
         return []
 
 
@@ -486,8 +490,36 @@ _RUN_DEADLINE: float | None = None
 _RT_CTX: dict = {}
 
 
+# Мережевий запобіжник (18.12.2026): після NET_FAIL_ABORT збоїв з'єднання/HTTP ПІДРЯД до Prom GraphQL (пошук і «Дивись також») прогін
+# чисто завершується (усі цикли бачать це через _time_budget_exceeded(); уже зібране застосовується як при вичерпанні бюджету).
+# Причина: 17.12 і 18.12 my.prom.ua/prom.ua ставали недоступні з VPS приблизно через 2 год роботи репрайсера (перша помилка пошуку
+# 09:03 обидва дні) і відновлювались після завершення пайплайна; репрайсер годинами бив у мертвий ендпоінт (помилка -> `return []`),
+# а чат-бот/трекер/sync Prom падали. Причинність не доведена — запобіжник лише припиняє годування блоку. Лічильник — лише транспортні
+# збої (RequestException, крім помилки розбору JSON); GraphQL-помилки/порожня видача не рахуються; будь-яка успішна відповідь
+# обнуляє серію.
+NET_FAIL_ABORT = 10
+_NET_FAIL_STREAK = 0
+_NET_ABORTED = False
+
+
+def _net_note_ok() -> None:
+    global _NET_FAIL_STREAK
+    _NET_FAIL_STREAK = 0
+
+
+def _net_note_failure(exc: BaseException) -> None:
+    global _NET_FAIL_STREAK, _NET_ABORTED
+    if not isinstance(exc, requests.exceptions.RequestException) or isinstance(exc, requests.exceptions.JSONDecodeError):
+        return
+    _NET_FAIL_STREAK += 1
+    if _NET_FAIL_STREAK >= NET_FAIL_ABORT and not _NET_ABORTED:
+        _NET_ABORTED = True
+        print(f"[Pricer] ⛔ Prom GraphQL недоступний: {_NET_FAIL_STREAK} збоїв з'єднання підряд — "
+              "зупиняю прогін достроково (мережевий запобіжник), решта партії зачекає наступного прогону.", file=sys.stderr)
+
+
 def _time_budget_exceeded() -> bool:
-    return _RUN_DEADLINE is not None and time.monotonic() >= _RUN_DEADLINE
+    return _NET_ABORTED or (_RUN_DEADLINE is not None and time.monotonic() >= _RUN_DEADLINE)
 SEARCH_DELAY = 0.4  # секунд між пошуковими запитами — не бомбардувати ендпоінт
 
 # ДОДАНО (2026-07-20, пряме прохання власниці — "постійно конкурентні
@@ -928,6 +960,8 @@ def search_prom_products(search_term: str, limit: int = SEARCH_LIMIT) -> list:
         },
         "query": SEARCH_QUERY,
     }
+    if _NET_ABORTED:
+        return []
     try:
         response = requests.post(
             PROM_GRAPHQL_URL,
@@ -941,6 +975,7 @@ def search_prom_products(search_term: str, limit: int = SEARCH_LIMIT) -> list:
             timeout=REQUEST_TIMEOUT,
         )
         response.raise_for_status()
+        _net_note_ok()
         data = response.json()
         if "errors" in data:
             print(f"[Pricer] GraphQL помилка для {search_term!r}: {data['errors']}", file=sys.stderr)
@@ -948,6 +983,7 @@ def search_prom_products(search_term: str, limit: int = SEARCH_LIMIT) -> list:
         products = data.get("data", {}).get("listing", {}).get("page", {}).get("products", [])
         return [p["product"] for p in products if p.get("product")]
     except (requests.exceptions.RequestException, ValueError, KeyError) as e:
+        _net_note_failure(e)
         print(f"[Pricer] Помилка пошуку {search_term!r}: {e}", file=sys.stderr)
         return []
 

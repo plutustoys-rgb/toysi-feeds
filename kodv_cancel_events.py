@@ -22,11 +22,13 @@ from pathlib import Path
 EVENTS_FILE = Path(__file__).parent / "kodv_cancel_events.jsonl"
 LOOKBACK_DAYS = 14
 CANCEL_ERR_PREFIX = "buyer_cancelled"
+CANCEL_TRY_PREFIX = "cancel_react_try:"      # rt_order_runner._cancel_react_failed: автореакція на скасування ще не вдалась (алерт приходить, чек лишається)
 
 
 def _is_cancelled(row) -> bool:
-    return (bool(row["cancelled_at"]) or "cancelled" in (str(row["delivery_status"] or ""), str(row["status"] or ""))
-            or str(row["rt_error"] or "").startswith(CANCEL_ERR_PREFIX))
+    err = str(row["rt_error"] or "")
+    return (bool(row["cancelled_at"]) or "cancel" in str(row["delivery_status"] or "") or "cancel" in str(row["status"] or "")      # cancelled / canceled / *_cancelled_before_forward
+            or err.startswith(CANCEL_ERR_PREFIX) or err.startswith(CANCEL_TRY_PREFIX))                                                   # покупець скасував, а автовидалення ТТН ще не вдалось (посилка могла піти)
 
 
 def _receipt_total(items_json) -> float:
@@ -82,7 +84,9 @@ def collect_events(conn, have: set, now: datetime) -> list:
     for r in rows:
         if r["internal_order_id"] in have or not _is_cancelled(r):
             continue
-        note = "покупець скасував після чека SELL"
+        note = "скасовано після чека SELL"
+        if str(r["rt_error"] or "").startswith(CANCEL_TRY_PREFIX):
+            note += "; ТТН ще НЕ вилучена (автореакція не вдалась) — посилка могла піти"
         if str(r["rt_error"] or "").startswith(CANCEL_ERR_PREFIX):
             note += "; RoyalToys-ТТН видалено, скасування в RT — менеджер"
         out.append({"ts": now.strftime("%Y-%m-%d %H:%M"), "platform": r["platform"], "order_id": r["order_id"], "internal_order_id": r["internal_order_id"],

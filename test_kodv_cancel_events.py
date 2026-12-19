@@ -49,6 +49,8 @@ rows = [
     dict(base, internal_order_id="eva_S", order_id="S", platform="eva", status="cancelled"),                                 # статус cancelled (без delivery_status)
     dict(base, internal_order_id="eva_F", order_id="F", platform="eva", cancelled_at="x", checkbox_receipt_id=None),  # чека нема
     dict(base, internal_order_id="eva_G", order_id="G", platform="eva", cancelled_at="x", created_at="2026-11-20T10:00:00"),  # старше 14 діб
+    dict(base, internal_order_id="eva_T", order_id="T", platform="eva", rt_error="cancel_react_try:3:buyer_cancel_np_moving: x", rt_order_ref="RT2", rt_total=100.0),   # автореакція не вдалась
+    dict(base, internal_order_id="rz_U", order_id="U", platform="rozetka", status="rozetka_cancelled_before_forward"),
     dict(base, internal_order_id="eva_H", order_id="H", platform="eva", delivery_status="returned"),                  # повернення посилки — не ця подія
 ]
 fake = types.ModuleType("eva_orders_client")
@@ -60,13 +62,14 @@ with tempfile.TemporaryDirectory() as td:
     n = kce.append_events(c, ev, NOW)
     got = [json.loads(l) for l in ev.read_text(encoding="utf-8").splitlines()]
     byid = {g["internal_order_id"]: g for g in got}
-    chk("події лише для скасованих із чеком за 14 діб (eva_A, prom_B, rz_C, site_D, eva_S за status=cancelled)", n == 5 and set(byid) == {"eva_A", "prom_B", "rz_C", "site_D", "eva_S"})
+    chk("події лише для скасованих із чеком за 14 діб (eva_A, prom_B, rz_C, site_D, eva_S status=cancelled, eva_T cancel_react_try, rz_U *_cancelled_before_forward)", n == 7 and set(byid) == {"eva_A", "prom_B", "rz_C", "site_D", "eva_S", "eva_T", "rz_U"})
     chk("сума чека за позиціями 4×131 = 524", byid["eva_A"]["receipt_total"] == 524.0)
     chk("EVA: стан оплати з живого API (liqpay:failed), RT-ref і сума RT, примітка про RT", byid["eva_A"]["payment"] == "liqpay:failed" and byid["eva_A"]["rt_ref"] == "RT1" and byid["eva_A"]["rt_total"] == 348.0 and "RoyalToys" in byid["eva_A"]["note"])
     chk("Prom: prom_payment_status; Rozetka: payment_confirmed; сайт: liqpay id + refund_receipt_id", byid["prom_B"]["payment"] == "paid" and byid["rz_C"]["payment"] == "paid"
         and byid["site_D"]["payment"] == "liqpay_id_є" and byid["site_D"]["refund_receipt_id"] == "ref-9")
+    chk("eva_T: у примітці — ТТН ще не вилучена", "ТТН ще НЕ вилучена" in byid["eva_T"]["note"])
     chk("персональних даних у події нема (ПІБ/телефон)", all("customer_name" not in g and "phone" not in g and "Петренко" not in json.dumps(g, ensure_ascii=False) for g in got))
-    chk("ідемпотентно: другий прогін 0 нових, файл не росте", kce.append_events(c, ev, NOW) == 0 and len(ev.read_text(encoding="utf-8").splitlines()) == 5)
+    chk("ідемпотентно: другий прогін 0 нових, файл не росте", kce.append_events(c, ev, NOW) == 0 and len(ev.read_text(encoding="utf-8").splitlines()) == 7)
     fake.get_order = lambda oid: (_ for _ in ()).throw(RuntimeError("EVA 500"))
     ev2 = Path(td, "ev2.jsonl")
     n2 = kce.append_events(mk([rows[0]]), ev2, NOW)
@@ -80,7 +83,7 @@ chk("publish_kodv_ledger_private.sh копіює kodv_cancel_events.jsonl", "kod
 
 # --- лаптоп: у канал
 evs = tc.parse_events("\n".join([json.dumps(g, ensure_ascii=False) for g in got] + ["биті {", "", '{"no_id": 1}']))
-chk("parse_events пропускає биті рядки й без internal_order_id", len(evs) == 5)
+chk("parse_events пропускає биті рядки й без internal_order_id", len(evs) == 7)
 chk("вердикт EVA failed → НЕ списана; paid → СПИСАНА; authorized → лише авторизація; unknown → звірте", "НЕ списана" in tc._payment_verdict({"platform": "eva", "payment": "liqpay:failed"})
     and "СПИСАНА" in tc._payment_verdict({"platform": "eva", "payment": "liqpay:paid"}) and "авторизація" in tc._payment_verdict({"platform": "eva", "payment": "liqpay:authorized"})
     and "звірте" in tc._payment_verdict({"platform": "eva", "payment": "unknown"}))
@@ -89,7 +92,7 @@ with tempfile.TemporaryDirectory() as td:
     ch.write_bytes("## [Бухгалтер → Код] старий запис\r\n- рядок\r\n".encode("utf-8"))
     k = tc.sync(evs, ch, "2026-12-19 22:05")
     txt = ch.read_bytes().decode("utf-8")
-    chk("5 нових подій дописано угору, старий запис нижче, CRLF збережено", k == 5 and txt.index("kce:eva_A") < txt.index("старий запис") and "\r\n" in txt and "\n" not in txt.replace("\r\n", ""))
+    chk("7 нових подій дописано угору, старий запис нижче, CRLF збережено", k == 7 and txt.index("kce:eva_A") < txt.index("старий запис") and "\r\n" in txt and "\n" not in txt.replace("\r\n", ""))
     chk("рядок містить платформу, order_id, чек, суму й вердикт оплати", "eva A, чек rcpt-1, 524.0 грн" in txt and "НЕ списана" in txt)
     chk("резервна копія .bak_* створена, .tmp не лишився", len(list(Path(td).glob("КОДВ_CHANNEL.md.bak_*"))) == 1 and not list(Path(td).glob("*.tmp")))
     chk("ідемпотентно: другий запуск 0 і файл не змінився", tc.sync(evs, ch, "2026-12-19 23:00") == 0 and ch.read_bytes().decode("utf-8") == txt)

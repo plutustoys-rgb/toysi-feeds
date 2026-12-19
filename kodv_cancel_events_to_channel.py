@@ -31,7 +31,10 @@ def fetch_events_text() -> str:
     import requests
     r = requests.get(f"https://api.github.com/repos/{REPO}/contents/{FILE}", headers={"Authorization": f"Bearer {_token()}", "Accept": "application/vnd.github.raw"}, timeout=30)
     if r.status_code == 404:
-        return ""                      # VPS ще не створив файл — подій нема
+        # 404 = і «файла ще нема», і «токен без доступу до приватного репо» — розрізняємо запитом самого репо (інакше мовчки «подій 0»)
+        rr = requests.get(f"https://api.github.com/repos/{REPO}", headers={"Authorization": f"Bearer {_token()}"}, timeout=30)
+        rr.raise_for_status()
+        return ""                      # репо доступне, файла ще нема — VPS не опублікував; подій нема
     r.raise_for_status()
     return r.text
 

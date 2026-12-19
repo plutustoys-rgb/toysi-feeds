@@ -197,7 +197,7 @@ def load_products() -> list:
         if avail and avail != "in stock":
             continue
         out.append({"sku": sku, "name": name, "url": url, "image": image, "price": price})
-    return _safe_and_rotated(out)
+    return _safe_and_rotated(out, demand_ids=load_demand_ids())
 
 
 # 25.11.2026 (запит SMM + власника: в IG вийшли пости з водяними пістолетами взимку). Раніше брався ПЕРШИЙ товар у порядку фіду без жодного відсіву.
@@ -217,10 +217,65 @@ def _price_num(raw: str):
         return None
 
 
-def _safe_and_rotated(items: list, today=None) -> list:
-    """Відсіває небезпечне/недоречне і впорядковує: теми по черзі (зсув від дати), у межах теми — порядок фіду. Не кидає: збій імпорту фільтрів → лише локальний відсів."""
+# 19.12.2026 (запит SMM за словом власника: відбір постів — за попитом, не за порядком фіду). Джерело попиту — те, що вже щодоби
+# збирає VPS: site/demand_featured_auto.json (demand_featured_auto.py: Search Console, покази сторінок за 90 діб, ids за спаданням показів,
+# лише в наявності) і ручний site/demand_featured.json від SEO; береться файл зі свіжішою date (як на фронті). Старіший за DEMAND_MAX_AGE_DAYS
+# або биті дані → попиту нема, порядок як раніше (fail-open). Обсяги малі (кліків майже нуль) — це сигнал інтересу, не продажів.
+DEMAND_FILES = ("demand_featured_auto.json", "demand_featured.json")
+DEMAND_MAX_AGE_DAYS = 3
+# Категорії сайту, з яких НЕ постимо (SMM 19.12): азартні, уцінка; + картки 18+ (index.json: "ad":1). Поки індекс недоступний — відсів за категорією неможливий (fail-open).
+EXCLUDED_CATEGORIES = {"азартні", "уцінка"}
+
+
+def _site_dir() -> Path:
+    return Path(os.environ.get("SITE_DIR", str(Path(__file__).parent / "site")))
+
+
+def load_demand_ids(today=None) -> list:
+    """Упорядкований список id товарів за попитом (спадання показів у Search Console) з файла зі свіжішою date; [] якщо файла нема/застарів/битий."""
+    from datetime import date as _date, datetime as _dt
+    today = today or _date.today()
+    best = None
+    for name in DEMAND_FILES:
+        try:
+            d = json.loads((_site_dir() / name).read_text(encoding="utf-8"))
+            dt = _dt.strptime(str(d.get("date")), "%Y-%m-%d").date()
+            ids = [str(x) for x in (d.get("ids") or [])]
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        if (today - dt).days > DEMAND_MAX_AGE_DAYS or not ids:
+            continue
+        if best is None or dt > best[0]:
+            best = (dt, ids)
+    if best is None:
+        print("[social] попит: свіжого файла нема — порядок за фідом (як раніше).", file=sys.stderr)
+        return []
+    return best[1]
+
+
+def load_card_meta() -> dict:
+    """{sku -> (категорія у нижньому регістрі, 18+)} з site/index.json (id і публічний slug `u` — як у load_card_prices). Індекс недоступний/малий → {} (fail-open)."""
+    try:
+        data = json.loads((_site_dir() / "index.json").read_text(encoding="utf-8"))
+        out = {}
+        for x in data:
+            if isinstance(x, dict) and "id" in x:
+                m = (str(x.get("c") or "").strip().casefold(), bool(x.get("ad")))
+                out[str(x["id"])] = m
+                if x.get("u"):
+                    out.setdefault(str(x["u"]), m)
+    except (OSError, ValueError, TypeError):
+        return {}
+    return out if len(out) >= 1000 else {}
+
+
+def _safe_and_rotated(items: list, today=None, demand_ids=None, card_meta=None) -> list:
+    """Відсіває небезпечне/недоречне і впорядковує: теми по черзі (зсув від дати), у межах теми — порядок фіду. Не кидає: збій імпорту фільтрів → лише локальний відсів.
+    demand_ids (упорядковані за попитом; None/[] = як раніше): ПІСЛЯ усіх відсівів спершу йдуть товари з попиту — по колу між темами (зсув від дати), у межах теми за рангом попиту;
+    коли вони скінчились, решта — як раніше. card_meta: {sku: (категорія, 18+)}; None = з site/index.json."""
     from datetime import date as _date
     today = today or _date.today()
+    card_meta = load_card_meta() if card_meta is None else card_meta
     bad_re, forbidden, excluded = None, None, set()
     try:
         from reel_weekly import BAD_NAME_RE as bad_re
@@ -252,6 +307,9 @@ def _safe_and_rotated(items: list, today=None) -> list:
         pr = _price_num(p.get("price"))
         if pr is not None and not (PRICE_MIN <= pr <= PRICE_MAX):
             continue
+        cm = card_meta.get(str(p["sku"]))
+        if cm and (cm[1] or cm[0] in EXCLUDED_CATEGORIES):
+            continue
         kept.append(p)
     buckets = [[] for _ in range(len(THEME_RES) + 1)]          # остання корзина — решта
     for p in kept:
@@ -264,7 +322,20 @@ def _safe_and_rotated(items: list, today=None) -> list:
     order = list(range(len(THEME_RES)))
     k = today.toordinal() % len(order)
     order = order[k:] + order[:k] + [len(THEME_RES)]
-    out, idx = [], {i: 0 for i in order}
+    out = []
+    if demand_ids:
+        rank = {str(sid): i for i, sid in enumerate(demand_ids)}
+        dem = []
+        for i in range(len(buckets)):
+            dem.append(sorted((p for p in buckets[i] if str(p["sku"]) in rank), key=lambda p: rank[str(p["sku"])]))
+            buckets[i] = [p for p in buckets[i] if str(p["sku"]) not in rank]
+        didx = {i: 0 for i in order}
+        while any(didx[i] < len(dem[i]) for i in order):          # по одному з кожної теми (решта — теж тема) за рангом попиту
+            for i in order:
+                if didx[i] < len(dem[i]):
+                    out.append(dem[i][didx[i]]); didx[i] += 1
+        print(f"[social] попит: у файлі {len(rank)} id, у відфільтрованому фіді {len(out)} (постяться першими).", file=sys.stderr)
+    idx = {i: 0 for i in order}
     while any(idx[i] < len(buckets[i]) for i in order):
         for i in order[:-1]:                                    # по одному з кожної теми по колу
             if idx[i] < len(buckets[i]):

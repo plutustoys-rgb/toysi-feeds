@@ -82,5 +82,44 @@ with tempfile.TemporaryDirectory() as td:
     Path(td, "index.json").write_text("не json", encoding="utf-8")
     chk("битий індекс → {}", sp.load_card_meta() == {})
 
+# --- правки SMM 19.12: Хелловін, уцінка за назвою, тема «новорічне», дублікати в попиті, проводка load_products
+H = [P(41, "Мʼяка іграшка Гарбуз"), P(42, "Підвісний вінок на Хеллоуїн"), P(44, "Машинка проста")]   # «привид» уже відсіює reel_weekly.BAD_NAME_RE цілий рік
+hs = lambda d: {p["sku"] for p in sp._safe_and_rotated(H, today=d, card_meta={})}
+chk("Хелловін/гарбуз/привид не беруться з листопада по лютий (11, 12, 1, 2)", all(hs(date(2026, m, 15)) == {"44"} for m in (11, 12)) and hs(date(2027, 1, 15)) == {"44"} and hs(date(2027, 2, 15)) == {"44"})
+chk("у жовтні і влітку Хелловін-товари лишаються (відсів лише 11–2)", hs(date(2026, 10, 15)) >= {"41", "42"} and hs(date(2026, 7, 15)) >= {"41", "42"})
+chk("уцінка за назвою відсіюється навіть без метаданих", {p["sku"] for p in sp._safe_and_rotated([P(51, "Уцінка. Касовий апарат"), P(52, "Касовий апарат")], today=TODAY, card_meta={})} == {"52"})
+
+NYI = [P(60, "Новорічний пазл"), P(61, "Лялька Барбі"), P(62, "Конструктор А"), P(63, "Пазл А"), P(64, "Настільна гра А"), P(65, "Набір для творчості А"), P(66, "М'яка іграшка А"),
+       P(67, "Ялинкові прикраси"), P(68, "Сніговик великий"), P(69, "Подарунковий набір")]
+for d in (date(2026, 12, 19), date(2026, 12, 20), date(2027, 1, 5)):
+    o = [p["sku"] for p in sp._safe_and_rotated(NYI, today=d, card_meta={})]
+    chk("%s: кожне коло починається з «новорічного»: 60 — перший, 67 — на початку другого кола, далі 68" % d, o[0] == "60" and o[7] == "67" and o[8] == "68")
+    chk("%s: усі на місці, без дублів" % d, sorted(o) == sorted(p["sku"] for p in NYI))
+NYJ = [P(60, "Новорічний пазл"), P(63, "Пазл А"), P(61, "Лялька А")]
+n = [p["sku"] for p in sp._safe_and_rotated(NYJ, today=date(2026, 12, 19), card_meta={})]
+chk("у грудні «Новорічний пазл» іде першим у колі, хоч за темою це пазл", n[0] == "60")
+chk("поза груднем-січнем окремої теми нема: «Новорічний пазл» — тема «пазл», у колі після ляльок", [p["sku"] for p in sp._safe_and_rotated(NYJ, today=date(2026, 7, 15), card_meta={})] in (["61", "60", "63"],))
+
+dd = [p["sku"] for p in sp._safe_and_rotated(items, today=TODAY, demand_ids=["6", "5", "6", "4"], card_meta={})]
+chk("дублікат у demand_ids: лишається перша позиція (6 раніше за 5)", dd.index("6") < dd.index("5"))
+
+# проводка load_products → load_demand_ids (мутація «demand_ids=None» мала б упасти)
+with tempfile.TemporaryDirectory() as td:
+    os.environ["SITE_DIR"] = td
+    ns = 'xmlns:g="http://base.google.com/ns/1.0"'
+    def it(i, name):
+        return ("<item><g:id>%s</g:id><title>%s</title><g:link>https://x/%s</g:link><g:image_link>https://i/%s.jpg</g:image_link>"
+                "<g:price>200.00 UAH</g:price><g:availability>in stock</g:availability></item>" % (i, name, i, i))
+    feed = '<?xml version="1.0"?><rss %s version="2.0"><channel>%s</channel></rss>' % (ns, "".join(it(i, "Лялька %d" % i) for i in range(1, 6)) + it(9, "Пазл дефіцитний"))
+    fp = Path(td, "meta.xml"); fp.write_text(feed, encoding="utf-8")
+    old_feed = sp.META_FEED; sp.META_FEED = fp
+    try:
+        base_first = sp.load_products()[0]["sku"]
+        Path(td, "demand_featured_auto.json").write_text(json.dumps({"date": date.today().isoformat(), "ids": ["5"]}), encoding="utf-8")
+        chk("load_products ставить товар із попиту першим (проводка)", base_first != "5" and sp.load_products()[0]["sku"] == "5")
+    finally:
+        sp.META_FEED = old_feed
+
+
 print("\nALL OK" if not fails else "\nFAILED: %d" % fails)
 sys.exit(1 if fails else 0)

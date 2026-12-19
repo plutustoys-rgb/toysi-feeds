@@ -206,6 +206,14 @@ def load_products() -> list:
 SEASON_OFF_MONTHS = {10, 11, 12, 1, 2, 3}
 SUMMER_RE = re.compile(r"водян|водяні|водний|літн|пляж|надув|басейн|плаваль|купальн|аквапарк|розбризк|\bласт(и|ів)\b|для піску|пісочн", re.I)
 PRICE_MIN, PRICE_MAX = 80.0, 1500.0
+# 19.12.2026 (SMM): Хелловін-товари не постимо з листопада по лютий (у жовтні — можна); у грудні-січні — окрема тема «новорічне/подарунки», яка йде першою в ротації
+# (найбільший зростаючий попит у Search Console: показів 226→691, листопад→грудень). Корені — з назв товарів фіду (виміряно 19.12: 158 товарів); «подарунков» не беремо: у назвах це
+# частіше «в подарунковій упаковці», а не подарункова тема.
+HALLOWEEN_OFF_MONTHS = {11, 12, 1, 2}
+HALLOWEEN_RE = re.compile(r"хелловін|хеллоуїн|helloween|halloween|гарбуз|привид|вампір", re.I)
+MARKDOWN_RE = re.compile(r"уц[еі]нк", re.I)                                   # уцінка за назвою (як build_site._is_markdown_item), не лише за категорією
+NY_MONTHS = {12, 1}
+NY_THEME_RE = re.compile(r"новоріч|новий рік|ялин|різдв|санта[- ]?клаус|\bсанта\b|дід мороз|сніговик|адвент", re.I)
 THEME_RES = [re.compile(r, re.I) for r in (r"ляльк|барбі|barbie", r"конструктор|lego|лего", r"пазл", r"настільн", r"творч|розмальов|малюв|набір для|ліплен",
                                              r"м['ʼ’]?як|плюш")]
 
@@ -296,6 +304,10 @@ def _safe_and_rotated(items: list, today=None, demand_ids=None, card_meta=None) 
         name = p["name"]
         if bad_re.search(name) or (winter and SUMMER_RE.search(name)):
             continue
+        if today.month in HALLOWEEN_OFF_MONTHS and HALLOWEEN_RE.search(name):
+            continue
+        if MARKDOWN_RE.search(name):
+            continue
         if str(p["sku"]) in (excluded or ()):
             continue
         if forbidden is not None:
@@ -311,20 +323,25 @@ def _safe_and_rotated(items: list, today=None, demand_ids=None, card_meta=None) 
         if cm and (cm[1] or cm[0] in EXCLUDED_CATEGORIES):
             continue
         kept.append(p)
-    buckets = [[] for _ in range(len(THEME_RES) + 1)]          # остання корзина — решта
+    ny = today.month in NY_MONTHS
+    themes = ([NY_THEME_RE] if ny else []) + THEME_RES            # у грудні-січні «новорічне» — перша тема (першою ловить товар)
+    buckets = [[] for _ in range(len(themes) + 1)]          # остання корзина — решта
     for p in kept:
-        for i, rx in enumerate(THEME_RES):
+        for i, rx in enumerate(themes):
             if rx.search(p["name"]):
                 buckets[i].append(p)
                 break
         else:
             buckets[-1].append(p)
-    order = list(range(len(THEME_RES)))
-    k = today.toordinal() % len(order)
-    order = order[k:] + order[:k] + [len(THEME_RES)]
+    first = [0] if ny else []                                        # «новорічне» — завжди першим у колі
+    rot = list(range(len(first), len(themes)))
+    k = today.toordinal() % len(rot)
+    order = first + rot[k:] + rot[:k] + [len(themes)]
     out = []
     if demand_ids:
-        rank = {str(sid): i for i, sid in enumerate(demand_ids)}
+        rank = {}
+        for i, sid in enumerate(demand_ids):
+            rank.setdefault(str(sid), i)                         # дублікат у файлі — лишається перша (вища) позиція
         dem = []
         for i in range(len(buckets)):
             dem.append(sorted((p for p in buckets[i] if str(p["sku"]) in rank), key=lambda p: rank[str(p["sku"])]))

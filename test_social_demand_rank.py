@@ -169,6 +169,15 @@ od = [p["sku"] for p in sp._safe_and_rotated(NYW, today=date(2026, 12, 19), dema
 oj = [p["sku"] for p in sp._safe_and_rotated([dict(p, name=p["name"].replace("Новорічна ялинкова", "Дитяча")) for p in NYW], today=date(2026, 12, 19), demand_ids=["401", "402", "301"], card_meta={}, demand_imps=nyimps)]
 chk("сезонна підлога: у грудні серед 12 після блока «новорічних» ≥ 4 (рівна частка), а не ~0 за вагою показів", sum(1 for x in od[3:15] if x.startswith("3")) >= 4)
 
+# +1 до ваги: тема БЕЗ показів не зникає (з'являється серед товарів без даних, а не лише після вичерпання решти)
+Z = [P(500 + i, "Лялька Z%d" % i) for i in range(1, 25)] + [P(600 + i, "Пазл Z%d" % i) for i in range(1, 25)]
+oz = [p["sku"] for p in sp._safe_and_rotated(Z, today=date(2026, 6, 10), demand_ids=["601", "602"], card_meta={}, demand_imps={"601": 3, "602": 3})]
+chk("тема без показів (ляльки) з'являється серед перших 12 без даних, хоча пазли ще не скінчились", any(x.startswith("5") for x in oz[2:14]) and any(x.startswith("6") for x in oz[14:]))
+Path(tempfile.gettempdir(), "inf_social_demand.json").write_text('{"date": "%s", "ids": ["1"], "impressions": {"1": Infinity}}' % date.today().isoformat(), encoding="utf-8")
+os.environ["SOCIAL_DEMAND_FILE"] = str(Path(tempfile.gettempdir(), "inf_social_demand.json"))
+chk("Infinity у показах не валить load_demand (фолбек)", sp.load_demand()[1] == {})
+os.environ["SOCIAL_DEMAND_FILE"] = os.path.join(tempfile.gettempdir(), "no_such_social_demand_auto.json")
+
 # проводка load_products → load_demand з широким файлом (мутація «demand_imps не передається» має впасти)
 with tempfile.TemporaryDirectory() as td:
     os.environ["SITE_DIR"] = td

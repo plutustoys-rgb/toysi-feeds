@@ -280,7 +280,7 @@ def load_demand(today=None):
         imps = {str(k): int(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
         if ids and 0 <= (today - dt).days <= DEMAND_MAX_AGE_DAYS:
             return ids, imps
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError):   # Infinity/1e999 у покази → фолбек, не зупинка постингу
         pass
     return load_demand_ids(today), {}
 

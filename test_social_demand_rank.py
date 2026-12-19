@@ -100,6 +100,11 @@ n = [p["sku"] for p in sp._safe_and_rotated(NYJ, today=date(2026, 12, 19), card_
 chk("у грудні «Новорічний пазл» іде першим у колі, хоч за темою це пазл", n[0] == "60")
 chk("поза груднем-січнем окремої теми нема: «Новорічний пазл» — тема «пазл», у колі після ляльок", [p["sku"] for p in sp._safe_and_rotated(NYJ, today=date(2026, 7, 15), card_meta={})] in (["61", "60", "63"],))
 
+# ротація решти тем у новорічні місяці: за 6 послідовних днів на другому місці проходять усі 6 звичайних тем (мутація `% len(themes)` замість `% len(rot)` падає)
+chk("грудень: на другому місці тема за зсувом ordinal % 6 (як без NY: ляльки, конструктори, пазли, настільні, творчість, м'які)",
+    all(sp._safe_and_rotated(NYI, today=date(2026, 12, 14 + d), card_meta={})[1]["sku"] == str(61 + date(2026, 12, 14 + d).toordinal() % 6) for d in range(14)))
+chk("«Геловін» теж Хелловін-відсів", {p["sku"] for p in sp._safe_and_rotated([P(71, "Клікер Геловін"), P(72, "Машинка")], today=date(2026, 11, 20), card_meta={})} == {"72"})
+
 dd = [p["sku"] for p in sp._safe_and_rotated(items, today=TODAY, demand_ids=["6", "5", "6", "4"], card_meta={})]
 chk("дублікат у demand_ids: лишається перша позиція (6 раніше за 5)", dd.index("6") < dd.index("5"))
 

@@ -457,10 +457,10 @@ def fetch_prom_products_by_external_ids(external_ids: set) -> tuple[dict, set]:
                 headers={"Authorization": f"Bearer {PROM_API_KEY}"},
                 timeout=REQUEST_TIMEOUT,
             )
-            if response.status_code == 404:
-                return "absent", None
             with _streak_lock:
                 _streak["n"] = 0  # будь-яка відповідь HTTP (навіть 404/5xx) = ендпоінт досяжний
+            if response.status_code == 404:
+                return "absent", None
             response.raise_for_status()
             return "found", response.json().get("product")
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):

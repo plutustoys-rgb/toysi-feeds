@@ -61,5 +61,14 @@ calls.clear(); pcs.requests.get = make(lambda ext: Resp(200, {"id": ext}))
 found, ind = pcs.fetch_prom_products_by_external_ids(ids)
 check("4: нормальний режим — усі found, indeterminate порожній", len(found) == 200 and not ind and len(calls) == 200)
 
+# 404 обнуляє серію: 404 чергується з таймаутами -> запобіжник НЕ спрацьовує (усі 200 запитано)
+def alt404(ext):
+    n = int(ext[2:])
+    if n % 2 == 0: return Resp(404)
+    raise requests.exceptions.ConnectTimeout("t")
+calls.clear(); pcs.requests.get = make(alt404)
+found, ind = pcs.fetch_prom_products_by_external_ids(ids)
+check("5: 404 обнуляє серію (чергування 404/таймаут не зупиняє)", len(calls) == 200)
+
 print("ALL OK" if not FAILS else f"FAILED: {FAILS}")
 sys.exit(1 if FAILS else 0)

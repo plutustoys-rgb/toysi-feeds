@@ -806,6 +806,14 @@ def build_report() -> str:
         # оригінального запису (_find_kodv_ledger_entry), не перераховує.
         kodv_reversed_count = _append_kodv_reversal_entries(conn)
 
+        # 19.12.2026 (запит бухгалтера): скасування ПІСЛЯ виданого чека → подія в kodv_cancel_events.jsonl (публікується в приватний репо, лаптоп-скрипт будить канал).
+        # Best-effort: збій тут не повинен валити щоденний звіт і запис ledger.
+        try:
+            import kodv_cancel_events
+            kodv_cancel_events.append_events(conn)
+        except Exception as e:  # noqa: BLE001
+            print(f"[daily_report] kodv_cancel_events: не записано ({type(e).__name__}: {str(e)[:120]})", file=sys.stderr)
+
     counts_by_platform = {}
     revenue_by_platform = {}
     for row in new_rows:

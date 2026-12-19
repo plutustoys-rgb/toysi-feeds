@@ -150,6 +150,11 @@ if ($LASTEXITCODE -ne 0) { $failedSteps += "prom_prosale_tier_check.py" }
 & $py akty_zvirka.py
 if ($LASTEXITCODE -ne 0) { $failedSteps += "akty_zvirka.py" }
 
+# 3d-4. Cancellation AFTER a fiscal SELL receipt (KODV accountant 2026-12-19): VPS daily_report writes kodv_cancel_events.jsonl -> private ledger repo;
+#       this step appends new events to КОДВ_CHANNEL.md (newest-on-top, idempotent by marker). READ-ONLY for the book; never issues a receipt.
+& $py kodv_cancel_events_to_channel.py
+if ($LASTEXITCODE -ne 0) { $failedSteps += "kodv_cancel_events_to_channel.py" }
+
 # 3e. ALLO cabinet: REMOVED 2026-11-02 (owner decision; ALLO abandoned since 12.10, session dead, step only produced alerts).
 
 # 4. Weekly balance trend digest (rewrites today's - cheap to run daily).

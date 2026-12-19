@@ -48,6 +48,11 @@ if [ -f /opt/plutustoys/rt_settlement.jsonl ]; then
     cp /opt/plutustoys/rt_settlement.jsonl .
     git add rt_settlement.jsonl
 fi
+# Скасування після виданого чека (kodv_cancel_events.py, запит бухгалтера 19.12.2026): подія для сповіщення в КОДВ_CHANNEL (лаптоп-скрипт kodv_cancel_events_to_channel.py)
+if [ -f /opt/plutustoys/kodv_cancel_events.jsonl ]; then
+    cp /opt/plutustoys/kodv_cancel_events.jsonl .
+    git add kodv_cancel_events.jsonl
+fi
 if git diff --cached --quiet; then
     echo "[publish_kodv_ledger_private] Без змін — немає нових записів."
     exit 0

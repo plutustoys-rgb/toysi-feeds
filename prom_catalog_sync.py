@@ -205,6 +205,7 @@ PROM_API_MIN_INTERVAL_SECONDS = 0.4
 # паралелізм давав лише сплеск на старті (усі 10 стартують одночасно) без виграшу в
 # швидкості. 4 потоки перекривають мережеву латентність, не створюючи "громового стада".
 PROM_FETCH_MAX_WORKERS = 4
+BY_EXTERNAL_ID_NET_FAIL_ABORT = 10  # збоїв з'єднання підряд у fetch_prom_products_by_external_ids до припинення запитів (див. там)
 _throttle_lock = threading.Lock()
 _last_request_ts = 0.0
 
@@ -439,8 +440,16 @@ def fetch_prom_products_by_external_ids(external_ids: set) -> tuple[dict, set]:
         indeterminate як "спробувати наступного разу", а не як "відсутній"."""
     found: dict = {}
     indeterminate: set = set()
+    # Мережевий запобіжник (19.12.2026): якщо Prom недоступний (таймаути/відмови з'єднання), цикл по сотнях id із 4 потоками й таймаутом 30 с
+    # годинами тримав би з'єднання до мертвого ендпоінта (живо 19.12: репрайсер після спрацювання власного запобіжника висів 1,5+ год саме тут,
+    # 4 потоки в SYN-SENT до Prom). Після BY_EXTERNAL_ID_NET_FAIL_ABORT збоїв з'єднання ПІДРЯД решта id віддається як indeterminate БЕЗ запиту —
+    # та сама семантика «невідомо, спробувати наступного разу», яку викликачі вже обробляють (це не «відсутній»).
+    _streak = {"n": 0, "abort": False}
+    _streak_lock = threading.Lock()
 
     def _fetch_one(ext_id: str) -> tuple:
+        if _streak["abort"]:
+            return "indeterminate", None
         try:
             _throttle()  # той самий глобальний throttle, що й _get_with_retry — цей шлях теж паралельний і теж бив 429
             response = requests.get(
@@ -448,10 +457,20 @@ def fetch_prom_products_by_external_ids(external_ids: set) -> tuple[dict, set]:
                 headers={"Authorization": f"Bearer {PROM_API_KEY}"},
                 timeout=REQUEST_TIMEOUT,
             )
+            with _streak_lock:
+                _streak["n"] = 0  # будь-яка відповідь HTTP (навіть 404/5xx) = ендпоінт досяжний
             if response.status_code == 404:
                 return "absent", None
             response.raise_for_status()
             return "found", response.json().get("product")
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+            with _streak_lock:
+                _streak["n"] += 1
+                if _streak["n"] >= BY_EXTERNAL_ID_NET_FAIL_ABORT and not _streak["abort"]:
+                    _streak["abort"] = True
+                    print(f"[prom_catalog_sync] ⛔ Prom недоступний: {_streak['n']} збоїв з'єднання підряд у /products/by_external_id — "
+                          "решту перевірок пропускаю (indeterminate).", file=sys.stderr)
+            return "indeterminate", None
         except (requests.exceptions.RequestException, ValueError):
             return "indeterminate", None
 

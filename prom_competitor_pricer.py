@@ -1954,7 +1954,7 @@ def _recheck_delisted_pids(
     c["candidates"] = len(candidates)
 
     cleared = 0
-    if candidates:
+    if candidates and not _NET_ABORTED:  # після мережевого запобіжника Prom не годуємо (рішення партії відкладається)
         from prom_catalog_sync import fetch_prom_products_by_external_ids
         found, indeterminate = fetch_prom_products_by_external_ids({pid for pid, _ in candidates})
         absent_cleared = 0
@@ -2302,7 +2302,7 @@ def main() -> None:
     # Донарахування own_link для ПОТОЧНОГО батчу — див. коментар біля
     # OWN_LINK_RESOLVE_BATCH_LIMIT вище (чому цей крок взагалі потрібен).
     missing_own_link_ids = [pid for pid, _ in items if pid not in own_product_links][:OWN_LINK_RESOLVE_BATCH_LIMIT]
-    if missing_own_link_ids:
+    if missing_own_link_ids and not _NET_ABORTED:
         from generate_google_feed import resolve_own_product_links  # лінивий імпорт, див. коментар вище
         from prom_catalog_sync import fetch_prom_products_by_external_ids
 

@@ -1,0 +1,47 @@
+{
+ "bing_feed.xml": {
+  "bytes": 21162925,
+  "generated_at": "2026-12-19T11:04:54+00:00",
+  "offers": 12493
+ },
+ "eva_feed.xml": {
+  "bytes": 27321220,
+  "generated_at": "2026-12-19T14:29:57+00:00",
+  "offers": 18987
+ },
+ "google_merchant_feed.xml": {
+  "bytes": 23518663,
+  "generated_at": "2026-12-19T11:03:04+00:00",
+  "offers": 12493
+ },
+ "google_merchant_feed_ru.xml": {
+  "bytes": 18822425,
+  "generated_at": "2026-12-19T11:03:39+00:00",
+  "offers": 10972
+ },
+ "hotline_feed.xml": {
+  "bytes": 14714271,
+  "generated_at": "2026-12-19T11:05:29+00:00",
+  "offers": 9970
+ },
+ "meta_feed.xml": {
+  "bytes": 20578158,
+  "generated_at": "2026-12-19T11:04:17+00:00",
+  "offers": 12492
+ },
+ "pinterest_feed.xml": {
+  "bytes": 12975035,
+  "generated_at": "2026-12-19T11:05:33+00:00",
+  "offers": 10435
+ },
+ "price_ua_feed.xml": {
+  "bytes": 16682762,
+  "generated_at": "2026-12-19T11:05:25+00:00",
+  "offers": 0
+ },
+ "prom_feed_top.xml": {
+  "bytes": 16812009,
+  "generated_at": "2026-12-19T14:31:06+00:00",
+  "offers": 6000
+ }
+}

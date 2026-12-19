@@ -197,7 +197,8 @@ def load_products() -> list:
         if avail and avail != "in stock":
             continue
         out.append({"sku": sku, "name": name, "url": url, "image": image, "price": price})
-    return _safe_and_rotated(out)
+    ids, imps = load_demand()
+    return _safe_and_rotated(out, demand_ids=ids, demand_imps=imps)
 
 
 # 25.11.2026 (запит SMM + власника: в IG вийшли пости з водяними пістолетами взимку). Раніше брався ПЕРШИЙ товар у порядку фіду без жодного відсіву.
@@ -206,6 +207,16 @@ def load_products() -> list:
 SEASON_OFF_MONTHS = {10, 11, 12, 1, 2, 3}
 SUMMER_RE = re.compile(r"водян|водяні|водний|літн|пляж|надув|басейн|плаваль|купальн|аквапарк|розбризк|\bласт(и|ів)\b|для піску|пісочн", re.I)
 PRICE_MIN, PRICE_MAX = 80.0, 1500.0
+# 19.12.2026 (SMM): Хелловін-товари не постимо з листопада по лютий (у жовтні — можна); у грудні-січні — окрема тема «новорічне/подарунки», яка йде першою в ротації
+# (найбільший зростаючий попит у Search Console: показів 226→691, листопад→грудень). Корені — з назв товарів фіду (виміряно 19.12: 158 товарів); «подарунков» не беремо: у назвах це
+# частіше «в подарунковій упаковці», а не подарункова тема.
+HALLOWEEN_OFF_MONTHS = {11, 12, 1, 2}
+HALLOWEEN_RE = re.compile(r"хелловін|хеллоуїн|геловін|helloween|halloween|гарбуз|привид|вампір", re.I)
+MARKDOWN_RE = re.compile(r"уц[еі]нк", re.I)                                   # уцінка за назвою (як build_site._is_markdown_item), не лише за категорією
+# 19.12 (SMM): ворожіння/езотерика — не дитячі іграшки, для постів бренду не підходить (карти Таро тощо); цілі слова, щоб не чіпати «стародавні», «загадане»
+ESOTERIC_RE = re.compile(r"(?<![а-яіїєґ'ʼ’])(?:таро|гадальн\w*|ворожін\w*|ворожб\w*|окульт\w*|езотер\w*|астролог\w*)", re.I)
+NY_MONTHS = {12, 1}
+NY_THEME_RE = re.compile(r"новоріч|новий рік|ялин|різдв|санта[- ]?клаус|\bсанта\b|дід мороз|сніговик|адвент", re.I)
 THEME_RES = [re.compile(r, re.I) for r in (r"ляльк|барбі|barbie", r"конструктор|lego|лего", r"пазл", r"настільн", r"творч|розмальов|малюв|набір для|ліплен",
                                              r"м['ʼ’]?як|плюш")]
 
@@ -217,10 +228,114 @@ def _price_num(raw: str):
         return None
 
 
-def _safe_and_rotated(items: list, today=None) -> list:
-    """Відсіває небезпечне/недоречне і впорядковує: теми по черзі (зсув від дати), у межах теми — порядок фіду. Не кидає: збій імпорту фільтрів → лише локальний відсів."""
+# 19.12.2026 (запит SMM за словом власника: відбір постів — за попитом, не за порядком фіду). Джерело попиту — те, що вже щодоби
+# збирає VPS: site/demand_featured_auto.json (demand_featured_auto.py: Search Console, покази сторінок за 90 діб, ids за спаданням показів,
+# лише в наявності) і ручний site/demand_featured.json від SEO; береться файл зі свіжішою date (як на фронті). Старіший за DEMAND_MAX_AGE_DAYS
+# або биті дані → попиту нема, порядок як раніше (fail-open). Обсяги малі (кліків майже нуль) — це сигнал інтересу, не продажів.
+DEMAND_FILES = ("demand_featured_auto.json", "demand_featured.json")
+DEMAND_MAX_AGE_DAYS = 3
+# Категорії сайту, з яких НЕ постимо (SMM 19.12): азартні, уцінка; + картки 18+ (index.json: "ad":1). Поки індекс недоступний — відсів за категорією неможливий (fail-open).
+EXCLUDED_CATEGORIES = {"азартні", "уцінка", "кошики для іграшок"}   # кошики — аксесуар для зберігання, не іграшка (SMM 19.12)
+
+
+def _site_dir() -> Path:
+    return Path(os.environ.get("SITE_DIR", str(Path(__file__).parent / "site")))
+
+
+def load_demand_ids(today=None) -> list:
+    """Упорядкований список id товарів за попитом (спадання показів у Search Console) з файла зі свіжішою date; [] якщо файла нема/застарів/битий."""
+    from datetime import date as _date, datetime as _dt
+    today = today or _date.today()
+    best = None
+    for name in DEMAND_FILES:
+        try:
+            d = json.loads((_site_dir() / name).read_text(encoding="utf-8"))
+            dt = _dt.strptime(str(d.get("date")), "%Y-%m-%d").date()
+            ids = [str(x) for x in (d.get("ids") or [])]
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        if (today - dt).days > DEMAND_MAX_AGE_DAYS or not ids:
+            continue
+        if best is None or dt > best[0]:
+            best = (dt, ids)
+    if best is None:
+        print("[social] попит: свіжого файла нема — порядок за фідом (як раніше).", file=sys.stderr)
+        return []
+    return best[1]
+
+
+def _poster_demand_path() -> Path:
+    return Path(os.environ.get("SOCIAL_DEMAND_FILE", str(BASE / "social_demand_auto.json")))
+
+
+def load_demand(today=None):
+    """(ids за спаданням показів, {id: покази}) для постера. Спершу ШИРОКИЙ файл social_demand_auto.json (demand_featured_auto.py пише його щодоби з тих самих рядків GSC:
+    усі товари в наявності з показами ≥ poster_min_impressions) — тільки якщо date не старіша за DEMAND_MAX_AGE_DAYS і є ids. Інакше — як було: короткий список «Популярне зараз»
+    (load_demand_ids, свій такий самий поріг свіжості), без мапи показів (теми рівні). Нічого свіжого → ([], {}) = порядок фіду як раніше."""
+    from datetime import date as _date, datetime as _dt
+    today = today or _date.today()
+    try:
+        d = json.loads(_poster_demand_path().read_text(encoding="utf-8"))
+        dt = _dt.strptime(str(d.get("date")), "%Y-%m-%d").date()
+        ids = [str(x) for x in (d.get("ids") or [])]
+        raw = d.get("impressions") or {}
+        imps = {str(k): int(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        if ids and 0 <= (today - dt).days <= DEMAND_MAX_AGE_DAYS:
+            return ids, imps
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError):   # Infinity/1e999 у покази → фолбек, не зупинка постингу
+        pass
+    return load_demand_ids(today), {}
+
+
+def _interleave(queues: dict, order: list, weights: dict | None) -> list:
+    """Зливає черги (бакети) в один список. weights=None → по одному з кожної по колу (як раніше); інакше — плавний зважений round-robin (nginx): частка бакета в
+    послідовності пропорційна його вазі, детерміновано; рівні ваги/тай-брейк — за порядком `order`. Вичерпані бакети випадають."""
+    pos = {i: 0 for i in order}
+    out = []
+    if not weights:
+        while any(pos[i] < len(queues[i]) for i in order):
+            for i in order:
+                if pos[i] < len(queues[i]):
+                    out.append(queues[i][pos[i]]); pos[i] += 1
+        return out
+    cur = {i: 0 for i in order}
+    while True:
+        avail = [i for i in order if pos[i] < len(queues[i])]
+        if not avail:
+            return out
+        tot = sum(weights[i] for i in avail)
+        for i in avail:
+            cur[i] += weights[i]
+        pick = max(avail, key=lambda i: (cur[i], -order.index(i)))
+        cur[pick] -= tot
+        out.append(queues[pick][pos[pick]]); pos[pick] += 1
+
+
+def load_card_meta() -> dict:
+    """{sku -> (категорія у нижньому регістрі, 18+)} з site/index.json (id і публічний slug `u` — як у load_card_prices). Індекс недоступний/малий → {} (fail-open)."""
+    try:
+        data = json.loads((_site_dir() / "index.json").read_text(encoding="utf-8"))
+        out = {}
+        for x in data:
+            if isinstance(x, dict) and "id" in x:
+                m = (str(x.get("c") or "").strip().casefold(), bool(x.get("ad")))
+                out[str(x["id"])] = m
+                if x.get("u"):
+                    out.setdefault(str(x["u"]), m)
+    except (OSError, ValueError, TypeError):
+        return {}
+    return out if len(out) >= 1000 else {}
+
+
+def _safe_and_rotated(items: list, today=None, demand_ids=None, card_meta=None, demand_imps=None) -> list:
+    """Відсіває небезпечне/недоречне і впорядковує: теми по черзі (зсув від дати), у межах теми — порядок фіду. Не кидає: збій імпорту фільтрів → лише локальний відсів.
+    demand_ids (упорядковані за попитом; None/[] = як раніше): ПІСЛЯ усіх відсівів спершу йдуть товари з попиту — по колу між темами (зсув від дати), у межах теми за рангом попиту;
+    коли вони скінчились, решта — як раніше. card_meta: {sku: (категорія, 18+)}; None = з site/index.json.
+    demand_imps ({id: покази}; None/{} = теми рівні, як було): вага теми = сума показів її товарів у відфільтрованому фіді (+1, щоб тема без даних не зникла зовсім) — ТЕМИ (і «решта»)
+    чергуються пропорційно попиту, і в блоці з власними даними, і далі для товарів без них (вага за попитом теми)."""
     from datetime import date as _date
     today = today or _date.today()
+    card_meta = load_card_meta() if card_meta is None else card_meta
     bad_re, forbidden, excluded = None, None, set()
     try:
         from reel_weekly import BAD_NAME_RE as bad_re
@@ -241,6 +356,12 @@ def _safe_and_rotated(items: list, today=None) -> list:
         name = p["name"]
         if bad_re.search(name) or (winter and SUMMER_RE.search(name)):
             continue
+        if today.month in HALLOWEEN_OFF_MONTHS and HALLOWEEN_RE.search(name):
+            continue
+        if MARKDOWN_RE.search(name):
+            continue
+        if ESOTERIC_RE.search(name):
+            continue
         if str(p["sku"]) in (excluded or ()):
             continue
         if forbidden is not None:
@@ -252,19 +373,48 @@ def _safe_and_rotated(items: list, today=None) -> list:
         pr = _price_num(p.get("price"))
         if pr is not None and not (PRICE_MIN <= pr <= PRICE_MAX):
             continue
+        cm = card_meta.get(str(p["sku"]))
+        if cm and (cm[1] or cm[0] in EXCLUDED_CATEGORIES):
+            continue
         kept.append(p)
-    buckets = [[] for _ in range(len(THEME_RES) + 1)]          # остання корзина — решта
+    ny = today.month in NY_MONTHS
+    themes = ([NY_THEME_RE] if ny else []) + THEME_RES            # у грудні-січні «новорічне» — перша тема (першою ловить товар)
+    buckets = [[] for _ in range(len(themes) + 1)]          # остання корзина — решта
     for p in kept:
-        for i, rx in enumerate(THEME_RES):
+        for i, rx in enumerate(themes):
             if rx.search(p["name"]):
                 buckets[i].append(p)
                 break
         else:
             buckets[-1].append(p)
-    order = list(range(len(THEME_RES)))
-    k = today.toordinal() % len(order)
-    order = order[k:] + order[:k] + [len(THEME_RES)]
-    out, idx = [], {i: 0 for i in order}
+    first = [0] if ny else []                                        # «новорічне» — завжди першим у колі
+    rot = list(range(len(first), len(themes)))
+    k = today.toordinal() % len(rot)
+    order = first + rot[k:] + rot[:k] + [len(themes)]
+    out = []
+    weights = None
+    if demand_imps:
+        w = [sum(int(demand_imps.get(str(p["sku"]), 0) or 0) for p in b) for b in buckets]
+        if sum(w) > 0:
+            weights = {i: w[i] + 1 for i in range(len(buckets))}
+            others = [weights[i] for i in range(1, len(buckets)) if buckets[i]]          # лише непорожні теми
+            if ny and others:
+                # 90 діб показів майже не бачать сезон, що щойно почався: у грудні-січні «новорічне» не отримує меншу частку, ніж «рівна» (середня вага решти тем) — як було до ваг (SMM/власник: НР упор)
+                weights[0] = max(weights[0], round(sum(others) / len(others)))
+    if demand_ids:
+        rank = {}
+        for i, sid in enumerate(demand_ids):
+            rank.setdefault(str(sid), i)                         # дублікат у файлі — лишається перша (вища) позиція
+        dem = {}
+        for i in range(len(buckets)):
+            dem[i] = sorted((p for p in buckets[i] if str(p["sku"]) in rank), key=lambda p: rank[str(p["sku"])])
+            buckets[i] = [p for p in buckets[i] if str(p["sku"]) not in rank]
+        out.extend(_interleave(dem, order, weights))              # по одному з кожної теми (решта — теж тема) за рангом попиту; з weights — пропорційно попиту теми
+        print(f"[social] попит: у файлі {len(rank)} id, у відфільтрованому фіді {len(out)} (постяться першими); ваги тем {'за показами' if weights else 'рівні'}.", file=sys.stderr)
+    if weights:
+        out.extend(_interleave({i: buckets[i] for i in order}, order, weights))   # товари без власних даних: тема за вагою попиту, «решта» — теж зі своєю вагою
+        return out
+    idx = {i: 0 for i in order}
     while any(idx[i] < len(buckets[i]) for i in order):
         for i in order[:-1]:                                    # по одному з кожної теми по колу
             if idx[i] < len(buckets[i]):

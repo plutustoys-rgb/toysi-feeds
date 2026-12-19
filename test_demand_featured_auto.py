@@ -50,6 +50,7 @@ da.INDEX_FILE = d / "index.json"
 da.MANUAL_FILE = d / "demand_featured.json"
 da.LINKS_CACHE = d / "links.json"
 da.RULES_FILE = d / "rules.json"
+da.POSTER_FILE = d / "social_demand_auto.json"          # не писати в корінь репо
 (d / "index.json").write_text(json.dumps([{"id": str(i), "pr": 100} for i in range(1, 60)]), encoding="utf-8")
 (d / "links.json").write_text(json.dumps({}), encoding="utf-8")
 (d / "demand_featured.json").write_text(json.dumps({"date": "2026-10-13", "ids": ["1"], "categories": ["Самокати триколісні"]}, ensure_ascii=False), encoding="utf-8")
@@ -81,6 +82,32 @@ chk("збій API → код 1, файл не змінено", da.main(Sess(), d
 (d / "index.json").write_text("[]", encoding="utf-8")
 out2 = d / "o2.json"
 chk("порожній index.json → код 1, файл не створено", da.main(Sess(), datetime(2026, 10, 17), out2) == 1 and not out2.exists())
-chk("нема rules-файла → дефолт (40, порожній чорний список, мін. 1 показ)", da.load_rules(d / "нема.json") == {"blacklist_ids": [], "max_ids": 40, "min_impressions": 1})
+chk("нема rules-файла → дефолт (40, порожній чорний список, мін. 1 показ)", da.load_rules(d / "нема.json") == {"blacklist_ids": [], "max_ids": 40, "min_impressions": 1, "poster_min_impressions": 2, "poster_max_ids": 3000})
+# --- ширший файл для постера (20.12): ті самі рядки GSC, свій поріг/ліміт; ліміт сайту (max_ids) не чіпаємо
+pa = {str(i): [200 - i, 1] for i in range(1, 50)}
+pa["50"] = [1, 0]            # один показ — нижче порога постера (2)
+pa["51"] = [2, 0]
+pr = {"blacklist_ids": ["3"], "max_ids": 5, "min_impressions": 1, "poster_min_impressions": 2, "poster_max_ids": 30}
+psel = da.select_poster(pa, {str(i) for i in range(1, 60) if i != 2}, pr)
+chk("select_poster: поза index (2) і чорний (3) відсіяно, «1 показ» (50) відсіяно, ліміт 30, порядок за показами, пари (id, покази)", psel[0] == ("1", 199) and len(psel) == 30 and all(i not in ("2", "3", "50") for i, _ in psel) and [x[1] for x in psel] == sorted((x[1] for x in psel), reverse=True))
+chk("select_poster: поріг 2 пропускає товар із 2 показами (51), сайтовий max_ids=5 не діє", ("51", 2) in da.select_poster(pa, {"51"} | {str(i) for i in range(1, 50)}, {**pr, "poster_max_ids": 100}) and len(da.select(pa, {str(i) for i in range(1, 50)}, pr)) == 5)
+(d / "index.json").write_text(json.dumps([{"id": str(i), "pr": 100} for i in range(1, 60)]), encoding="utf-8")   # попередній тест лишив порожній індекс
+d3 = d
+da.POSTER_FILE = d3 / "social_demand_auto.json"
+(d / "rules.json").write_text(json.dumps({"blacklist_ids": ["5"], "max_ids": 20, "min_impressions": 1, "poster_min_impressions": 2, "poster_max_ids": 30}), encoding="utf-8")
+gsc.query_rows = lambda session, start, end, dims, **k: [{"keys": [f"https://plutustoys.com.ua/product-{i}.html"], "impressions": 100 - i, "clicks": 1} for i in range(1, 40)]
+rc = da.main(Sess(), datetime(2026, 10, 16, 18, 0), out)
+pd = json.loads(da.POSTER_FILE.read_text(encoding="utf-8"))
+sd = json.loads(out.read_text(encoding="utf-8"))
+chk("main: пише і сайтовий (20 id), і постерний файл (id>20, мапа показів, date), чорний «5» у обох відсутній", rc == 0 and len(sd["ids"]) == 20 and len(pd["ids"]) > 20 and pd["date"] == "2026-10-16" and "5" not in pd["ids"] and pd["impressions"][pd["ids"][0]] == 99 and set(pd["impressions"]) == set(pd["ids"]))
+chk("постерний файл: сайтовий список — його префікс (той самий порядок)", pd["ids"][:20] == sd["ids"])
+chk("постерний .tmp не лишився", not list(d3.glob("*.tmp")))
+pbefore = da.POSTER_FILE.read_text(encoding="utf-8")
+gsc.query_rows = lambda *a, **k: [{"keys": ["https://plutustoys.com.ua/product-1.html"], "impressions": 5, "clicks": 0}]
+da.main(Sess(), datetime(2026, 10, 17), out)
+chk("мало даних / збій → постерний файл не перезаписано", da.POSTER_FILE.read_text(encoding="utf-8") == pbefore)
+gsc.query_rows = lambda session, start, end, dims, **k: [{"keys": [f"https://plutustoys.com.ua/product-{i}.html"], "impressions": 100 - i, "clicks": 1} for i in range(1, 40)]
+da.POSTER_FILE = d3 / "нема_теки" / "x.json"
+chk("збій запису постерного файла не валить основний (код 0, сайтовий файл оновлено)", da.main(Sess(), datetime(2026, 10, 18, 9, 0), out) == 0 and json.loads(out.read_text(encoding="utf-8"))["date"] == "2026-10-18")
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

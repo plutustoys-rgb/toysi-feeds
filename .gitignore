@@ -289,6 +289,8 @@ seo_content.db
 # Ручний пілот Cowork (social_posts/postN_*) НЕ ігнорується — лише авто-підпапка.
 social_posts/auto/
 social_posted_ledger.json
+# social_demand_auto.json — ширший список попиту для соц-постера (demand_featured_auto.py → social_auto_poster.py): VPS-стан, не для git, не публікується.
+social_demand_auto.json
 # Міжпроцесний lock соц-постера (flock) — щоб FB- та IG-таймери не гнали ledger одночасно.
 .social_poster.lock
 

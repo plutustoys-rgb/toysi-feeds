@@ -11,6 +11,7 @@ sys.path.insert(0, ".")
 import social_auto_poster as sp
 
 fails = 0
+os.environ["SOCIAL_DEMAND_FILE"] = os.path.join(tempfile.gettempdir(), "no_such_social_demand_auto.json")   # тести не читають справжній файл у корені репо
 
 
 def chk(name, ok):
@@ -122,6 +123,67 @@ with tempfile.TemporaryDirectory() as td:
         base_first = sp.load_products()[0]["sku"]
         Path(td, "demand_featured_auto.json").write_text(json.dumps({"date": date.today().isoformat(), "ids": ["5"]}), encoding="utf-8")
         chk("load_products ставить товар із попиту першим (проводка)", base_first != "5" and sp.load_products()[0]["sku"] == "5")
+    finally:
+        sp.META_FEED = old_feed
+
+
+# --- ШИРОКИЙ файл попиту постера (20.12): load_demand, свіжість, фолбек, ваги тем за показами
+chk("_interleave без ваг = по колу (порядок order)", sp._interleave({0: ["a", "b"], 1: ["c", "d"]}, [1, 0], None) == ["c", "a", "d", "b"])
+wseq = sp._interleave({0: list("aaaaaaaa"), 1: list("bbbbbbbb")}, [0, 1], {0: 3, 1: 1})
+chk("_interleave з вагами 3:1 — у перших 8 рівно 6 з теми 0 і 2 з теми 1; детерміновано", wseq[:8].count("a") == 6 and wseq[:8].count("b") == 2 and wseq == sp._interleave({0: list("aaaaaaaa"), 1: list("bbbbbbbb")}, [0, 1], {0: 3, 1: 1}))
+chk("_interleave: вичерпаний бакет випадає, решта доїдається", sp._interleave({0: ["a"], 1: list("bbbb")}, [0, 1], {0: 5, 1: 1}) == ["a", "b", "b", "b", "b"])
+with tempfile.TemporaryDirectory() as td:
+    wide = Path(td, "wide.json")
+    os.environ["SOCIAL_DEMAND_FILE"] = str(wide)
+    os.environ["SITE_DIR"] = td
+    chk("нема жодного файла → ([], {})", sp.load_demand(today=TODAY) == ([], {}))
+    wide.write_text(json.dumps({"date": "2026-12-19", "ids": ["7", "8", "9"], "impressions": {"7": 30, "8": 5, "9": 2}}), encoding="utf-8")
+    chk("свіжий широкий файл → (ids, {id: покази})", sp.load_demand(today=TODAY) == (["7", "8", "9"], {"7": 30, "8": 5, "9": 2}))
+    chk("широкий файл 3 доби — ще свіжий", sp.load_demand(today=date(2026, 12, 22))[0] == ["7", "8", "9"])
+    Path(td, "demand_featured_auto.json").write_text(json.dumps({"date": "2026-12-23", "ids": ["1", "2"]}), encoding="utf-8")
+    chk("широкий файл 4 доби (застарів) → фолбек на короткий «Популярне зараз», без мапи показів", sp.load_demand(today=date(2026, 12, 23)) == (["1", "2"], {}))
+    chk("усе застаріло → ([], {}): порядок фіду як раніше", sp.load_demand(today=date(2026, 12, 30)) == ([], {}))
+    wide.write_text("{биті", encoding="utf-8")
+    chk("битий широкий файл → фолбек на короткий (не падає)", sp.load_demand(today=date(2026, 12, 20)) == ([], {}) or sp.load_demand(today=date(2026, 12, 20))[1] == {})
+    wide.write_text(json.dumps({"date": "2026-12-19", "ids": [], "impressions": {}}), encoding="utf-8")
+    chk("широкий файл без ids → фолбек", sp.load_demand(today=TODAY)[1] == {})
+    Path(td, "demand_featured_auto.json").unlink()
+    wide.write_text(json.dumps({"date": "2026-12-31", "ids": ["7"], "impressions": {"7": 1}}), encoding="utf-8")
+    chk("date з майбутнього → не довіряємо, фолбек", sp.load_demand(today=TODAY)[1] == {} and sp.load_demand(today=TODAY)[0] == [])
+
+# ваги тем: лялька 1 показ vs пазл 100 показів; товари БЕЗ власних даних теж чергуються за вагою теми
+W = [P(100 + i, "Лялька Т%d" % i) for i in range(1, 25)] + [P(200 + i, "Пазл Т%d" % i) for i in range(1, 25)]
+imps = {"101": 1, "201": 90, "202": 9}               # тема «пазли» ≈ 99 показів, «ляльки» 1; решта — без власних даних
+ow = [p["sku"] for p in sp._safe_and_rotated(W, today=date(2026, 6, 10), demand_ids=["201", "202", "101"], card_meta={}, demand_imps=imps)]
+chk("ваги: блок з даних — 201, 202 (пазли, вищий ранг) і 101 присутні першими", set(ow[:3]) == {"201", "202", "101"} and ow.index("201") < ow.index("202"))
+rest = ow[3:15]
+chk("ваги: серед 12 перших БЕЗ власних даних пазли помітно переважають лялькову тему (вага 99+1 vs 1+1)", sum(1 for x in rest if x.startswith("2")) >= 10)
+flat = [p["sku"] for p in sp._safe_and_rotated(W, today=date(2026, 6, 10), demand_ids=["201", "202", "101"], card_meta={}, demand_imps={})]
+chk("без мапи показів (фолбек) теми рівні: серед 12 перших без даних порівну (±1)", abs(sum(1 for x in flat[3:15] if x.startswith("2")) - 6) <= 1)
+chk("ваги не гублять і не дублюють товари (мультимножина = вхід)", sorted(ow) == sorted(p["sku"] for p in W) and len(set(ow)) == len(ow))
+
+# сезонна підлога: у грудні «новорічне» (мало показів за 90 діб) не нижче середньої ваги решти тем; у червні (не НР-місяць) — теми за показами без підлоги
+NYW = [P(300 + i, "Новорічна ялинкова іграшка %d" % i) for i in range(1, 30)] + [P(400 + i, "Пазл Н%d" % i) for i in range(1, 30)]
+nyimps = {"401": 100, "402": 100, "301": 1}
+od = [p["sku"] for p in sp._safe_and_rotated(NYW, today=date(2026, 12, 19), demand_ids=["401", "402", "301"], card_meta={}, demand_imps=nyimps)]
+oj = [p["sku"] for p in sp._safe_and_rotated([dict(p, name=p["name"].replace("Новорічна ялинкова", "Дитяча")) for p in NYW], today=date(2026, 12, 19), demand_ids=["401", "402", "301"], card_meta={}, demand_imps=nyimps)]
+chk("сезонна підлога: у грудні серед 12 після блока «новорічних» ≥ 4 (рівна частка), а не ~0 за вагою показів", sum(1 for x in od[3:15] if x.startswith("3")) >= 4)
+
+# проводка load_products → load_demand з широким файлом (мутація «demand_imps не передається» має впасти)
+with tempfile.TemporaryDirectory() as td:
+    os.environ["SITE_DIR"] = td
+    os.environ["SOCIAL_DEMAND_FILE"] = str(Path(td, "wide.json"))
+    ns2 = 'xmlns:g="http://base.google.com/ns/1.0"'
+    def it2(i, name):
+        return ("<item><g:id>%s</g:id><title>%s</title><g:link>https://x/%s</g:link><g:image_link>https://i/%s.jpg</g:image_link>"
+                "<g:price>200.00 UAH</g:price><g:availability>in stock</g:availability></item>" % (i, name, i, i))
+    feed2 = '<?xml version="1.0"?><rss %s version="2.0"><channel>%s</channel></rss>' % (ns2, "".join(it2(100 + i, "Лялька Т%d" % i) for i in range(1, 25)) + "".join(it2(200 + i, "Пазл Т%d" % i) for i in range(1, 25)))
+    fp2 = Path(td, "meta.xml"); fp2.write_text(feed2, encoding="utf-8")
+    old_feed = sp.META_FEED; sp.META_FEED = fp2
+    try:
+        Path(td, "wide.json").write_text(json.dumps({"date": date.today().isoformat(), "ids": ["201", "202", "101"], "impressions": {"101": 1, "201": 90, "202": 9}}), encoding="utf-8")
+        lp = [p["sku"] for p in sp.load_products()]
+        chk("load_products: широкий файл керує (201 першим) і ваги тем діють (пазли переважають у 12 після блоку)", lp[0] == "201" and sum(1 for x in lp[3:15] if x.startswith("2")) >= 10)
     finally:
         sp.META_FEED = old_feed
 

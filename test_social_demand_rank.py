@@ -178,6 +178,13 @@ os.environ["SOCIAL_DEMAND_FILE"] = str(Path(tempfile.gettempdir(), "inf_social_d
 chk("Infinity у показах не валить load_demand (фолбек)", sp.load_demand()[1] == {})
 os.environ["SOCIAL_DEMAND_FILE"] = os.path.join(tempfile.gettempdir(), "no_such_social_demand_auto.json")
 
+# SMM 19.12: Таро/ворожіння і «Кошики для іграшок» не постимо; цілі слова не чіпають «стародавні»/«загадане»
+ES = [P(701, 'Карти для ворожіння "Таро" 78 шт'), P(702, 'Набір гадальних карт "Таро"'), P(703, "Карти Таро Райдера-Вейта"), P(704, "Книга: Динозаври та інші стародавні тварини"),
+      P(705, "Гра Загадане число"), P(706, "Астрологічний набір"), P(707, "Кошик для іграшок тканинний"), P(708, "Конструктор Ракета")]
+oes = {p["sku"] for p in sp._safe_and_rotated(ES, today=date(2026, 6, 10), card_meta={"707": ("кошики для іграшок", False)})}
+chk("Таро/гадальні/астрологія відсіяні, кошик за категорією відсіяно", not (oes & {"701", "702", "703", "706", "707"}))
+chk("«стародавні», «Загадане», ракета лишаються (цілі слова)", {"704", "705", "708"} <= oes)
+
 # проводка load_products → load_demand з широким файлом (мутація «demand_imps не передається» має впасти)
 with tempfile.TemporaryDirectory() as td:
     os.environ["SITE_DIR"] = td

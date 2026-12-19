@@ -213,6 +213,8 @@ PRICE_MIN, PRICE_MAX = 80.0, 1500.0
 HALLOWEEN_OFF_MONTHS = {11, 12, 1, 2}
 HALLOWEEN_RE = re.compile(r"хелловін|хеллоуїн|геловін|helloween|halloween|гарбуз|привид|вампір", re.I)
 MARKDOWN_RE = re.compile(r"уц[еі]нк", re.I)                                   # уцінка за назвою (як build_site._is_markdown_item), не лише за категорією
+# 19.12 (SMM): ворожіння/езотерика — не дитячі іграшки, для постів бренду не підходить (карти Таро тощо); цілі слова, щоб не чіпати «стародавні», «загадане»
+ESOTERIC_RE = re.compile(r"(?<![а-яіїєґ'ʼ’])(?:таро|гадальн\w*|ворожін\w*|ворожб\w*|окульт\w*|езотер\w*|астролог\w*)", re.I)
 NY_MONTHS = {12, 1}
 NY_THEME_RE = re.compile(r"новоріч|новий рік|ялин|різдв|санта[- ]?клаус|\bсанта\b|дід мороз|сніговик|адвент", re.I)
 THEME_RES = [re.compile(r, re.I) for r in (r"ляльк|барбі|barbie", r"конструктор|lego|лего", r"пазл", r"настільн", r"творч|розмальов|малюв|набір для|ліплен",
@@ -233,7 +235,7 @@ def _price_num(raw: str):
 DEMAND_FILES = ("demand_featured_auto.json", "demand_featured.json")
 DEMAND_MAX_AGE_DAYS = 3
 # Категорії сайту, з яких НЕ постимо (SMM 19.12): азартні, уцінка; + картки 18+ (index.json: "ad":1). Поки індекс недоступний — відсів за категорією неможливий (fail-open).
-EXCLUDED_CATEGORIES = {"азартні", "уцінка"}
+EXCLUDED_CATEGORIES = {"азартні", "уцінка", "кошики для іграшок"}   # кошики — аксесуар для зберігання, не іграшка (SMM 19.12)
 
 
 def _site_dir() -> Path:
@@ -357,6 +359,8 @@ def _safe_and_rotated(items: list, today=None, demand_ids=None, card_meta=None, 
         if today.month in HALLOWEEN_OFF_MONTHS and HALLOWEEN_RE.search(name):
             continue
         if MARKDOWN_RE.search(name):
+            continue
+        if ESOTERIC_RE.search(name):
             continue
         if str(p["sku"]) in (excluded or ()):
             continue

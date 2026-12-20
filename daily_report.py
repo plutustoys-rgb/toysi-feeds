@@ -539,7 +539,7 @@ def _find_kodv_ledger_entry(order_id: str, platform: str) -> Optional[dict]:
             except ValueError:
                 continue
             if (entry.get("order_id") == order_id and entry.get("platform") == platform
-                    and entry.get("type") != "reversal"):
+                    and entry.get("type") not in ("reversal", "reversal_void")):
                 return entry
     return None
 

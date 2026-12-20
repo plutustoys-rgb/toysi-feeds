@@ -49,7 +49,7 @@ def tale(n, **kw):
 GOOD = {"kazka-b": tale(2), "kazka-a": tale(1), "_hub": {"h1": "Мої казки", "intro": "Вступ до розділу."}}
 BAD = {"kazka-ok": tale(1), "Kazka-Bad": tale(2, h1="Інша 2"), "kazka-short": tale(3, h1="Інша 3", text="Занадто коротка казка."), "kazka-min0": tale(4, h1="Інша 4", minutes=0),
        "kazka-noq": tale(5, h1="Інша 5", questions=[]), "kazka-lt": tale(6, h1="Інша 6", text=tale(6)["text"] + " <b>"), "kazka-dup": tale(7, h1="Казка номер 1"),
-       "kazka-nodate": tale(8, h1="Інша 8", published="20.12.2026"), "kazka-nolink": tale(9, h1="Інша 9", link={"url": "http://evil.example/x", "anchor": "x"}), "kazka-abs": tale(10, h1="Інша 10", link={"url": "https://plutustoys.com.ua/podarunky.html", "anchor": "Подарунки"})}
+       "kazka-nodate": tale(8, h1="Інша 8", published="20.12.2026"), "kazka-baddate": tale(11, h1="Інша 11", published="2026-13-45"), "kazka-nolink": tale(9, h1="Інша 9", link={"url": "http://evil.example/x", "anchor": "x"}), "kazka-abs": tale(10, h1="Інша 10", link={"url": "https://plutustoys.com.ua/podarunky.html", "anchor": "Подарунки"})}
 (tmp / "g.json").write_text(json.dumps(GOOD, ensure_ascii=False), encoding="utf-8")
 (tmp / "b.json").write_text(json.dumps(BAD, ensure_ascii=False), encoding="utf-8")
 t_good, hub_good = bs._load_tales(str(tmp / "g.json"))
@@ -58,7 +58,7 @@ err = io.StringIO()
 with contextlib.redirect_stderr(err):
     t_bad, _h = bs._load_tales(str(tmp / "b.json"))
 chk("кривий slug, короткий текст, minutes=0, нема питань, «<», дубль h1, кривий published — пропущено ГОЛОСНО; лишились kazka-ok і kazka-nolink (кривий link відкинуто, казка лишається)",
-    set(t_bad) == {"kazka-ok", "kazka-nolink", "kazka-abs"} and t_bad["kazka-abs"]["link"]["url"] == "podarunky.html" and all(x in err.getvalue() for x in ("Kazka-Bad", "kazka-short", "kazka-min0", "kazka-noq", "kazka-lt", "kazka-dup", "kazka-nodate")) and t_bad["kazka-nolink"]["link"] is None)
+    set(t_bad) == {"kazka-ok", "kazka-nolink", "kazka-abs"} and t_bad["kazka-abs"]["link"]["url"] == "podarunky.html" and all(x in err.getvalue() for x in ("Kazka-Bad", "kazka-short", "kazka-min0", "kazka-noq", "kazka-lt", "kazka-dup", "kazka-nodate", "kazka-baddate")) and t_bad["kazka-nolink"]["link"] is None)
 chk("немає файлу → розділу немає", bs._load_tales(str(tmp / "nope.json"))[0] == {})
 (tmp / "garbage.json").write_text("{не json", encoding="utf-8")
 with contextlib.redirect_stderr(io.StringIO()):

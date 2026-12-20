@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""test_site_tales.py — 20.12.2026 (SEO TALES1, рішення власника «Так, запускай»): розділ «Казки Плутуса».
+Хаб /kazky-plutusa.html + сторінки /kazka-<slug>.html; тексти — site/tales.json (Копірайтер). Нема файлу/казок — розділу й посилань на нього нема.
+Перевіряємо: завантажувач (кривий запис — голосно пропущено), порядок за n, Article + BreadcrumbList + canonical без noindex, вік/час читання/питання/м'яке посилання (лише на збудовану сторінку),
+підвал, sitemap, llms.txt, прибирання застарілої казки; для реального site/tales.json (коли з'явиться) — правила власника до змісту (без грошових слів, Миколая, 18+, <>)."""
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ["AUDIT_NO_TELEGRAM"] = "1"
+os.environ["SITE_PICK_DATE"] = "2026-10-10"
+HERE = Path(__file__).parent
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.path.insert(0, str(HERE / "site"))
+sys.path.insert(0, str(HERE))
+import build_site as bs  # noqa: E402
+import site_photo_probe  # noqa: E402
+
+F = []
+
+
+def chk(n, c):
+    print(f"[{'OK ' if c else 'FAIL'}] {n}")
+    if not c:
+        F.append(n)
+
+
+site_photo_probe.run = lambda idx: None
+SITE = HERE / "site"
+tmp = Path(tempfile.mkdtemp())
+
+
+def tale(n, **kw):
+    words = " ".join(["слово"] * 180)
+    d = {"n": n, "title": f"Казка {n} — Казки Плутуса", "h1": f"Казка номер {n}", "description": f"Коротко про казку {n}.", "age": "3–6 років", "minutes": 4,
+         "text": f"Перший абзац казки {n}. {words}\n\nДругий абзац.\nРядок вірша.", "questions": ["Хто допоміг Плутусу?", "Що було далі?"], "link": {"url": "catalog.html", "anchor": "Подивитися м'які іграшки"}}
+    d.update(kw)
+    return d
+
+
+# ── (1) завантажувач ──
+GOOD = {"kazka-b": tale(2), "kazka-a": tale(1), "_hub": {"h1": "Мої казки", "intro": "Вступ до розділу."}}
+BAD = {"kazka-ok": tale(1), "Kazka-Bad": tale(2, h1="Інша 2"), "kazka-short": tale(3, h1="Інша 3", text="Занадто коротка казка."), "kazka-min0": tale(4, h1="Інша 4", minutes=0),
+       "kazka-noq": tale(5, h1="Інша 5", questions=[]), "kazka-lt": tale(6, h1="Інша 6", text=tale(6)["text"] + " <b>"), "kazka-dup": tale(7, h1="Казка номер 1"),
+       "kazka-nodate": tale(8, h1="Інша 8", published="20.12.2026"), "kazka-nolink": tale(9, h1="Інша 9", link={"url": "http://evil.example/x", "anchor": "x"}), "kazka-abs": tale(10, h1="Інша 10", link={"url": "https://plutustoys.com.ua/podarunky.html", "anchor": "Подарунки"})}
+(tmp / "g.json").write_text(json.dumps(GOOD, ensure_ascii=False), encoding="utf-8")
+(tmp / "b.json").write_text(json.dumps(BAD, ensure_ascii=False), encoding="utf-8")
+t_good, hub_good = bs._load_tales(str(tmp / "g.json"))
+chk("завантажувач: порядок за полем n (kazka-a перед kazka-b), _hub підхоплено", list(t_good) == ["kazka-a", "kazka-b"] and hub_good["h1"] == "Мої казки" and hub_good["intro"] == "Вступ до розділу." and hub_good["title"] == bs.TALES_HUB_DEFAULT["title"])
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    t_bad, _h = bs._load_tales(str(tmp / "b.json"))
+chk("кривий slug, короткий текст, minutes=0, нема питань, «<», дубль h1, кривий published — пропущено ГОЛОСНО; лишились kazka-ok і kazka-nolink (кривий link відкинуто, казка лишається)",
+    set(t_bad) == {"kazka-ok", "kazka-nolink", "kazka-abs"} and t_bad["kazka-abs"]["link"]["url"] == "podarunky.html" and all(x in err.getvalue() for x in ("Kazka-Bad", "kazka-short", "kazka-min0", "kazka-noq", "kazka-lt", "kazka-dup", "kazka-nodate")) and t_bad["kazka-nolink"]["link"] is None)
+chk("немає файлу → розділу немає", bs._load_tales(str(tmp / "nope.json"))[0] == {})
+(tmp / "garbage.json").write_text("{не json", encoding="utf-8")
+with contextlib.redirect_stderr(io.StringIO()):
+    chk("зіпсований файл → розділу немає, збірка не падає", bs._load_tales(str(tmp / "garbage.json"))[0] == {})
+
+# ── (2) збірка ──
+OUTD = Path(tempfile.mkdtemp())
+
+
+def toysi(pid, name, cat, stock=5):
+    return {"id": str(pid), "name": name, "vendor": "T", "price": 120 + pid % 100, "stock": stock, "category_name": cat, "category_id": "10", "pictures": [f"https://toysi.ua/p/enl_{pid}.jpg"],
+            "description": "Опис товару достатньої довжини для картки сайту, понад сорок символів.", "params": {}, "url": f"https://toysi.ua/p/{pid}"}
+
+
+catalog = {str(i): toysi(i, f"Іграшка {i}", "Машинки" if i % 2 else "Конструктори") for i in range(1, 41)}
+bs.tp.fetch_toysi_catalog = lambda: dict(catalog)
+bs.tp.assert_catalog_size_sane = lambda c, *a, **k: None
+bs.CATEGORY_GROUPS_FILE = str(tmp / "none.json")
+bs.SUPPLIER_RT_FILE = str(tmp / "no_rt.json")
+bs.SUPPLIER_KV_FILE = str(tmp / "no_kv.json")
+bs.COLORING_MANIFEST_FILE = str(tmp / "no_man.json")
+bs.OUT = str(OUTD)
+bs.TALES_FILE = str(tmp / "tales.json")
+
+
+def build():
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        bs.build()
+    return err.getvalue()
+
+
+def pg(f):
+    q = OUTD / f
+    return q.read_text(encoding="utf-8") if q.exists() else ""
+
+
+build()
+chk("без tales.json: жодної сторінки kazka*/kazky*, у підвалі й llms.txt розділу нема", not list(OUTD.glob("kazk*.html")) and "kazky-plutusa" not in pg("index.html") and "Казки Плутуса" not in pg("llms.txt"))
+
+TALES = {"kazka-pro-zaichyka": tale(1, h1="Казка про зайчика, який боявся темряви", title="Казка про зайчика, який боявся темряви — Казки Плутуса", link={"url": "category-masheni.html", "anchor": "Подивитися машинки"}),
+         "kazka-pro-kotyka": tale(2, h1="Казка про котика, що загубив клубок", title="Казка про котика — Казки Плутуса"),
+         "kazka-pro-dobro": tale(3, h1="Плутус і добре слово", title="Плутус і добре слово — Казки Плутуса")}
+(tmp / "tales.json").write_text(json.dumps(TALES, ensure_ascii=False), encoding="utf-8")
+err = build()
+built = {q.name for q in OUTD.glob("kazk*.html")}
+chk(f"збудовано хаб + 3 казки: {sorted(built)}", built == {"kazky-plutusa.html", "kazka-pro-zaichyka.html", "kazka-pro-kotyka.html", "kazka-pro-dobro.html"})
+chk("link на небудовану сторінку (category-masheni.html) відкинуто ГОЛОСНО, казка лишилась", "category-masheni.html" in err and "Подивитися машинки" not in pg("kazka-pro-zaichyka.html"))
+h = pg("kazka-pro-kotyka.html")
+chk("казка: H1, «Вік: 3–6 років · Час читання: ≈ 4 хв», 2 питання, м'яке посилання (catalog.html), абзаци й рядки вірша (<br>), без форм/кошика-кнопок",
+    '<h1 class="page">Казка про котика, що загубив клубок</h1>' in h and "Вік: 3–6 років · Час читання: ≈ 4 хв" in h and h.count("<li>Хто допоміг Плутусу?</li>") == 1 and "Питання до дитини" in h
+    and '<a href="catalog.html">Подивитися м&#x27;які іграшки</a>' in h.replace("&#39;", "&#x27;").replace("&apos;", "&#x27;") and "Другий абзац.<br>Рядок вірша." in h and "<form" not in h)
+chk("казка: canonical на себе, без noindex, title з файлу, description, og:type=article", '<link rel="canonical" href="https://plutustoys.com.ua/kazka-pro-kotyka.html">' in h and "noindex" not in h and "<title>Казка про котика — Казки Плутуса</title>" in h and 'content="article"' in h)
+ld = [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', h, re.S)]
+art = next((x for x in ld if x.get("@type") == "Article"), {})
+bc = next((x for x in ld if x.get("@type") == "BreadcrumbList"), {})
+chk("Article: headline, inLanguage uk, author/publisher PlutusToys, datePublished = дата запуску, timeRequired PT4M, mainEntityOfPage",
+    art.get("headline") == "Казка про котика, що загубив клубок" and art.get("inLanguage") == "uk" and art["author"]["name"] == "PlutusToys" and art["publisher"]["name"] == "PlutusToys"
+    and art.get("datePublished") == bs.TALES_LAUNCH_DATE and art.get("timeRequired") == "PT4M" and art.get("mainEntityOfPage", "").endswith("/kazka-pro-kotyka.html"))
+chk("BreadcrumbList: Головна › Казки Плутуса › казка (3 пункти, хаб з item)", [i["name"] for i in bc.get("itemListElement", [])] == ["Головна", "Казки Плутуса", "Казка про котика, що загубив клубок"] and bc["itemListElement"][1]["item"].endswith("/kazky-plutusa.html"))
+hb = pg("kazky-plutusa.html")
+ldh = [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', hb, re.S)]
+cp = next((x for x in ldh if x.get("@type") == "CollectionPage"), {})
+chk("хаб: H1 «Казки Плутуса», 3 казки за порядком n з описами, вік/час, ItemList із 3 url, без noindex",
+    '<h1 class="page">Казки Плутуса</h1>' in hb and [m for m in re.findall(r'<h2><a href="(kazka-[^"]+)\.html">', hb)] == ["kazka-pro-zaichyka", "kazka-pro-kotyka", "kazka-pro-dobro"] and "Коротко про казку 2." in hb and "Вік: 3–6 років" in hb
+    and len(cp.get("mainEntity", {}).get("itemListElement", [])) == 3 and "noindex" not in hb)
+chk("підвал будь-якої сторінки має «Казки Плутуса» → хаб", 'href="kazky-plutusa.html">Казки Плутуса</a>' in pg("index.html") and 'href="kazky-plutusa.html">Казки Плутуса</a>' in h)
+sm = "".join(q.read_text(encoding="utf-8") for q in OUTD.glob("sitemap-*.xml"))
+chk("sitemap: хаб і 3 казки — рівно раз", all(sm.count(f"/{s}.html") == 1 for s in ("kazky-plutusa", *TALES)))
+ll = pg("llms.txt")
+chk("llms.txt: розділ «Казки Плутуса» — хаб і 3 казки", "## Казки Плутуса" in ll and all(f"/{s}.html" in ll for s in ("kazky-plutusa", *TALES)))
+# застаріла казка прибирається
+(tmp / "tales.json").write_text(json.dumps({k: v for k, v in TALES.items() if k != "kazka-pro-dobro"}, ensure_ascii=False), encoding="utf-8")
+build()
+chk("казку прибрано з tales.json → її сторінка зникла з сайту, хаб оновлено", not (OUTD / "kazka-pro-dobro.html").exists() and "kazka-pro-dobro" not in pg("kazky-plutusa.html") and "kazka-pro-dobro" not in pg("llms.txt"))
+(tmp / "tales.json").unlink()
+build()
+chk("tales.json зник → розділ зник повністю (сторінки, підвал)", not list(OUTD.glob("kazk*.html")) and "kazky-plutusa" not in pg("index.html"))
+
+# ── (3) реальний site/tales.json (коли Копірайтер здасть): правила власника до змісту ──
+real_p = SITE / "tales.json"
+if real_p.exists():
+    real, rhub = bs._load_tales(str(real_p))
+    raw = json.loads(real_p.read_text(encoding="utf-8"))
+    n_raw = len([k for k in raw if not k.startswith("_")])
+    chk(f"реальний tales.json: усі {n_raw} казок проходять завантажувач (без тихих втрат)", len(real) == n_raw and n_raw >= 1)
+    BADW = re.compile(r"₴|грн|гривн|\bціна\b|\bціни\b|\bціну\b|знижк|безкоштовн\w* доставк|купуйте|замовляйте|замовте|Микола|Николая|18\+|зрубан|на цій сторінці|шукають як|шукають «", re.I)
+    chk("реальні казки: без грошових слів, закликів «купуйте», доставки, Миколая, 18+, «шукають», зрубаних ялинок", not any(BADW.search(json.dumps(e, ensure_ascii=False)) for e in real.values()))
+    chk("реальні казки: 400–700 слів, title ≤ TITLE_MAX, description ≤ DESC_MAX, 2–3 питання, унікальні title", all(400 <= bs._tales_words(e["text"]) <= 700 and len(e["title"]) <= bs.TITLE_MAX and len(e["description"]) <= bs.DESC_MAX and 2 <= len(e["questions"]) <= 3 for e in real.values())
+        and len({e["title"] for e in real.values()}) == len(real))
+
+print("\n" + ("ALL OK" if not F else f"FAIL: {len(F)}"))
+sys.exit(1 if F else 0)

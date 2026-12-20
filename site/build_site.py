@@ -6012,6 +6012,25 @@ def _tales_meta(e):
     return f'Вік: {esc(e["age"])} · Час читання: ≈ {e["minutes"]} хв'
 
 
+TALES_IMG_DIR = "tales_img"   # обкладинки казок: site/tales_img/<slug>.jpg (4:3, ≈1200×900, без тексту; SMM/PixVerse). Нема файлу — на хабі плитка-заглушка з маскотом, у казці без шапки.
+
+
+def _tale_cover(slug):
+    """Відносний шлях обкладинки казки, якщо файл є на диску; інакше None (дизайн працює і без обкладинок)."""
+    rel = f"{TALES_IMG_DIR}/{slug}.jpg"
+    return rel if os.path.isfile(os.path.join(OUT, rel)) else None
+
+
+def _tale_card(slug, e, tag="h2", eager=False):
+    """Картка казки: обкладинка 4:3 (або заглушка з маскотом), назва, вік і час, короткий опис (лише на хабі)."""
+    cv = _tale_cover(slug)
+    img = (f'<span class="tale-card-img"><img src="{cv}" alt="Ілюстрація до казки: {esc(e["h1"])}" width="1200" height="900" decoding="async"' + ('' if eager else ' loading="lazy"') + '></span>') if cv else \
+          '<span class="tale-card-img ph"><img src="assets/plutus_mascot_s.png" alt="" width="210" height="192" loading="lazy" decoding="async"></span>'
+    desc = f'<span class="tale-card-desc">{esc(e["description"])}</span>' if tag == "h2" else ""
+    return (f'<li class="tale-card"><a href="{slug}.html">{img}<span class="tale-card-body"><{tag}>{esc(e["h1"])}</{tag}>'
+            f'<span class="tale-card-meta">{_tales_meta(e)}</span>{desc}</span></a></li>')
+
+
 def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channel=None):
     """Хаб «Казки Плутуса» і сторінки казок; повертає [(файл, пріоритет, частота)] для sitemap. Посилання в кінці казки — лише на збудовану сторінку (інакше відкидаємо ГОЛОСНО)."""
     TALES_BUILT[:] = [(s, e["h1"]) for s, e in tales.items()]
@@ -6023,7 +6042,8 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
     for slug, e in tales.items():
         fname = f"{slug}.html"
         trail = [("Головна", "index.html"), (hub["h1"], TALES_HUB_FILE), (e["h1"], None)]
-        others = [(s_, t_) for s_, t_ in TALES_BUILT if s_ != slug]
+        others = [s_ for s_, _t in TALES_BUILT if s_ != slug]
+        cover = _tale_cover(slug)
         lk = e["link"]
         if lk and link_ok is not None and lk["url"] not in link_ok:
             print(f"[build] ⚠ tales.json[{slug}]: link {lk['url']} не збудовано в цій збірці — посилання відкинуто", file=sys.stderr)
@@ -6043,19 +6063,21 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
             video_html = f'<p class="tale-video"><b>Подивись мульти про Плутуса:</b> <a href="{TALES_HUB_FILE}#multy">Мульти з Плутусом</a></p>'
         q_html = ('<section class="porady-sec"><h2>Питання до дитини</h2><ol>' + "".join(f"<li>{esc(q)}</li>" for q in e["questions"]) + "</ol></section>")
         link_html = f'<p class="tale-more"><a href="{esc(lk["url"])}">{esc(lk["anchor"])}</a></p>' if lk else ""
-        other_html = ('<nav class="gift-links" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in others) + "</ul></nav>") if others else ""
+        other_html = ('<nav class="tale-others" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul class="tale-grid">' + "".join(_tale_card(s_, tales[s_], tag="h3") for s_ in others) + "</ul></nav>") if others else ""
         foot_html = f'<nav class="gift-links" aria-label="Розділи"><p><a href="{TALES_HUB_FILE}">Усі казки Плутуса</a>' + (f" · {rozm}" if rozm else "") + ' · <a href="catalog.html">Увесь каталог</a></p></nav>'
-        body = (crumbs_html(trail) + f'<article class="porady tale"><h1 class="page">{esc(e["h1"])}</h1><p class="porady-by">{_tales_meta(e)}</p>'
-                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{link_html}{color_html}{video_html}</article>{other_html}{foot_html}')
+        hero = (f'<figure class="tale-hero"><img src="{cover}" alt="Ілюстрація до казки: {esc(e["h1"])}" width="1200" height="900" decoding="async" fetchpriority="high"></figure>') if cover else ""
+        extras = f'<div class="tale-extras">{link_html}{color_html}{video_html}</div>' if (link_html or color_html or video_html) else ""
+        body = (crumbs_html(trail) + f'<article class="porady tale"><h1 class="page tale-h1">{esc(e["h1"])}</h1><p class="porady-by tale-meta">{_tales_meta(e)}</p>{hero}'
+                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{extras}</article>{other_html}{foot_html}')
         head = breadcrumb_ld(trail) + f'<meta property="article:published_time" content="{esc(e["published"])}">\n<meta property="article:section" content="{esc(hub["h1"])}">\n'   # Pinterest/OG: дата й розділ для пінів (CROSSLINK A6)
         head += _ld_script({"@context": "https://schema.org", "@type": "Article", "headline": e["h1"], "inLanguage": "uk", "datePublished": e["published"], "dateModified": e["published"],
                             "author": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
                             "publisher": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
-                            "mainEntityOfPage": f"{SITE_URL}/{fname}", "description": e["description"], "image": OG_IMAGE, "articleSection": hub["h1"],
+                            "mainEntityOfPage": f"{SITE_URL}/{fname}", "description": e["description"], "image": (f"{SITE_URL}/{cover}" if cover else OG_IMAGE), "articleSection": hub["h1"],
                             "timeRequired": f"PT{e['minutes']}M", "wordCount": _tales_words(e["text"])})
-        _write(fname, page(e["h1"], body, extra_head=head, description=e["description"], canonical=fname, og_image=OG_IMAGE, og_type="article", title_full=e["title"]))
+        _write(fname, page(e["h1"], body, extra_head=head, description=e["description"], canonical=fname, og_image=(f"{SITE_URL}/{cover}" if cover else OG_IMAGE), og_type="article", title_full=e["title"]))
         written.append((fname, "0.6", "monthly"))
-    cards = "".join(f'<section class="porady-sec"><h2><a href="{s}.html">{esc(e["h1"])}</a></h2><p class="porady-by">{_tales_meta(e)}</p><p>{esc(e["description"])}</p></section>' for s, e in tales.items())
+    cards = '<ul class="tale-grid tale-grid-hub">' + "".join(_tale_card(s, e, tag="h2", eager=(k < 3)) for k, (s, e) in enumerate(tales.items())) + "</ul>"
     vids = (videos or [])[:TALES_HUB_VIDEOS]   # CROSSLINK A3: «Мульти з Плутусом» — останні Shorts, вбудовані youtube-nocookie з lazy-load
     vid_html = ('<section class="porady-sec tales-videos" id="multy"><h2>Мульти з Плутусом</h2><ul class="tales-videos-list">' + "".join(
         f'<li><figure><button type="button" class="tv-facade" data-yt="{v_["id"]}" data-title="{esc(v_["title"])}" aria-label="Дивитися мульт: {esc(v_["title"])}"><img src="assets/plutus_mascot_s.png" alt="" width="210" height="192" loading="lazy" decoding="async"><span class="tv-play" aria-hidden="true">▶</span></button><figcaption>{esc(v_["title"])}<br><a href="https://www.youtube.com/shorts/{v_["id"]}" rel="noopener" target="_blank">Дивитися на YouTube</a></figcaption></figure></li>' for v_ in vids)   # фасад click-to-load (SEO 20.12): до кліку жодного запиту до YouTube; iframe youtube-nocookie вставляє app.js після кліку

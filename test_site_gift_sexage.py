@@ -55,6 +55,9 @@ chk("gift_plan будує обидві сторінки (≥12 товарів)",
 chk("хлопчику: лише myk_boy-категорії; без віку в картці і старше 5 років — ні", plan[B] and all(bs._cat_key(p["category"]) in bs.GIFT_SEX_CATS["myk_boy"] for p in plan[B]) and not any(p["name"].startswith(("«БезВіку", "«Старший")) for p in plan[B]))
 chk("дівчинці: лише myk_girl-категорії (жодної хлопчачої)", plan[G] and all(bs._cat_key(p["category"]) in bs.GIFT_SEX_CATS["myk_girl"] for p in plan[G]))
 chk("≤ 2 товари з категорії на сторінці", all(max(sum(1 for p in plan[s] if p["category"] == c) for c in {p["category"] for p in plan[s]}) <= 2 for s in plan))
+_cfg = bs._load_gift_sex_cfg()
+_fq = [("Що подарувати хлопчику на 5 років?", "Своя відповідь."), ("Що подарувати дівчинці на 5 років?", "Своя відповідь.")]
+chk("gift_dynamic_faq НЕ перезаписує власні відповіді статевих сторінок (rule cats) і далі працює на звичайних вікових", bs.gift_dynamic_faq(by[B], plan[B], _fq, _cfg) == _fq and bs.gift_dynamic_faq(by[G], plan[G], _fq, _cfg) == _fq and bs.gift_dynamic_faq(by["podarunok-na-5-rokiv"], plan[B], _fq, _cfg) != _fq)
 few = bs.gift_plan([p for p in prods if p["category"] in ("Пупси", "Роботи")][:6], texts)
 chk("менше 12 товарів → сторінка не будується", not [x for x in few if x[0] in texts])
 print()

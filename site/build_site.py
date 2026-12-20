@@ -5456,7 +5456,7 @@ def gift_sex_names(items, gender, cfg):
 def gift_dynamic_faq(rule, items, faq, cfg, holiday_built=False):
     """Відповіді на питання «Що подарувати хлопчику/дівчинці на N …?» вікової сторінки (rule["age"]) — з шаблонів і категорій ЖИВОГО складу (SEO 15.12): правдиво за будь-якого складу.
     Питання з іншим N, ніж верхня межа віку сторінки, і сторінки без age не чіпаємо. Повертає новий список пар (q, a)."""
-    if not cfg or "age" not in rule:
+    if not cfg or "age" not in rule or rule.get("cats"):   # SEO 20.12: сторінки стать×вік мають власні відповіді (шаблон «стать не враховано» для них хибний)
         return faq
     out = []
     for q, a in faq:

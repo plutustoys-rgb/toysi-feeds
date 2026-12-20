@@ -1967,7 +1967,13 @@ def build():
                 removed += 1
             except OSError:
                 pass
-        elif (fn in GIFT_PAGE_FILES or fn in PORADY_FILES or fn in BRAND_PAGE_FILES or fn in COLORING_PAGE_FILES or fn in SELECTION_PAGE_FILES or fn == TALES_HUB_FILE or (fn.startswith("kazka-") and fn.endswith(".html"))) and fn not in _gift_files:   # сторінка подарунків, якої ця збірка не будує (мало товарів/нема тексту), не лишається живою
+        elif (fn in GIFT_PAGE_FILES or fn in PORADY_FILES or fn in BRAND_PAGE_FILES or fn in COLORING_PAGE_FILES or fn in SELECTION_PAGE_FILES) and fn not in _gift_files:   # сторінка подарунків, якої ця збірка не будує (мало товарів/нема тексту), не лишається живою
+            try:
+                os.remove(os.path.join(OUT, fn))
+                removed += 1
+            except OSError:
+                pass
+        elif (fn == TALES_HUB_FILE or (fn.startswith("kazka-") and fn.endswith(".html"))) and fn not in _gift_files:   # «Казки Плутуса» (SEO 20.12): казка/хаб, яких ця збірка не будує (прибрано з tales.json, не пройшла перевірку)
             try:
                 os.remove(os.path.join(OUT, fn))
                 removed += 1

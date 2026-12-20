@@ -82,6 +82,11 @@ KODV_TEST_CUSTOMER_NAME = "Чечетенко Олександр Юрійови�
 # на відділенні) додано тим самим принципом — це так само НЕ реалізований
 # продаж, не лише два явно названі стани.
 KODV_FAILED_DELIVERY_STATUSES = ("cancelled", "returned", "expired")
+# 20.12.2026: СТОРНО (_append_kodv_reversal_entries) — лише по cancelled/returned. «expired» = Toysi через 40 днів віддає status 503
+# (toysi_order_submit.py:57), order_status_tracker перетирає ним delivered/shipped; це НЕ факт повернення. Попередня версія сторнувала по
+# «expired» усі замовлення на 39–41-й день (майже 200 записів станом на 20.12.2026; виміряно на VPS). Для ПЕРВИННОГО запису
+# (_append_kodv_ledger_entries) «expired» лишається винятком: застаріле замовлення, яке досі не залоговане, нове в журнал не потрапляє.
+KODV_REVERSAL_STATUSES = ("cancelled", "returned")
 
 """
 Крок 8 плану. Баланс Rozetka тепер підключено (Крок 7, 2026-07-15,
@@ -543,9 +548,9 @@ def _append_kodv_reversal_entries(conn) -> int:
     """Періодична звірка на ПІЗНІ повернення/скасування (2026-07-20, пряме
     прохання власниці): _append_kodv_ledger_entries() перевіряє
     delivery_status ЛИШЕ в момент запису — якщо статус стає
-    returned/cancelled/expired (та сама множина KODV_FAILED_DELIVERY_
-    STATUSES, що вже виключає їх при первинному записі — для
-    узгодженості, не лише два явно названі власницею стани) ПІСЛЯ того,
+    returned/cancelled (KODV_REVERSAL_STATUSES; «expired» сюди НЕ входить —
+    це лише «Toysi більше не віддає статус після 40 днів», не повернення,
+    див. коментар біля KODV_REVERSAL_STATUSES) ПІСЛЯ того,
     як дохід уже потрапив у журнал, без цієї перевірки завищений дохід
     лишався б там назавжди непоміченим.
 
@@ -565,8 +570,8 @@ def _append_kodv_reversal_entries(conn) -> int:
         f"""SELECT * FROM orders
             WHERE kodv_logged_at IS NOT NULL
               AND kodv_reversed_at IS NULL
-              AND delivery_status IN ({','.join('?' * len(KODV_FAILED_DELIVERY_STATUSES))})""",
-        KODV_FAILED_DELIVERY_STATUSES,
+              AND delivery_status IN ({','.join('?' * len(KODV_REVERSAL_STATUSES))})""",
+        KODV_REVERSAL_STATUSES,
     ).fetchall()
 
     if not rows:
@@ -599,7 +604,7 @@ def _append_kodv_reversal_entries(conn) -> int:
     if skipped_missing_original:
         print(
             f"[daily_report] КОДВ: {skipped_missing_original} замовлень стали "
-            "returned/cancelled/expired ПІСЛЯ логування, але оригінальний запис "
+            "returned/cancelled ПІСЛЯ логування, але оригінальний запис "
             "у kodv_ledger.jsonl не знайдено — перевір вручну, спробує знову наступного разу.",
             file=sys.stderr,
         )
@@ -937,7 +942,7 @@ def build_report() -> str:
 
     if kodv_reversed_count:
         lines.append(
-            f"\n\n⚠️ KODV-журнал: {kodv_reversed_count} замовлень стали returned/cancelled/expired "
+            f"\n\n⚠️ KODV-журнал: {kodv_reversed_count} замовлень стали returned/cancelled "
             f"ПІСЛЯ того, як дохід уже залогований — дописано компенсаційні (сторно) записи."
         )
 

@@ -9,8 +9,10 @@ import io
 import json
 import os
 import re
+import struct
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 os.environ["AUDIT_NO_TELEGRAM"] = "1"
@@ -130,6 +132,43 @@ sm = "".join(q.read_text(encoding="utf-8") for q in OUTD.glob("sitemap-*.xml"))
 chk("sitemap: хаб і 3 казки — рівно раз", all(sm.count(f"/{s}.html") == 1 for s in ("kazky-plutusa", *TALES)))
 ll = pg("llms.txt")
 chk("llms.txt: розділ «Казки Плутуса» — хаб і 3 казки", "## Казки Плутуса" in ll and all(f"/{s}.html" in ll for s in ("kazky-plutusa", *TALES)))
+# ── (2б) CROSSLINK A1 (SEO 20.12): «Розмалюй Плутуса» — аркуш розмальовки (якір) або хаб; без розмальовок у збірці рядка нема ──
+chk("без розмальовок у збірці: рядка «Розмалюй Плутуса» нема", "Розмалюй Плутуса" not in h and "Розмалюй Плутуса" not in pg("kazka-pro-zaichyka.html"))
+with contextlib.redirect_stderr(io.StringIO()):
+    _tc, _ = bs._load_tales(str(tmp / "col.json")) if (tmp / "col.json").write_text(json.dumps({"kazka-x": tale(1, coloring="plutus-shapka-mykolaia-rozmalovka"), "kazka-y": tale(2, h1="Інша 2", coloring="plutus-yalynka-rozmalovka"), "kazka-z": tale(3, h1="Інша 3", coloring="plutus-vikno-rozmalovka"), "kazka-w": tale(4, h1="Інша 4", coloring="Bad Id!")}, ensure_ascii=False), encoding="utf-8") else ({}, {})
+chk("coloring: Миколай/ялинка/некоректний id відкидаються (лишається хаб), нормальний — приймається", [_tc[k]["coloring"] for k in ("kazka-x", "kazka-y", "kazka-z", "kazka-w")] == [None, None, "plutus-vikno-rozmalovka", None])
+
+
+def _png(w=1240, h=1754):
+    def chunk(t_, d_):
+        return struct.pack(">I", len(d_)) + t_ + d_ + struct.pack(">I", zlib.crc32(t_ + d_) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\x00" * 4)) + chunk(b"IEND", b"")
+
+
+(OUTD / bs.COLORING_DIR).mkdir(parents=True, exist_ok=True)
+_sheets = []
+for i_, k_ in enumerate("abc"):
+    (OUTD / bs.COLORING_DIR / f"plutus-test-{k_}-rozmalovka.png").write_bytes(_png())
+    (OUTD / bs.COLORING_DIR / f"plutus-test-{k_}-rozmalovka.pdf").write_bytes(b"%PDF-1.4\n")
+    _sheets.append({"id": f"plutus-test-{k_}-rozmalovka", "title": f"Плутус із гірляндою {k_}", "alt": f"Розмальовка: Плутус {k_}"})
+(tmp / "man.json").write_text(json.dumps({"rozmalovky-dlia-ditei": {"sheets": _sheets}}, ensure_ascii=False), encoding="utf-8")
+bs.COLORING_MANIFEST_FILE = str(tmp / "man.json")
+bs.COLORING_TEXTS_FILE = str(SITE / "rozmalovky_texts.json")
+_T2 = {k: dict(v) for k, v in TALES.items()}
+_T2["kazka-pro-zaichyka"]["coloring"] = "plutus-test-b-rozmalovka"
+_T2["kazka-pro-dobro"]["coloring"] = "plutus-nema-rozmalovka"
+(tmp / "tales.json").write_text(json.dumps(_T2, ensure_ascii=False), encoding="utf-8")
+err = build()
+rz = pg("rozmalovky.html")
+chk("розмальовки збудовано (хаб є), аркуші мають якорі id=<id аркуша>", 'id="plutus-test-b-rozmalovka"' in rz and rz.count('class="coloring-sheet"') == 3)
+za = pg("kazka-pro-zaichyka.html")
+chk("казка з coloring: «Розмалюй Плутуса: <назва аркуша>» → rozmalovky.html#<id>", '<b>Розмалюй Плутуса:</b> <a href="rozmalovky.html#plutus-test-b-rozmalovka">Плутус із гірляндою b</a>' in za)
+chk("казка без coloring: рядок веде на хаб розмальовок", '<b>Розмалюй Плутуса:</b> <a href="rozmalovky.html">безкоштовні розмальовки з Плутусом для друку</a>' in pg("kazka-pro-kotyka.html"))
+chk("coloring, якого нема на хабі: посилання на хаб + голосне попередження", 'href="rozmalovky.html">безкоштовні' in pg("kazka-pro-dobro.html") and "plutus-nema-rozmalovka" in err)
+chk("смужка «Казки Плутуса» на хабі розмальовок і розмальовки в казці — взаємні", 'href="kazky-plutusa.html"><b>Казки Плутуса</b>' in rz)
+chk("CROSSLINK A6: article:published_time і article:section у казці; og:title/description/image є", '<meta property="article:published_time" content="2026-12-20">' in za and '<meta property="article:section" content="Казки Плутуса">' in za and 'property="og:title"' in za and 'property="og:description"' in za and 'property="og:image"' in za)
+(tmp / "tales.json").write_text(json.dumps(TALES, ensure_ascii=False), encoding="utf-8")
+
 # застаріла казка прибирається
 (tmp / "tales.json").write_text(json.dumps({k: v for k, v in TALES.items() if k != "kazka-pro-dobro"}, ensure_ascii=False), encoding="utf-8")
 build()

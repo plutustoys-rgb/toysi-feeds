@@ -93,7 +93,8 @@
   "link": {
    "url": "https://plutustoys.com.ua/category-nastilni-ihry.html",
    "anchor": "Настільні ігри"
-  }
+  },
+  "coloring": "plutus-miach-rozmalovka"
  },
  "kazka-pro-mashynky": {
   "n": 6,
@@ -183,7 +184,8 @@
   "link": {
    "url": "https://plutustoys.com.ua/podarunky.html",
    "anchor": "Подарунки дитині"
-  }
+  },
+  "coloring": "plutus-snizhynky-rozmalovka"
  },
  "kazka-pro-novyi-rik": {
   "n": 11,
@@ -201,7 +203,8 @@
   "link": {
    "url": "https://plutustoys.com.ua/rozmalovky-novorichni.html",
    "anchor": "Новорічні розмальовки"
-  }
+  },
+  "coloring": "plutus-hirlianda-rozmalovka"
  },
  "kazka-na-nich-dlia-3-rokiv": {
   "n": 12,

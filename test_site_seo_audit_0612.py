@@ -55,8 +55,8 @@ ld = bs.about_jsonld()
 m = re.search(r'<script type="application/ld\+json">(.*?)</script>', ld, re.S)
 d = json.loads(m.group(1).replace("\u003c", "<"))
 chk("4: about JSON-LD: OnlineStore, legalName=ФОП, Київ/UA", d["@type"] == "OnlineStore" and d["legalName"] == bs.SELLER_NAME and d["address"]["addressLocality"] == "Київ" and d["address"]["addressCountry"] == "UA")
-chk("4: about JSON-LD: sameAs (Instagram, Facebook, Pinterest, YouTube) і contactPoint = як на головній",
-    set(d["sameAs"]) == set(bs.SOCIAL_URLS + [bs.PINTEREST_URL, bs.YOUTUBE_URL]) and d["contactPoint"][0]["telephone"] == "+380730150815")
+chk("4: about JSON-LD: sameAs (Instagram, Facebook, Pinterest, YouTube, TikTok) і contactPoint = як на головній",
+    set(d["sameAs"]) == set(bs.SOCIAL_URLS + [bs.PINTEREST_URL, bs.YOUTUBE_URL, bs.TIKTOK_URL]) and d["contactPoint"][0]["telephone"] == "+380730150815")
 home = bs.home_jsonld()
 chk("4: головна лишається Organization (sameAs є) без OnlineStore", '"@type": "Organization"' in home and "OnlineStore" not in home and "sameAs" in home)
 with tempfile.TemporaryDirectory() as dd:

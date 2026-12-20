@@ -4990,6 +4990,10 @@ GIFT_PAGES = (
     ("podarunok-na-12-rokiv", "Подарунок дитині на 12 років", "На 12 років", {"teen": True, "distinct_from": ("podarunok-na-10-rokiv", "podarunok-na-11-rokiv")}),
     ("podarunok-khlopchyku-na-3-5-rokiv", "Подарунок хлопчику на 3–5 років", "Хлопчику на 3–5 років", {"age": (1, 5), "cats": "myk_boy", "not_sex": "f", "not_name": "myk_not_f"}),   # SEO 20.12 (GIFT11, слово власника 18.12 — вік за загальним знанням): стать×вік, одна сторінка на стать (3/4/5 окремо давали дублі: до 100% спільних товарів); вікове вікно мін. віку 1–5 + білий список категорій статі (як на Миколая); смуги 6–7 і 8–10 — окремим PR
     ("podarunok-divchynci-na-3-5-rokiv", "Подарунок дівчинці на 3–5 років", "Дівчинці на 3–5 років", {"age": (1, 5), "cats": "myk_girl", "not_sex": "m"}),   # SEO 20.12 (GIFT11, слово власника 18.12 — вік за загальним знанням): стать×вік, одна сторінка на стать (3/4/5 окремо давали дублі: до 100% спільних товарів); вікове вікно мін. віку 1–5 + білий список категорій статі (як на Миколая); смуги 6–7 і 8–10 — окремим PR
+    ("podarunok-khlopchyku-na-6-7-rokiv", "Подарунок хлопчику на 6–7 років", "Хлопчику на 6–7 років", {"age": (3, 7), "cats": "band_boy", "not_sex": "f", "not_name": "myk_not_f", "sport_noage": True, "distinct_from": ("podarunok-khlopchyku-na-3-5-rokiv",)}),   # SEO 20.12 (GIFT12): смуга 6–7; вік у картці 3…7 (хлопчикам спорт — без віку, ≤1 з категорії і ≤⅓ сторінки); ланцюжок 3–5 → 6–7 → 8–10
+    ("podarunok-khlopchyku-na-8-10-rokiv", "Подарунок хлопчику на 8–10 років", "Хлопчику на 8–10 років", {"age": (3, 10), "cats": "band_boy", "not_sex": "f", "not_name": "myk_not_f", "sport_noage": True, "distinct_from": ("podarunok-khlopchyku-na-6-7-rokiv", "podarunok-khlopchyku-na-3-5-rokiv")}),   # SEO 20.12 (GIFT12): смуга 8–10; вік у картці 3…10
+    ("podarunok-divchynci-na-6-7-rokiv", "Подарунок дівчинці на 6–7 років", "Дівчинці на 6–7 років", {"age": (3, 7), "cats": "band_girl", "not_sex": "m", "distinct_from": ("podarunok-divchynci-na-3-5-rokiv",)}),   # SEO 20.12 (GIFT12): смуга 6–7; вік у картці 3…7 (хлопчикам спорт — без віку, ≤1 з категорії і ≤⅓ сторінки); ланцюжок 3–5 → 6–7 → 8–10
+    ("podarunok-divchynci-na-8-10-rokiv", "Подарунок дівчинці на 8–10 років", "Дівчинці на 8–10 років", {"age": (3, 10), "cats": "band_girl", "not_sex": "m", "distinct_from": ("podarunok-divchynci-na-6-7-rokiv", "podarunok-divchynci-na-3-5-rokiv")}),   # SEO 20.12 (GIFT12): смуга 8–10; вік у картці 3…10
 )
 GIFT_PAGE_FILES = frozenset(f"{s}.html" for s, _h, _l, _r in GIFT_PAGES) | {GIFT_HUB_FILE}
 GIFT_CHIP_NOTICE = '<p class="sale-lead">Подарунки до дня святого Миколая і на Новий рік: добірка товарів у наявності, у назві яких є новорічна чи зимова тематика.</p><p class="sale-lead">Подарунки за віком і бюджетом: <a href="podarunky.html">усі добірки</a>.</p>'   # на сторінці чипа «Миколай і Новий рік» (SEO 15.11): посилання на хаб
@@ -5110,6 +5114,15 @@ GIFT_SEX_CATS = {
     "myk_girl": frozenset(_cat_key(c) for c in (
         "Ляльки + лялькові набори", "Пупси", "Ляльки м'які", "LOL", "Кухні і посуд", "М'які іграшки", "Коляски для ляльок", "Меблі для ляльок", "Перукарські набори", "Поні та коні")),
 }
+# SEO 20.12 (стать×вік 6–10, слово власника 18.12 — вік за загальним знанням): білі списки категорій для смуг «хлопчику/дівчинці на 6–7 і 8–10 років» (не myk_*) + спорт БЕЗ віку в картці
+GIFT_BAND_SPORT_CATS = frozenset(_cat_key(c) for c in ("Футбол", "Теніс і бадмінтон", "Баскетбол і волейбол", "Дартс", "Кетчболи", "Спортивні аксесуари", "Скейти і пеніборди", "Ролики", "Хокей", "М'ячики і стрибунці"))
+GIFT_BAND_SPORT_PER_CAT = 1   # спорт: ≤1 картки з кожної спортивної категорії (≤10 зі 36; SEO 20.12)
+GIFT_SEX_CATS["band_boy"] = GIFT_BAND_SPORT_CATS | frozenset(_cat_key(c) for c in (
+    "Пластикові конструктори", "Металеві конструктори", "Конструктори типу Лего", "Конструктори", "Незвичайні конструктори", "Дерев'яні конструктори", "Машинки РУ", "Машинки на батарейках", "Трансформери", "Наукові ігри", "Набори для навчання", "Настільні ігри"))
+GIFT_SEX_CATS["band_girl"] = frozenset(_cat_key(c) for c in (
+    "Інша творчість", "Алмазна мозаїка", "Прикраси", "Бісер і намистини", "Набори для вишивання, в'язання, плетіння", "Тісто для ліплення і пластилін", "Розмальовки та розпис", "Аплікації та орігамі", "Настільні ігри", "Наукові ігри", "Набори для навчання",
+    "Пластикові конструктори", "Незвичайні конструктори", "Дерев'яні конструктори", "Конструктори типу Лего", "Конструктори", "Картини з піску, блискіток, гліттера"))
+
 # жіночі образи в назві → не в добірку «хлопчику» (разом із прямою вказівкою «для дівчат»)
 GIFT_SEX_NAME_NOT = {
     "myk_not_f": re.compile(r"барбі|barbie|принцес|єдиноріг|\bфе[яї]|русалк|\blol\b|l\.\s?o\.\s?l|my little pony|поні|hello kitty|холодне серце|ельз|рапунцел|monster high|мінні|леді|для\s+дівч|дівчат|дівчин|unicorn|frozen|\bкраси\b|спальня", re.I),
@@ -5318,7 +5331,8 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
         if rule.get("teen") and (_cat_key(p.get("category")) not in GIFT_TEEN_CATS or not _gift_teen_ok(p, a)):   # SEO 18.12: на 11/12 років — білий список категорій + відсікання карток
             continue
         if "age" in rule:
-            if a is None or not (rule["age"][0] <= a <= rule["age"][1]) or (price_cap and p["price"] > GIFT_AGE_PRICE_MAX):
+            _sport_na = a is None and bool(rule.get("sport_noage")) and _cat_key(p.get("category")) in GIFT_BAND_SPORT_CATS   # SEO 20.12: спорт для 6–10 років — без віку в картці (загальне знання, слово власника 18.12)
+            if (a is None and not _sport_na) or (a is not None and not (rule["age"][0] <= a <= rule["age"][1])) or (price_cap and p["price"] > GIFT_AGE_PRICE_MAX):
                 continue
             _ex = gift_explicit_age_max(p.get("desc"))
             if _ex is not None and _ex > rule["age"][1]:   # явне «Вік: N» старше за межу сторінки (SEO 15.12)
@@ -5340,13 +5354,17 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
     out, per_cat, keys = [], {}, set()
     for p in cand:
         cat, k = _cat_key(p.get("category")), _pick_key(p["name"])
-        if per_cat.get(cat, 0) >= GIFT_PER_CAT or k in keys:
+        if per_cat.get(cat, 0) >= (GIFT_BAND_SPORT_PER_CAT if (rule.get("sport_noage") and cat in GIFT_BAND_SPORT_CATS) else GIFT_PER_CAT) or k in keys:
             continue
         per_cat[cat] = per_cat.get(cat, 0) + 1
         keys.add(k)
         out.append(p)
         if len(out) >= GIFT_POOL_MAX:
             break
+    if rule.get("sport_noage"):   # SEO 20.12: спорт без віку — не більше ⅓ сторінки (≤ половини решти товарів): найменш вигідні спортивні відсікаємо
+        _ns = [p for p in out if _cat_key(p.get("category")) not in GIFT_BAND_SPORT_CATS]
+        _sp = [p for p in out if _cat_key(p.get("category")) in GIFT_BAND_SPORT_CATS]
+        out = _ns + _sp[:len(_ns) // 2]
     if ny_rx:
         ny = [p for p in out if ny_rx.search(p.get("name") or "")]
         rest = [p for p in out if not ny_rx.search(p.get("name") or "")]
@@ -7315,7 +7333,7 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                      ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),
                                      ("podarunok-na-7-rokiv.html", "Подарунок на 7 років"), ("podarunok-na-8-rokiv.html", "Подарунок на 8 років"), ("podarunok-na-9-rokiv.html", "Подарунок на 9 років"),
                                      ("podarunok-na-10-rokiv.html", "Подарунок на 10 років"),
-                                     ("podarunok-na-11-rokiv.html", "Подарунок на 11 років"), ("podarunok-na-12-rokiv.html", "Подарунок на 12 років"), ("podarunok-khlopchyku-na-3-5-rokiv.html", "Подарунок хлопчику на 3–5 років"), ("podarunok-divchynci-na-3-5-rokiv.html", "Подарунок дівчинці на 3–5 років")]),
+                                     ("podarunok-na-11-rokiv.html", "Подарунок на 11 років"), ("podarunok-na-12-rokiv.html", "Подарунок на 12 років"), ("podarunok-khlopchyku-na-3-5-rokiv.html", "Подарунок хлопчику на 3–5 років"), ("podarunok-divchynci-na-3-5-rokiv.html", "Подарунок дівчинці на 3–5 років"), ("podarunok-khlopchyku-na-6-7-rokiv.html", "Подарунок хлопчику на 6–7 років"), ("podarunok-khlopchyku-na-8-10-rokiv.html", "Подарунок хлопчику на 8–10 років"), ("podarunok-divchynci-na-6-7-rokiv.html", "Подарунок дівчинці на 6–7 років"), ("podarunok-divchynci-na-8-10-rokiv.html", "Подарунок дівчинці на 8–10 років")]),
     ("Добірки за категорією і ціною", [("konstruktor-do-500-hrn.html", "Конструктори до 500 грн"), ("miaka-ihrashka-do-300-hrn.html", "М'які іграшки до 300 грн"),
                                        ("metaleva-mashynka-do-300-hrn.html", "Металеві машинки до 300 грн"), ("lialka-do-500-hrn.html", "Ляльки до 500 грн"),
                                        ("antystres-do-100-hrn.html", "Антистрес іграшки до 100 грн"), ("kartyny-za-nomeramy-dlia-ditei.html", "Картини за номерами для дітей"),

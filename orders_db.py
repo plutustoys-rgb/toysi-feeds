@@ -373,6 +373,11 @@ def init_db(db_path: str = DB_PATH) -> None:
         _ensure_column(conn, "orders", "site_tg_state", "site_tg_state TEXT")
         # Звідки прийшло замовлення сайту (10.11.2026, SEO + власник «усе всліпу»): JSON {gclid, utm_source, utm_medium, utm_campaign, landing(шлях без query), referrer(лише хост), …} — лише службові мітки кліку, БЕЗ персональних даних
         _ensure_column(conn, "orders", "attribution", "attribution TEXT")
+        # Серверний GA4 purchase (Measurement Protocol, 20.12.2026; ga4_mp_purchase.py): перший момент, коли конвеєр побачив підтверджену оплату; момент, коли браузер (thanks.html) отримав paid:true (тоді purchase шле він, сервер мовчить - без подвійного обліку); момент успішної відправки; лічильник спроб (стеля).
+        _ensure_column(conn, "orders", "ga_seen_confirmed_at", "ga_seen_confirmed_at TEXT")
+        _ensure_column(conn, "orders", "ga_browser_paid_at", "ga_browser_paid_at TEXT")
+        _ensure_column(conn, "orders", "ga_mp_sent_at", "ga_mp_sent_at TEXT")
+        _ensure_column(conn, "orders", "ga_mp_tries", "ga_mp_tries INTEGER")
         _ensure_column(conn, "orders", "rt_confirmed_at", "rt_confirmed_at TEXT")
         _ensure_column(conn, "orders", "rt_total", "rt_total REAL")
         # Сирий підпис способу оплати Prom (payment_option.name, 22.11.2026): потрібен конвеєру RT для Prom (RT_PROM_ORDERS_AUTO) — fail-closed: порожній/невідомий/схожий на накладений платіж → НЕ обробляємо автоматично. Лише Prom; для решти NULL.

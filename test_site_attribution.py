@@ -105,7 +105,7 @@ if o is not None:
     chk("зіпсований JSON у сховищі не ламає збір: новий дотик записується", (o.get("badJson") or {}).get("gclid") == "AFTERBAD")
     chk("власний хост (з www і без) не вважається зовнішнім реферером: лише landing", o.get("ownWww") == {"landing": "/a.html"})
 
-chk("payload.attribution додається лише коли є збережене (attrRead), після expected_total", "var attr=attrRead(); if(attr){ payload.attribution=attr; }" in app and app.index("payload.expected_total=Math.round(shownTotal)") < app.index("payload.attribution=attr"))
+chk("payload.attribution додається лише коли є збережене (attrRead), після expected_total", "var attr=attrWithGa(); if(attr){ payload.attribution=attr; }" in app and app.index("payload.expected_total=Math.round(shownTotal)") < app.index("payload.attribution=attr"))
 chk("збір не лежить усередині обробника сабміту: attrCapture() викликається при завантаженні сторінки", re.search(r"^  attrCapture\(\);\s*$", app, re.M) is not None)
 chk("персональні поля (name/phone/email) не потрапляють у блок збору", not re.search(r"f-name|f-phone|f-email", block))
 

@@ -14,6 +14,29 @@
     }catch(e){}
     return null;
   }
+  /* GA-IDS-BEGIN */
+  // Серверний GA4 purchase (20.12.2026): у момент сабміту читаємо client_id з cookie _ga (GA1.x.<число>.<число> -> "<число>.<число>") і session_id з cookie _ga_<ID> (GS1.x.<sid>.. або GS2.x.s<sid>$..);
+  // шлемо в attribution (ga_cid/ga_sid). НЕ зберігаємо у localStorage (не first-touch). Немає cookie (відмова від аналітики/блокувальник) - полів нема і серверний purchase не шлеться. Персональних даних нема.
+  function gaIds(){
+    var out = {};
+    try{
+      var ck = String(document.cookie || ""), m;
+      m = /(?:^|;\s*)_ga=GA\d\.\d\.(\d{6,12})\.(\d{6,12})(?:;|$)/.exec(ck);
+      if(m){ out.ga_cid = m[1] + "." + m[2]; }
+      var gid = ""; try{ gid = String((window.PT_ANALYTICS || {}).ga4 || "").replace(/^G-/, ""); }catch(e0){}
+      if(!/^[A-Z0-9]+$/.test(gid)){ gid = "[A-Z0-9]+"; }      // cookie сесії саме нашого потоку (_ga_<ID>), а не першого-ліпшого _ga_*
+      m = new RegExp("(?:^|;\\s*)_ga_" + gid + "=(?:GS1\\.\\d\\.(\\d{9,11})\\.|GS2\\.\\d\\.s(\\d{9,11})\\$)").exec(ck);
+      if(m){ out.ga_sid = m[1] || m[2]; }
+    }catch(e){}
+    return out;
+  }
+  function attrWithGa(){
+    var base = attrRead(), g = gaIds(), o = {}, k, n = 0;
+    if(base){ for(k in base){ if(Object.prototype.hasOwnProperty.call(base, k)){ o[k] = base[k]; n++; } } }
+    for(k in g){ if(Object.prototype.hasOwnProperty.call(g, k)){ o[k] = g[k]; n++; } }
+    return n ? o : null;
+  }
+  /* GA-IDS-END */
   function attrCapture(){
     try{
       if(attrRead()) return;   // first-touch: не перезаписуємо, доки не минув ТТЛ
@@ -91,7 +114,8 @@
       var cfg=window.PT_ANALYTICS||{};
       var ga=items.map(function(i){ var o={item_id:String(i.id), item_name:i.name, price:+i.price, quantity:i.qty||1}; if(i.list){ o.item_list_name=i.list; } return o; });
       var gp={currency:"UAH", value:+value, items:ga}; for(var k in (extra||{})){ gp[k]=extra[k]; }
-      if(cfg.ga4 && window.gtag){ window.gtag("event", name, gp); }
+      var noGa=!!gp.__noga; delete gp.__noga;      // server_reported: purchase у GA4 уже відправив сервер (Measurement Protocol) - GA4 пропускаємо, Meta шлемо як раніше
+      if(cfg.ga4 && window.gtag && !noGa){ window.gtag("event", name, gp); }
       if(cfg.fb && window.fbq && FB_EVENT[name]){
         var fp={content_type:"product", content_ids:items.map(function(i){ return String(i.id); }), currency:"UAH", value:+value,
                 contents:items.map(function(i){ return {id:String(i.id), quantity:i.qty||1}; }), num_items:items.reduce(function(s,i){ return s+(i.qty||1); },0)};
@@ -126,7 +150,7 @@
           if(purchaseDone(o)){ return; }
           markPurchaseDone(o);
           var its=j.items.map(function(i){ return {id:i.id, name:i.name, price:+i.price, qty:+i.qty||1}; });
-          track("purchase", its, +j.value, {transaction_id:o});
+          track("purchase", its, +j.value, j.server_reported===true ? {transaction_id:o, __noga:true} : {transaction_id:o});
           adsConversion(+j.value, o);
           return;
         }
@@ -1756,7 +1780,7 @@
       };
       // сума, яку ПОКАЗАВ кошик у момент сабміту (ціле грн): якщо index.json змінився між «У кошик» і оплатою, сервер відповість 409 price_changed і НЕ створить замовлення (Code-Agent #759); без поля — поведінка як раніше
       var shownTotal=total(); if(isFinite(shownTotal)){ payload.expected_total=Math.round(shownTotal); }
-      var attr=attrRead(); if(attr){ payload.attribution=attr; }   // first-touch джерело (мітки реклами/UTM, landing, хост реферера); без міток — поля нема
+      var attr=attrWithGa(); if(attr){ payload.attribution=attr; }   // first-touch джерело (мітки реклами/UTM, landing, хост реферера); без міток — поля нема
       if(btn){ btn.disabled=true; btn.textContent="Обробляємо…"; }
       // кроки воронки оформлення (GA4, без персональних даних): форма пройшла перевірку → add_shipping_info + add_payment_info; далі purchase (thanks / після оплати)
       try{ var fits=Object.keys(cart).map(function(id){ return {id:id, name:cart[id].name, price:+cart[id].price, qty:cart[id].qty}; });

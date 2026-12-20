@@ -633,7 +633,9 @@ def build_order(payload: dict) -> tuple:
     return order, total
 
 
-ATTR_KEYS = ("gclid", "gbraid", "wbraid", "fbclid", "msclkid", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "landing", "referrer")
+ATTR_KEYS = ("gclid", "gbraid", "wbraid", "fbclid", "msclkid", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "landing", "referrer", "ga_cid", "ga_sid")
+# GA4 client_id (з cookie _ga: «<число>.<число>») і session_id (з cookie _ga_<ID>) для серверного purchase (Measurement Protocol, 20.12.2026): лише цифрові ідентифікатори, не персональні дані; будь-що інше відкидаємо.
+GA_ID_RE = {"ga_cid": re.compile(r"[0-9]{6,12}\.[0-9]{6,12}"), "ga_sid": re.compile(r"[0-9]{9,11}")}
 ATTR_MAX_LEN = 200
 
 
@@ -659,6 +661,8 @@ def _clean_attribution(raw):
                 if "@" in s or ":" in s:   # не хост (e-mail/логін/порт) — не зберігаємо
                     continue
             s = s[:ATTR_MAX_LEN]
+            if k in GA_ID_RE and not GA_ID_RE[k].fullmatch(s):
+                continue
             if s:
                 out[k] = s
         return json.dumps(out, ensure_ascii=False, sort_keys=True) if out else None
@@ -862,6 +866,16 @@ def paid_purchase_payload_group(kids) -> dict:
     if not parts or not all(x.get("paid") for x in parts):
         return {"paid": False}
     return {"paid": True, "currency": "UAH", "value": sum(x["value"] for x in parts), "items": [it for x in parts for it in x["items"]]}
+
+
+def _mark_browser_paid(oid: str) -> None:
+    """Позначає, що thanks.html отримав paid:true (одноразово). Best-effort: збій запису не ламає відповідь покупцю."""
+    try:
+        with get_connection() as conn:
+            conn.execute("UPDATE orders SET ga_browser_paid_at = ? WHERE internal_order_id = ? AND ga_browser_paid_at IS NULL",
+                         (datetime.now().replace(microsecond=0).isoformat(), f"site_{oid}"))
+    except Exception as e:  # noqa: BLE001
+        print(f"[site_order_api] ga_browser_paid_at не записано: {type(e).__name__}", file=sys.stderr)
 
 
 class RateLimiter:
@@ -1069,7 +1083,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(500, {"error": "внутрішня помилка"}, no_store=True)
         if kids:
             return self._json(200, paid_purchase_payload_group(kids), no_store=True)
-        return self._json(200, paid_purchase_payload(order), no_store=True)
+        payload = paid_purchase_payload(order)
+        if payload.get("paid"):
+            _mark_browser_paid(oid)      # браузер отримав paid:true -> purchase шле він; серверний GA4 purchase (ga4_mp_purchase) для цього замовлення мовчить
+        return self._json(200, payload, no_store=True)
 
     def _handle_promo_quote(self):
         """POST /api/promo/quote {items:[{id,qty}], promo_code?, phone?} → розрахунок знижки для UI (без створення замовлення). Нічого не пише в БД."""

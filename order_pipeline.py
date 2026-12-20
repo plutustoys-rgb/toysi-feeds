@@ -42,6 +42,7 @@ order_router.route_pending_orders() лишаються окремими, пов�
 import sys
 
 import bank_check
+import ga4_mp_purchase
 import order_router
 import orders_watcher
 import rozetka_refund_receipts
@@ -68,6 +69,10 @@ def run_once() -> None:
         rozetka_refund_receipts.run_once()
     except Exception as e:  # noqa: BLE001
         print(f"[order_pipeline] rozetka_refund_receipts: {type(e).__name__}: {e}", file=sys.stderr)
+    try:    # серверний GA4 purchase для оплат, яких браузер не відзвітував (20.12.2026): best-effort, нічого не кидає назовні
+        ga4_mp_purchase.run_once()
+    except Exception as e:  # noqa: BLE001
+        print(f"[order_pipeline] ga4_mp_purchase: {type(e).__name__}", file=sys.stderr)
     if bank_err is not None:
         raise bank_err
 

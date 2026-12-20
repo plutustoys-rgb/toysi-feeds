@@ -276,5 +276,9 @@ g.build_items = _orig
 os.environ.pop("META_RT_IN_FEED", None)
 os.environ.pop("META_KV_IN_FEED", None)
 chk("supplier_path: kv → supplier_kv.json, rt → supplier_rt.json; перевизначення SUPPLIER_KV_FILE", g.supplier_path("kv").name == "supplier_kv.json" and g.supplier_path("rt").name == "supplier_rt.json")
+# pid-винятки FEED_EXCLUDED_PRODUCT_IDS діють і для rt- (SEO 20.12: картини з оголенням; rt-ids у переліку)
+_ex = {"rt-31799": entry("rt-31799", "y31799"), "rt-2": entry("rt-2", "y2")}
+_exi, _exs = g.build_items(gf, entries=_ex, rt_sup={"rt-31799": sup(), "rt-2": sup()})
+chk("rt-31799 у FEED_EXCLUDED_PRODUCT_IDS → не в фіді (skip excluded_product=1), rt-2 лишається", "rt-31799" in gf.FEED_EXCLUDED_PRODUCT_IDS and [i["id"] for i in _exi] == ["y2"] and _exs["skip"].get("excluded_product") == 1)
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

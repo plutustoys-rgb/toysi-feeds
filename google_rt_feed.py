@@ -159,6 +159,9 @@ def build_items(gf, entries: dict | None = None, rt_sup: dict | None = None, rt_
         if e.get("dup"):
             no("shadow_duplicate_of_toysi")        # RT-«тінь» товару Toysi: на сайті прихована, canonical на Toysi (build_site.py) — у фід не віддаємо
             continue
+        if str(pid) in gf.FEED_EXCLUDED_PRODUCT_IDS:
+            no("excluded_product")                 # точкові pid-винятки (generate_google_feed.FEED_EXCLUDED_PRODUCT_IDS) діють і для rt-/kv- — раніше цей шлях їх не читав
+            continue
         if only_indexable() and e.get("ix") != 1:
             no("not_opened_for_index")             # SEO ще не відкрила картку (noindex) — контракт «фіди лише з ix=1»
             continue

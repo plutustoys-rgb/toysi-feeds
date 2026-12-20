@@ -1843,3 +1843,20 @@
     document.body.appendChild(f); f.submit();
   }
 })();
+/* Фасад відео «Мульти з Плутусом»: iframe youtube-nocookie вставляємо лише після кліку — до нього жодного запиту до YouTube */
+(function(){
+  document.addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest(".tv-facade[data-yt]") : null;
+    if(!b) return;
+    var id = b.getAttribute("data-yt");
+    if(!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+    var f = document.createElement("iframe");
+    f.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1";
+    f.title = b.getAttribute("data-title") || "Мульт з Плутусом";
+    f.allow = "autoplay; encrypted-media; picture-in-picture";
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.setAttribute("allowfullscreen", "");
+    b.parentNode.replaceChild(f, b);
+    f.focus();   // фокус клавіатури не губиться після заміни кнопки
+  });
+})();

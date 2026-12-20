@@ -6017,11 +6017,11 @@ def _tale_cover(slug):
 def _tale_card(slug, e, tag="h2", eager=False):
     """Картка казки: обкладинка 4:3 (або заглушка з маскотом), назва, вік і час, короткий опис (лише на хабі)."""
     cv = _tale_cover(slug)
-    img = (f'<span class="tale-card-img"><img src="{cv}" alt="Ілюстрація до казки: {esc(e["h1"])}" width="1200" height="900" decoding="async"' + ('' if eager else ' loading="lazy"') + '></span>') if cv else \
+    img = (f'<span class="tale-card-img"><img src="{cv}" alt="" width="1200" height="900" decoding="async"' + ('' if eager else ' loading="lazy"') + '></span>') if cv else \
           '<span class="tale-card-img ph"><img src="assets/plutus_mascot_s.png" alt="" width="210" height="192" loading="lazy" decoding="async"></span>'
     desc = f'<span class="tale-card-desc">{esc(e["description"])}</span>' if tag == "h2" else ""
-    return (f'<li class="tale-card"><a href="{slug}.html">{img}<span class="tale-card-body"><{tag}>{esc(e["h1"])}</{tag}>'
-            f'<span class="tale-card-meta">{_tales_meta(e)}</span>{desc}</span></a></li>')
+    return (f'<li class="tale-card"><a href="{slug}.html">{img}<div class="tale-card-body"><{tag}>{esc(e["h1"])}</{tag}>'
+            f'<span class="tale-card-meta">{_tales_meta(e)}</span>{desc}</div></a></li>')
 
 
 def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channel=None):

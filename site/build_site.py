@@ -5988,12 +5988,11 @@ def _load_tales(path=None):
         if col and (not _COLORING_ID_RX.fullmatch(col) or re.search(r"mykolai|yalynk|yalync", col)):   # розмальовка для казки: не Миколай і не ялинка (правила власника 05.12, 24.11)
             print(f"[build] ⚠ tales.json[{slug}]: coloring {col!r} недопустимий — лишається посилання на хаб розмальовок", file=sys.stderr)
             col = None
-        sh = v.get("short")
-        sh = sh.strip() if isinstance(sh, str) and _VIDEO_ID_RX.fullmatch(sh.strip()) else None   # id Short, на який веде «Подивись мульт» (перевіряємо проти plutus_videos.json у write_tales)
+        sh = v.get("multy") is True   # казка, де є кіт і мишеня: м'яке посилання на блок «Мульти з Плутусом» (SMM 20.12: жодна казка не переказує конкретний мульт — без прив'язки до окремого Short)
         n = v.get("n")
         seen_h1.add(h1)
         out.append(((n if isinstance(n, int) and not isinstance(n, bool) else 10 ** 6), pos, slug,
-                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "coloring": col, "short": sh, "published": pub}))
+                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "coloring": col, "multy": sh, "published": pub}))
     out.sort(key=lambda x: (x[0], x[1]))
     return {slug: e for _n, _p, slug, e in out}, hub
 
@@ -6033,12 +6032,8 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
                 c_href, c_label = COLORING_HUB_FILE, "безкоштовні розмальовки з Плутусом для друку"
             color_html = f'<p class="tale-color"><b>Розмалюй Плутуса:</b> <a href="{c_href}">{esc(c_label)}</a></p>'
         video_html = ""
-        vmap = {v_["id"]: v_ for v_ in (videos or [])}
-        if e.get("short"):   # CROSSLINK A4 (SEO 20.12): казка з котом і мишеням → конкретний опублікований Short
-            if e["short"] in vmap:
-                video_html = f'<p class="tale-video"><b>Подивись мульт про Плутуса:</b> <a href="https://www.youtube.com/shorts/{e["short"]}" rel="noopener" target="_blank">{esc(vmap[e["short"]]["title"])}</a></p>'
-            else:
-                print(f"[build] ⚠ tales.json[{slug}]: short {e['short']} нема в plutus_videos.json — посилання на мульт відкинуто", file=sys.stderr)
+        if e.get("multy") and videos:   # CROSSLINK A4 (SEO 20.12, уточнення SMM): без назви конкретного Short — лише м'яке посилання на блок хабу
+            video_html = f'<p class="tale-video"><b>Подивись мульти про Плутуса:</b> <a href="{TALES_HUB_FILE}#multy">Мульти з Плутусом</a></p>'
         q_html = ('<section class="porady-sec"><h2>Питання до дитини</h2><ol>' + "".join(f"<li>{esc(q)}</li>" for q in e["questions"]) + "</ol></section>")
         link_html = f'<p class="tale-more"><a href="{esc(lk["url"])}">{esc(lk["anchor"])}</a></p>' if lk else ""
         other_html = ('<nav class="gift-links" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in others) + "</ul></nav>") if others else ""
@@ -6055,7 +6050,7 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
         written.append((fname, "0.6", "monthly"))
     cards = "".join(f'<section class="porady-sec"><h2><a href="{s}.html">{esc(e["h1"])}</a></h2><p class="porady-by">{_tales_meta(e)}</p><p>{esc(e["description"])}</p></section>' for s, e in tales.items())
     vids = (videos or [])[:TALES_HUB_VIDEOS]   # CROSSLINK A3: «Мульти з Плутусом» — останні Shorts, вбудовані youtube-nocookie з lazy-load
-    vid_html = ('<section class="porady-sec tales-videos"><h2>Мульти з Плутусом</h2><ul class="tales-videos-list">' + "".join(
+    vid_html = ('<section class="porady-sec tales-videos" id="multy"><h2>Мульти з Плутусом</h2><ul class="tales-videos-list">' + "".join(
         f'<li><figure><iframe src="https://www.youtube-nocookie.com/embed/{v_["id"]}" title="{esc(v_["title"])}" loading="lazy" allow="encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe><figcaption>{esc(v_["title"])}</figcaption></figure></li>' for v_ in vids)
         + '</ul>' + (f'<p><a href="{esc(channel)}" rel="noopener" target="_blank">Усі мульти з Плутусом на YouTube</a></p>' if channel else '') + '</section>') if vids else ""
     hub_body = (crumbs_html(hub_trail) + f'<h1 class="page">{esc(hub["h1"])}</h1><div class="gift-intro">{_tales_paras(hub["intro"])}</div>{cards}{vid_html}'

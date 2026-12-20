@@ -147,10 +147,10 @@ async function run(opts){
     else if(scenario==="prepaid_other_tab_between_polls"){ ss.setItem("pt_last_order", O); o.paid=[{paid:false},PAID]; o.onFirstPoll=function(){ ls.setItem("pt_purchase_done", JSON.stringify([O])); }; }
     else if(scenario==="prepaid_cod_items_present"){ ss.setItem("pt_last_order", O); ss.setItem("pt_last_order_items", JSON.stringify([{id:"1",name:"COD",price:100,qty:1}])); o.paid=[PAID]; }
     const r1=await run(o);
-    await new Promise(x=>setTimeout(x,150));
+    await new Promise(x=>setTimeout(x,800));
     const pf1=r1.fetchLog.filter(u=>u.indexOf("order/paid")>=0).length;
     const r2=await run({ss, ls, elements:["thanks-oid"], fast:true, paid:[PAID], search:o.search});     // «reload» / повторний вхід: той самий sessionStorage і localStorage
-    await new Promise(x=>setTimeout(x,150));
+    await new Promise(x=>setTimeout(x,800));
     console.log(JSON.stringify({gt1:r1.gt, gt2:r2.gt, pf1, pf2:r2.fetchLog.filter(u=>u.indexOf("order/paid")>=0).length, url:r1.fetchLog.filter(u=>u.indexOf("order/paid")>=0)[0]||"", sent:ss.getItem("pt_purchase_sent"), done:ls.getItem("pt_purchase_done")}));
   }
 })();
@@ -210,7 +210,7 @@ async function run(opts){
     chk("prepaid: запит іде на api/order/paid?o=<номер> (відносний шлях)", pp is not None and pp["url"].startswith("api/order/paid?o=PT-20261021-100000-aaaaaa"))
     chk("prepaid: reload/повторний вхід у тій самій вкладці НЕ шле подій вдруге і навіть не питає сервер", pp is not None and not ev(pp, "gt2", "purchase") and not ev(pp, "gt2", "conversion") and pp["pf2"] == 0)
     nv = run("prepaid_never_paid")
-    chk("prepaid: сервер завжди paid:false (неоплачене/скасоване/тест) → НІ purchase, НІ conversion; опитування обмежене 10 спробами", nv is not None and not ev(nv, "gt1", "purchase") and not ev(nv, "gt1", "conversion") and nv["pf1"] == 10)
+    chk("prepaid: сервер завжди paid:false (неоплачене/скасоване/тест) → НІ purchase, НІ conversion; опитування обмежене 25 спробами (≈3 хв: 10×3 с + 15×10 с)", nv is not None and not ev(nv, "gt1", "purchase") and not ev(nv, "gt1", "conversion") and nv["pf1"] == 25)
     he = run("prepaid_http_errors")
     chk("prepaid: мережева помилка/500 не ламають сторінку; опитування триває і після відновлення шле подію один раз", he is not None and len(ev(he, "gt1", "purchase")) == 1 and len(ev(he, "gt1", "conversion")) == 1)
     ot = run("prepaid_other_tab_done")
@@ -225,7 +225,7 @@ async function run(opts){
     ci = run("prepaid_cod_items_present")
     chk("позиції COD є в sessionStorage → prepaid-гілка НЕ запускається (щоб не було подвійної події)", ci is not None and ci["pf1"] == 0)
     fp = run("prepaid_false_with_payload")
-    chk("prepaid: відповідь {paid:false} навіть з value>0 і items → події НЕМАЄ (захист у глибину: лише paid===true)", fp is not None and not ev(fp, "gt1", "purchase") and not ev(fp, "gt1", "conversion") and fp["pf1"] == 10)
+    chk("prepaid: відповідь {paid:false} навіть з value>0 і items → події НЕМАЄ (захист у глибину: лише paid===true)", fp is not None and not ev(fp, "gt1", "purchase") and not ev(fp, "gt1", "conversion") and fp["pf1"] == 25)
     bt = run("prepaid_other_tab_between_polls")
     chk("prepaid: між опитуваннями інша вкладка вже відправила (pt_purchase_done у localStorage) → друга перевірка purchaseDone зупиняє: 0 подій, 1 запит", bt is not None and not ev(bt, "gt1", "purchase") and not ev(bt, "gt1", "conversion") and bt["pf1"] == 1)
     LONGID = "PT-20261021-100000-aaaaaa"

@@ -4229,7 +4229,7 @@ COLLECTION_RULES = {"budget": [], "age": [], "brand": [], "sel": []}
 def _set_collection_rules(gift_plan_, brand_plan_, sel_plan_):
     r = {"budget": [], "age": [], "brand": [], "sel": []}
     for slug, h1, _lb, rule, _items in gift_plan_:
-        if "age" in rule:
+        if "age" in rule and not rule.get("cats"):   # статеві сторінки стать×вік у блок «Добірки» картки (вік) не додаємо: це добірки категорій, не віку
             r["age"].append((rule["age"][0], rule["age"][1], slug, h1))
         elif "pmax" in rule and not rule.get("bands") and not rule.get("ny") and not rule.get("sex") and not rule.get("cats"):
             r["budget"].append((rule.get("pmin", 0), rule["pmax"], slug, h1))

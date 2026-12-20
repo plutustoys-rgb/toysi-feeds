@@ -58,6 +58,10 @@ chk("≤ 2 товари з категорії на сторінці", all(max(su
 _cfg = bs._load_gift_sex_cfg()
 _fq = [("Що подарувати хлопчику на 5 років?", "Своя відповідь."), ("Що подарувати дівчинці на 5 років?", "Своя відповідь.")]
 chk("gift_dynamic_faq НЕ перезаписує власні відповіді статевих сторінок (rule cats) і далі працює на звичайних вікових", bs.gift_dynamic_faq(by[B], plan[B], _fq, _cfg) == _fq and bs.gift_dynamic_faq(by[G], plan[G], _fq, _cfg) == _fq and bs.gift_dynamic_faq(by["podarunok-na-5-rokiv"], plan[B], _fq, _cfg) != _fq)
+_pl = [(s, h1[s], "", by[s], plan[s]) for s in (B, G)] + [("podarunok-na-5-rokiv", "Подарунок дитині на 5 років", "", {"age": (3, 5)}, [])]
+bs._set_collection_rules(_pl, [], [])
+chk("блок «Добірки» картки: вікові правила містять лише звичайну вікову сторінку, статеві стать×вік — ні", [x[2] for x in bs.COLLECTION_RULES["age"]] == ["podarunok-na-5-rokiv"])
+bs.COLLECTION_RULES.clear()
 few = bs.gift_plan([p for p in prods if p["category"] in ("Пупси", "Роботи")][:6], texts)
 chk("менше 12 товарів → сторінка не будується", not [x for x in few if x[0] in texts])
 print()

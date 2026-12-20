@@ -6024,8 +6024,8 @@ def _tale_cover(slug):
 def _tale_card(slug, e, tag="h2", eager=False):
     """Картка казки: обкладинка 4:3 (або заглушка з маскотом), назва, вік і час, короткий опис (лише на хабі)."""
     cv = _tale_cover(slug)
-    img = (f'<span class="tale-card-img"><img src="{cv}" alt="" width="1200" height="900" decoding="async"' + ('' if eager else ' loading="lazy"') + '></span>') if cv else \
-          '<span class="tale-card-img ph"><img src="assets/plutus_mascot_s.png" alt="" width="210" height="192" loading="lazy" decoding="async"></span>'
+    img = (f'<span class="tale-card-img"><img src="{cv}" alt="" width="1280" height="960" decoding="async"' + ('' if eager else ' loading="lazy"') + '></span>') if cv else \
+          '<span class="tale-card-img ph"><img src="assets/plutus_mascot_s.png" alt="" width="210" height="192"' + ('' if eager else ' loading="lazy"') + ' decoding="async"></span>'
     desc = f'<span class="tale-card-desc">{esc(e["description"])}</span>' if tag == "h2" else ""
     return (f'<li class="tale-card"><a href="{slug}.html">{img}<div class="tale-card-body"><{tag}>{esc(e["h1"])}</{tag}>'
             f'<span class="tale-card-meta">{_tales_meta(e)}</span>{desc}</div></a></li>')
@@ -6065,7 +6065,7 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
         link_html = f'<p class="tale-more"><a href="{esc(lk["url"])}">{esc(lk["anchor"])}</a></p>' if lk else ""
         other_html = ('<nav class="tale-others" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul class="tale-grid">' + "".join(_tale_card(s_, tales[s_], tag="h3") for s_ in others) + "</ul></nav>") if others else ""
         foot_html = f'<nav class="gift-links" aria-label="Розділи"><p><a href="{TALES_HUB_FILE}">Усі казки Плутуса</a>' + (f" · {rozm}" if rozm else "") + ' · <a href="catalog.html">Увесь каталог</a></p></nav>'
-        hero = (f'<figure class="tale-hero"><img src="{cover}" alt="Ілюстрація до казки: {esc(e["h1"])}" width="1200" height="900" decoding="async" fetchpriority="high"></figure>') if cover else ""
+        hero = (f'<figure class="tale-hero"><img src="{cover}" alt="Ілюстрація до казки: {esc(e["h1"])}" width="1280" height="960" decoding="async" fetchpriority="high"></figure>') if cover else ""
         extras = f'<div class="tale-extras">{link_html}{color_html}{video_html}</div>' if (link_html or color_html or video_html) else ""
         body = (crumbs_html(trail) + f'<article class="porady tale"><h1 class="page tale-h1">{esc(e["h1"])}</h1><p class="porady-by tale-meta">{_tales_meta(e)}</p>{hero}'
                 f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{extras}</article>{other_html}{foot_html}')

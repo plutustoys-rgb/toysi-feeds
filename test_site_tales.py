@@ -208,7 +208,7 @@ build()
 h = pg("kazka-pro-kotyka.html")
 hb = pg("kazky-plutusa.html")
 chk("з обкладинкою: шапка 4:3 у казці (alt, width/height, fetchpriority), плитка на хабі з тією ж картинкою, у «Інших казках» інших казок, og:image і Article.image = обкладинка",
-    '<figure class="tale-hero"><img src="tales_img/kazka-pro-kotyka.jpg" alt="Ілюстрація до казки: Казка про котика, що загубив клубок" width="1200" height="900"' in h and 'fetchpriority="high"' in h
+    '<figure class="tale-hero"><img src="tales_img/kazka-pro-kotyka.jpg" alt="Ілюстрація до казки: Казка про котика, що загубив клубок" width="1280" height="960"' in h and 'fetchpriority="high"' in h
     and 'content="https://plutustoys.com.ua/tales_img/kazka-pro-kotyka.jpg"' in h and '"image": "https://plutustoys.com.ua/tales_img/kazka-pro-kotyka.jpg"' in h.replace('\\/', '/')
     and 'src="tales_img/kazka-pro-kotyka.jpg"' in hb and hb.count('class="tale-card-img ph"') == 2 and 'tales_img/kazka-pro-kotyka.jpg' in pg("kazka-pro-dobro.html") and "tale-hero" not in pg("kazka-pro-dobro.html"))
 (OUTD / bs.TALES_IMG_DIR / "kazka-pro-kotyka.jpg").unlink()

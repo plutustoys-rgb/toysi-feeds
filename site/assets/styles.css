@@ -763,12 +763,12 @@ html.age-pending body{overflow:hidden}
 .tale-card-meta{font-size:13px;color:var(--muted)}.tale-card-desc{font-size:14px;line-height:1.45;color:#3a2a1a}
 .tale-others{margin:26px 0 0}.tale-others h2{font-size:19px;margin:0 16px}
 .tale .tale-h1{font-size:clamp(24px,4.5vw,34px);line-height:1.2;margin:8px 16px 8px;text-align:center}
-.tale .tale-meta{display:block;margin:0 16px 14px;text-align:center;font-size:14px}
-.tale-hero{margin:0 0 20px;padding:0 16px}.tale-hero img{display:block;width:100%;max-width:820px;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:20px;margin:0 auto;box-shadow:0 4px 18px rgba(120,70,0,.18)}
+.tale .tale-meta{display:block;margin:0 auto 14px;text-align:center;font-size:14px}
+.tale-hero{margin:0 0 20px;padding:0 20px}.tale-hero img{display:block;width:100%;max-width:640px;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:20px;margin:0 auto;box-shadow:0 4px 18px rgba(120,70,0,.18)}
 .tale .porady-sec{padding:16px 20px;background:#fff7ec;border:1px solid #f0d9b5;border-radius:16px}
 .tale .porady-sec ol{margin:6px 0 0;padding-left:22px;font-size:16px;line-height:1.6}
 .tale-extras{max-width:680px;margin:16px auto 0;padding:0 20px;display:grid;gap:10px}
 .tale-extras p{margin:0;padding:11px 14px;background:#fff;border:1px solid #f0d9b5;border-radius:12px;font-size:15px;line-height:1.45}
 .tale-extras a{color:#8a3b00;font-weight:600}
-@media(max-width:600px){.tale-grid{grid-template-columns:1fr}.tale-others .tale-grid{grid-template-columns:1fr 1fr;gap:12px}.tale-others .tale-card h3{font-size:15px}.tale-others .tale-card-body{padding:10px 10px 12px}.tale-hero{padding:0 12px}.tale-hero img{border-radius:16px}}
+@media(max-width:600px){.tale-grid{grid-template-columns:1fr}.tale-others .tale-grid{grid-template-columns:1fr 1fr;gap:12px}.tale-others .tale-card h3{font-size:15px}.tale-others .tale-card-body{padding:10px 10px 12px}.tale-hero{padding:0 20px}.tale-hero img{border-radius:16px}}
 .tales-videos-list{margin:8px 0 12px;padding:0}.tales-videos-list .tv-facade{max-height:420px}

@@ -103,7 +103,7 @@
   // ── Покупка за ПЕРЕДОПЛАТОЮ (LiqPay): GA4 purchase + конверсія Google Ads лише після СЕРВЕРНОГО підтвердження оплати (21.10.2026, SEO/власник) ──
   // thanks.html питає api/order/paid?o=<номер>: {paid:true,value,currency,items} лише для оплаченого (колбек LiqPay) не-тестового не-скасованого передплатного замовлення; сума = реально списана.
   // Одноразово: прапорець у sessionStorage (pt_purchase_sent) І у localStorage (pt_purchase_done — друга вкладка/повторний вхід); ставиться ДО відправки подій. Неоплачене/скасоване — нічого не шлемо.
-  var PAID_POLL_TRIES=10, PAID_POLL_MS=3000;     // колбек LiqPay може прийти через кілька секунд після повернення покупця
+  var PAID_POLL_FAST=10, PAID_POLL_FAST_MS=3000, PAID_POLL_SLOW=15, PAID_POLL_SLOW_MS=10000;     // колбек LiqPay: перші 30 с кожні 3 с, далі ще ~2,5 хв кожні 10 с (≈3 хв); 20.12.2026: 2 оплачені замовлення (13.12, 18.12) не дали purchase — 30 с було мало, колбек міг прийти пізніше
   function purchaseDone(o){
     try{ if(sessionStorage.getItem("pt_purchase_sent")===o){ return true; } }catch(e){}
     try{ return (JSON.parse(localStorage.getItem("pt_purchase_done")||"[]")||[]).indexOf(o)>=0; }catch(e){ return false; }
@@ -117,7 +117,7 @@
   }
   function pollPaid(o){
     var tries=0;
-    function again(){ if(++tries<PAID_POLL_TRIES){ setTimeout(check, PAID_POLL_MS); } }
+    function again(){ tries++; if(tries<PAID_POLL_FAST){ setTimeout(check, PAID_POLL_FAST_MS); } else if(tries<PAID_POLL_FAST+PAID_POLL_SLOW){ setTimeout(check, PAID_POLL_SLOW_MS); } }
     function check(){
       if(purchaseDone(o)){ return; }
       var p; try{ p=fetch("api/order/paid?o="+encodeURIComponent(o), {cache:"no-store", credentials:"omit"}); }catch(e){ return; }

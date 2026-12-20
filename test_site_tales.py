@@ -227,5 +227,10 @@ if real_v.exists():
     chk("реальний plutus_videos.json: усі Shorts проходять завантажувач (без тихих втрат), канал і TikTok задано; у казках нема застарілого поля short", len(_rv) == len(_rawv["shorts"]) >= 3 and _rm.get("channel") and _rm.get("tiktok") == bs.TIKTOK_URL
         and not any("short" in e for e in real.values()))
 
+_np = bs._tales_paras("— Я буду поруч, — сказав Плутус. Він і я в лісі.\n\nВ лісі жив заєць — маленький.")
+chk("книжкова типографіка: однолітерні слова й тире не відриваються від сусіднього слова (nbsp)",
+    "—\u00a0Я\u00a0буду" in _np and "\u00a0— сказав" in _np and "Він і\u00a0я\u00a0в\u00a0лісі" in _np and "<p>В\u00a0лісі" in _np and "заєць\u00a0— маленький" in _np)
+chk("типографіка не чіпає слів, що містять однолітерні склади", "Плутус" in _np and "\u00a0лутус" not in _np)
+
 print("\n" + ("ALL OK" if not F else f"FAIL: {len(F)}"))
 sys.exit(1 if F else 0)

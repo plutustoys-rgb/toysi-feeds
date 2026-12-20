@@ -486,6 +486,8 @@ def footer():
         _fl.insert(2 if GIFT_BUILT else 1, (BRAND_HUB_FILE, "Бренди"))
     if COLORING_BUILT:   # безкоштовні розмальовки з Плутусом (SEO 18.11): посилання лише коли хаб справді побудовано
         _fl.insert(1, (COLORING_HUB_FILE, "Розмальовки для друку"))
+    if TALES_BUILT:   # «Казки Плутуса» (SEO 20.12): посилання лише коли хаб справді побудовано
+        _fl.insert(1, (TALES_HUB_FILE, "Казки Плутуса"))
     nav = " · ".join(f'<a href="{u}">{esc(t)}</a>' for u, t in _fl)
     return (
       '<footer class="foot">'
@@ -1880,6 +1882,8 @@ def build():
         except Exception:  # noqa: BLE001 — алерт best-effort
             pass
     COLORING_BUILT[:] = [(s, h) for s, h, _sheets, _t in _coloring_plan]
+    _tales, _tales_hub = _load_tales()   # «Казки Плутуса» (SEO 20.12): список ДО запису сторінок, щоб підвал і розмальовки знали про хаб
+    TALES_BUILT[:] = [(s, e["h1"]) for s, e in _tales.items()]
     n = 0
     # 1) картки товарів
     # Внутрішня перелінковка (SEO 12.10.2026): «Схожі товари» = до 6 товарів В НАЯВНОСТІ з тієї ж категорії, найближчих за ціною (індекс по категорії + bisect, не O(n²)); «Уцінка» — без блоку.
@@ -1916,7 +1920,7 @@ def build():
     WINTER_LINKS[:] = [(f"category-{cat_slug[c]}.html", (_CATEGORY_SEO.get(cat_slug[c]) or {}).get("h1") or c) for c in WINTER_CATEGORIES if c in cat_list and cats.get(c) and not category_hidden(c)]   # SEO 18.11: блок «Новорічне для дому» (лише існуючі непорожні категорії)
     _porady_ok = {product_file(p["id"]) for p in prods} | set(paged) | {f"{s_}.html" for s_, _h, _lb in GIFT_BUILT} | {f"{s_}.html" for s_ in _porady} | {"catalog.html", GIFT_HUB_FILE}   # куди стаття може вести (ця збірка їх записала)
     PORADY_LINKS_DROPPED[:] = []
-    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan)
+    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan) + write_tales(_tales, _tales_hub, link_ok=(_porady_ok - (set() if GIFT_BUILT else {GIFT_HUB_FILE})) | {f"{s_}.html" for s_, _h in COLORING_BUILT} | {f"{s_}.html" for s_, _h in BRAND_BUILT} | {f"{s_}.html" for s_, _h, _par in SELECTION_BUILT})
     if PORADY_LINKS_DROPPED:
         print(f"⚠️ статті-поради: посилання на відсутні сторінки (лишено лише анкор): {sorted(set(PORADY_LINKS_DROPPED))}", file=sys.stderr)
     # 5) кошик + checkout + сторінка подяки
@@ -1964,6 +1968,12 @@ def build():
             except OSError:
                 pass
         elif (fn in GIFT_PAGE_FILES or fn in PORADY_FILES or fn in BRAND_PAGE_FILES or fn in COLORING_PAGE_FILES or fn in SELECTION_PAGE_FILES) and fn not in _gift_files:   # сторінка подарунків, якої ця збірка не будує (мало товарів/нема тексту), не лишається живою
+            try:
+                os.remove(os.path.join(OUT, fn))
+                removed += 1
+            except OSError:
+                pass
+        elif (fn == TALES_HUB_FILE or (fn.startswith("kazka-") and fn.endswith(".html"))) and fn not in _gift_files:   # «Казки Плутуса» (SEO 20.12): казка/хаб, яких ця збірка не будує (прибрано з tales.json, не пройшла перевірку)
             try:
                 os.remove(os.path.join(OUT, fn))
                 removed += 1
@@ -5839,6 +5849,154 @@ def write_porady(porady, link_ok=None):
     return written
 
 
+# ── «Казки Плутуса» (SEO 20.12.2026, TALES1; рішення власника «Так, запускай») ────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Розділ: хаб /kazky-plutusa.html (список із короткою анотацією) + сторінка на казку /kazka-<slug>.html (індексуються; Article + BreadcrumbList; sitemap; llms.txt; посилання з підвалу й з розмальовок).
+# Тексти пише Копірайтер у site/tales.json: {"kazka-<slug>": {"n", "title", "h1", "description", "age", "minutes", "text", "questions": [..], "link": {"url", "anchor"}, "published"?}, "_hub": {"title", "h1", "description", "intro"}?}.
+# Нема файлу чи казок — розділу немає (жодних посилань у підвалі/розмальовках). Некоректну казку пропускаємо ГОЛОСНО. Зміст (грошові слова, Миколай, 18+) перевіряє test_site_tales.py, а не збірка.
+TALES_FILE = os.path.join(OUT, "tales.json")
+TALES_HUB_FILE = "kazky-plutusa.html"
+TALES_SLUG_RX = re.compile(r"kazka-[a-z0-9]+(?:-[a-z0-9]+)*")
+TALES_MIN_WORDS, TALES_MAX_WORDS = 150, 1500   # SEO просить 400–700; нижня межа збірки — лише захист від обрізаного/порожнього тексту
+TALES_Q_MIN, TALES_Q_MAX = 1, 5
+TALES_LAUNCH_DATE = "2026-12-20"   # datePublished, якщо в казці нема published (дата не має мінятися від збірки до збірки)
+TALES_HUB_DEFAULT = {"title": "Казки Плутуса — короткі казки для дітей", "h1": "Казки Плутуса",
+                     "description": "Короткі казки про Плутуса для читання вголос: вік і час читання зазначено біля кожної, після казки — питання до дитини.",
+                     "intro": "Казки про Плутуса — короткі історії для читання вголос. Біля кожної казки вказано вік і час читання, а після тексту є кілька питань, які можна обговорити з дитиною."}
+TALES_BUILT = []   # [(slug, h1)] казок, збудованих у цій збірці (підвал, розмальовки й хаб читають)
+_TALES_DATE_RX = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _tales_date_ok(s):
+    """РРРР-ММ-ДД і справжня календарна дата (для datePublished у Article)."""
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return bool(_TALES_DATE_RX.fullmatch(s))
+
+
+def _tales_words(text):
+    return len(re.findall(r"[\w'’ʼ-]+", text, re.U))
+
+
+def _load_tales(path=None):
+    """site/tales.json → ({slug: {h1, title, description, age, minutes, text, questions, link, published}}, hub). Порядок — за полем n, далі за порядком у файлі.
+    Кривий запис пропускаємо ГОЛОСНО; хаб без _hub — типовий текст. Немає файлу — ({}, hub): розділ не будується."""
+    path = path or TALES_FILE
+    hub = dict(TALES_HUB_DEFAULT)
+    if not os.path.exists(path):
+        return {}, hub
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as e:
+        print(f"[build] ⚠ tales.json не читається ({e}) — «Казки Плутуса» не будуються", file=sys.stderr)
+        return {}, hub
+    if not isinstance(raw, dict):
+        print("[build] ⚠ tales.json: корінь не об'єкт {slug: {…}} — «Казки Плутуса» не будуються", file=sys.stderr)
+        return {}, hub
+    _h = raw.get("_hub")
+    if isinstance(_h, dict):
+        for k in ("title", "h1", "description", "intro"):
+            if isinstance(_h.get(k), str) and _h[k].strip() and "<" not in _h[k] and ">" not in _h[k]:
+                hub[k] = _h[k].strip()
+    out, seen_h1 = [], set()
+    for pos, (slug, v) in enumerate(raw.items()):
+        if slug.startswith("_"):
+            continue
+        why = None
+        if not TALES_SLUG_RX.fullmatch(slug) or not isinstance(v, dict):
+            why = "slug має бути kazka-<латиниця-цифри-дефіси> і запис — об'єктом"
+        else:
+            s = lambda k: v[k].strip() if isinstance(v.get(k), str) else ""
+            h1, title, desc, age, text = s("h1"), s("title"), s("description"), s("age"), s("text")
+            mins = v.get("minutes")
+            qs = [q.strip() for q in v.get("questions", []) if isinstance(q, str) and q.strip()] if isinstance(v.get("questions"), list) else []
+            pub = s("published") or TALES_LAUNCH_DATE
+            if not (h1 and title and desc and age):
+                why = "потрібні h1, title, description, age"
+            elif not (isinstance(mins, int) and not isinstance(mins, bool) and 1 <= mins <= 30):
+                why = "minutes — ціле 1…30"
+            elif not _tales_date_ok(pub):
+                why = "published — РРРР-ММ-ДД"
+            elif not (TALES_MIN_WORDS <= _tales_words(text) <= TALES_MAX_WORDS):
+                why = f"text: {_tales_words(text)} слів (потрібно {TALES_MIN_WORDS}–{TALES_MAX_WORDS})"
+            elif not (TALES_Q_MIN <= len(qs) <= TALES_Q_MAX):
+                why = f"questions: {len(qs)} (потрібно {TALES_Q_MIN}–{TALES_Q_MAX})"
+            elif any("<" in x or ">" in x for x in (h1, title, desc, age, text, *qs)):
+                why = "кутові дужки в тексті"
+            elif h1 in seen_h1:
+                why = "дубль h1"
+        if why:
+            print(f"[build] ⚠ tales.json[{slug}]: {why} — казку пропущено", file=sys.stderr)
+            continue
+        if len(title) > TITLE_MAX:
+            print(f"[build] ⚠ tales.json[{slug}]: title {len(title)} > {TITLE_MAX} зн. — у видачі обріжеться", file=sys.stderr)
+        lk = v.get("link")
+        link = None
+        if isinstance(lk, dict) and isinstance(lk.get("url"), str) and isinstance(lk.get("anchor"), str):
+            u, an = lk["url"].strip(), lk["anchor"].strip()
+            if u.startswith(SITE_URL + "/"):   # Копірайтер дає повну адресу (curl-перевірену) — зберігаємо лише файл
+                u = u[len(SITE_URL) + 1:]
+            if re.fullmatch(r"[a-z0-9][a-z0-9-]*\.html", u) and an and len(an) <= 90 and "<" not in an and ">" not in an:
+                link = {"url": u, "anchor": an}
+        n = v.get("n")
+        seen_h1.add(h1)
+        out.append(((n if isinstance(n, int) and not isinstance(n, bool) else 10 ** 6), pos, slug,
+                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "published": pub}))
+    out.sort(key=lambda x: (x[0], x[1]))
+    return {slug: e for _n, _p, slug, e in out}, hub
+
+
+def _tales_paras(text):
+    return "".join("<p>" + esc(x.strip()).replace("\n", "<br>") + "</p>" for x in re.split(r"\n\s*\n", text.strip()) if x.strip())
+
+
+def _tales_meta(e):
+    return f'Вік: {esc(e["age"])} · Час читання: ≈ {e["minutes"]} хв'
+
+
+def write_tales(tales, hub, link_ok=None):
+    """Хаб «Казки Плутуса» і сторінки казок; повертає [(файл, пріоритет, частота)] для sitemap. Посилання в кінці казки — лише на збудовану сторінку (інакше відкидаємо ГОЛОСНО)."""
+    TALES_BUILT[:] = [(s, e["h1"]) for s, e in tales.items()]
+    if not tales:
+        return []
+    written = []
+    hub_trail = [("Головна", "index.html"), (hub["h1"], None)]
+    rozm = f'<a href="{COLORING_HUB_FILE}">Безкоштовні розмальовки з Плутусом</a>' if COLORING_BUILT else ""
+    for slug, e in tales.items():
+        fname = f"{slug}.html"
+        trail = [("Головна", "index.html"), (hub["h1"], TALES_HUB_FILE), (e["h1"], None)]
+        others = [(s_, t_) for s_, t_ in TALES_BUILT if s_ != slug]
+        lk = e["link"]
+        if lk and link_ok is not None and lk["url"] not in link_ok:
+            print(f"[build] ⚠ tales.json[{slug}]: link {lk['url']} не збудовано в цій збірці — посилання відкинуто", file=sys.stderr)
+            lk = None
+        q_html = ('<section class="porady-sec"><h2>Питання до дитини</h2><ol>' + "".join(f"<li>{esc(q)}</li>" for q in e["questions"]) + "</ol></section>")
+        link_html = f'<p class="tale-more"><a href="{esc(lk["url"])}">{esc(lk["anchor"])}</a></p>' if lk else ""
+        other_html = ('<nav class="gift-links" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in others) + "</ul></nav>") if others else ""
+        foot_html = f'<nav class="gift-links" aria-label="Розділи"><p><a href="{TALES_HUB_FILE}">Усі казки Плутуса</a>' + (f" · {rozm}" if rozm else "") + ' · <a href="catalog.html">Увесь каталог</a></p></nav>'
+        body = (crumbs_html(trail) + f'<article class="porady tale"><h1 class="page">{esc(e["h1"])}</h1><p class="porady-by">{_tales_meta(e)}</p>'
+                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{link_html}</article>{other_html}{foot_html}')
+        head = breadcrumb_ld(trail)
+        head += _ld_script({"@context": "https://schema.org", "@type": "Article", "headline": e["h1"], "inLanguage": "uk", "datePublished": e["published"], "dateModified": e["published"],
+                            "author": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
+                            "publisher": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
+                            "mainEntityOfPage": f"{SITE_URL}/{fname}", "description": e["description"], "image": OG_IMAGE, "articleSection": hub["h1"],
+                            "timeRequired": f"PT{e['minutes']}M", "wordCount": _tales_words(e["text"])})
+        _write(fname, page(e["h1"], body, extra_head=head, description=e["description"], canonical=fname, og_image=OG_IMAGE, og_type="article", title_full=e["title"]))
+        written.append((fname, "0.6", "monthly"))
+    cards = "".join(f'<section class="porady-sec"><h2><a href="{s}.html">{esc(e["h1"])}</a></h2><p class="porady-by">{_tales_meta(e)}</p><p>{esc(e["description"])}</p></section>' for s, e in tales.items())
+    hub_body = (crumbs_html(hub_trail) + f'<h1 class="page">{esc(hub["h1"])}</h1><div class="gift-intro">{_tales_paras(hub["intro"])}</div>{cards}'
+                + '<nav class="gift-links" aria-label="Розділи"><p>' + (f"{rozm} · " if rozm else "") + '<a href="catalog.html">Увесь каталог</a></p></nav>')
+    head = breadcrumb_ld(hub_trail) + _ld_script({"@context": "https://schema.org", "@type": "CollectionPage", "name": hub["h1"], "inLanguage": "uk", "description": hub["description"],
+                                                  "url": f"{SITE_URL}/{TALES_HUB_FILE}",
+                                                  "mainEntity": {"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": e["h1"], "url": f"{SITE_URL}/{s}.html"} for i, (s, e) in enumerate(tales.items())]}})
+    _write(TALES_HUB_FILE, page(hub["h1"], hub_body, extra_head=head, description=hub["description"], canonical=TALES_HUB_FILE, og_image=OG_IMAGE, title_full=hub["title"]))
+    written.append((TALES_HUB_FILE, "0.7", "weekly"))
+    return written
+
+
 # ── Сторінки брендів (SEO 17.11.2026, ТЗ «сторінки брендів KIDDISVIT», рішення власника «Так, усе») ────────────────────────────────────────────────────────────────────────────────────
 # 6 сторінок брендів (/brend-<slug>.html) + 6 підсторінок Funko (за шляхом категорій KIDDISVIT) + хаб /brendy.html. Добірка РАХУЄТЬСЯ при кожній збірці по ВСЬОМУ каталогу (Toysi + RT + kv; у наявності; не тіні);
 # менше BRAND_MIN_ITEMS — сторінку не будуємо (голосне попередження). Вступ і питання-відповіді — site/brand_pages.json ({"<slug>": {"h1", "intro", "faq": [{"q","a"}]}}, пише Копірайтер); без тексту сторінку не будуємо.
@@ -6258,6 +6416,7 @@ def write_coloring_pages(plan, prods):
             f'<div class="gift-intro coloring-wide">{_gift_paras(t["intro"])}</div>'
             f'<div class="coloring-grid">{figs}</div>' + (COLORING_TERMS_HTML if is_hub else "") + shop_html +
             f'<section class="gift-faq coloring-wide"><h2>Питання й відповіді</h2>{faq_html}</section>'
+            + (f'<p class="coloring-strip"><a href="{TALES_HUB_FILE}"><b>Казки Плутуса</b><span> — читати разом з дитиною</span></a></p>' if TALES_BUILT else '') +
             f'<nav class="gift-links" aria-label="Інші розмальовки">' + (f'<h2>Інші розмальовки</h2><ul>{links}</ul>' if links else '')
             + (f'<p><a href="{COLORING_HUB_FILE}">Усі безкоштовні розмальовки</a> · <a href="catalog.html">Увесь каталог</a></p>' if not is_hub else '<p><a href="catalog.html">Увесь каталог</a></p>')
             + f'<p class="coloring-yt"><a href="{_footer_utm(YOUTUBE_URL).replace("utm_medium=footer", "utm_medium=coloring")}" rel="noopener" target="_blank">Мультики про Плутуса — на YouTube</a></p>' + '</nav>'
@@ -7358,6 +7517,10 @@ def _llms_base_parts():
         lines = [f"- [{label}]({SITE_URL}/{f})" for f, label in items if os.path.exists(os.path.join(OUT, f))]
         if lines:
             parts += [f"## {title}", ""] + lines + [""]
+    _tl = [(TALES_HUB_FILE, "Казки Плутуса: короткі казки для читання вголос")] + [(f"{s}.html", h) for s, h in TALES_BUILT]   # SEO 20.12: розділ «Казки Плутуса» (список збірки; лише збудовані файли)
+    _tl = [f"- [{label}]({SITE_URL}/{f})" for f, label in _tl if os.path.exists(os.path.join(OUT, f))]
+    if len(_tl) > 1:
+        parts += ["## Казки Плутуса", ""] + _tl + [""]
     return parts
 
 

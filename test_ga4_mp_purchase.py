@@ -302,6 +302,45 @@ sh = Sender()
 sweep(NOW + timedelta(hours=8), sh)
 sweep(NOW + timedelta(hours=9), sh)
 chk("замовлення, яке браузер уже підтвердив (HTTP), сервер не шле", not [1 for c_ in sh.calls if c_[0]["events"][0]["params"]["transaction_id"] == o_http])
+# збій запису мітки -> 503 (браузер перепитає), а не «шліть наосліп»
+o_503 = mk()
+good_path = api.DB_PATH
+api.DB_PATH = os.path.join(tempfile.mkdtemp(), "no_such_dir", "x.db")
+try:
+    get(o_503)
+    code503 = None
+except urllib.error.HTTPError as e:
+    code503 = e.code
+api.DB_PATH = good_path
+chk("HTTP: мітку записати не вдалося -> 503 (не paid:true без мітки), ga_browser_paid_at порожнє; після відновлення -> 200 paid:true", code503 == 503 and row(o_503)["ga_browser_paid_at"] is None and get(o_503)["paid"] is True)
+import inspect  # noqa: E402
+chk("_mark_browser_paid: короткий timeout=2 (не 90 с BUSY_TIMEOUT)", "timeout=2" in inspect.getsource(api._mark_browser_paid))
+# вікно SELECT->claim: під час відправки першого замовлення браузер встигає забрати друге
+o_a = mk()
+o_b = mk()
+sweep(NOW + timedelta(days=1), Sender())        # позначили обидва (перший прохід лише ставить ga_seen_confirmed_at)
+sent_b = []
+
+
+class Racer(Sender):
+    def __call__(self, body, secret, mid):
+        r_ = super().__call__(body, secret, mid)
+        tid = body["events"][0]["params"]["transaction_id"]
+        other = o_b if tid == o_a else o_a
+        if not sent_b:
+            sent_b.append(api._mark_browser_paid(other))       # браузер забирає ДРУГЕ замовлення, поки перше летить
+        return r_
+
+
+rc = Racer()
+sweep(NOW + timedelta(days=1, minutes=30), rc)
+ids_ = [c_[0]["events"][0]["params"]["transaction_id"] for c_ in rc.calls]
+chk("гонка SELECT->claim: коли браузер забрав друге замовлення під час відправки першого, сервер друге НЕ шле (умови claim)", sent_b == [True] and len(ids_) == 1 and ids_[0] in (o_a, o_b))
+# вичерпані спроби -> попередження в журналі
+errx = io.StringIO()
+with contextlib.redirect_stderr(errx):
+    stx = sweep(NOW + timedelta(hours=5), Sender())
+chk("вичерпані спроби (o_fail) -> лічильник exhausted і рядок-попередження в журналі", stx["exhausted"] >= 1 and "вичерпали" in errx.getvalue())
 srv.shutdown()
 
 # ── 5. build_body / config ──

@@ -868,9 +868,9 @@ def paid_purchase_payload_group(kids) -> dict:
     return {"paid": True, "currency": "UAH", "value": sum(x["value"] for x in parts), "items": [it for x in parts for it in x["items"]]}
 
 
-def _mark_browser_paid(oid: str) -> bool:
-    """Хто шле GA4 purchase для оплаченого замовлення: True = браузер (мітка ga_browser_paid_at поставлена зараз або була раніше), False = сервер уже відправив/захопив (ga_mp_sent_at) - браузер GA4 пропускає.
-    Рішення атомарне (один UPDATE з умовою ga_mp_sent_at IS NULL). Короткий timeout (2 с, а не 90 с): GET не має висіти на блокуванні запису; збій запису = браузер шле як раніше (повертаємо True)."""
+def _mark_browser_paid(oid: str):
+    """Хто шле GA4 purchase для оплаченого замовлення: True = браузер (мітка ga_browser_paid_at поставлена зараз або була раніше), False = сервер уже відправив/захопив (ga_mp_sent_at) - браузер GA4 пропускає,
+    None = мітку записати НЕ вдалося (збій/блокування БД) - відповідь 503, браузер перепитає. Рішення атомарне (один UPDATE з умовою ga_mp_sent_at IS NULL). Короткий timeout (2 с, а не 90 с): GET не має висіти на блокуванні запису."""
     try:
         import sqlite3
         conn = sqlite3.connect(DB_PATH, timeout=2)
@@ -886,7 +886,7 @@ def _mark_browser_paid(oid: str) -> bool:
             conn.close()
     except Exception as e:  # noqa: BLE001
         print(f"[site_order_api] ga_browser_paid_at не записано: {type(e).__name__}", file=sys.stderr)
-        return True
+        return None
 
 
 class RateLimiter:
@@ -1095,8 +1095,12 @@ class Handler(SimpleHTTPRequestHandler):
         if kids:
             return self._json(200, paid_purchase_payload_group(kids), no_store=True)
         payload = paid_purchase_payload(order)
-        if payload.get("paid") and not _mark_browser_paid(oid):
-            payload = dict(payload, server_reported=True)      # серверний GA4 purchase (ga4_mp_purchase) уже відправлено: браузер GA4 не шле (Meta/Ads шле як раніше)
+        if payload.get("paid"):
+            owner = _mark_browser_paid(oid)
+            if owner is None:
+                return self._json(503, {"error": "спробуйте ще раз"}, no_store=True)      # мітку не записано (блокування БД): браузер перепитає (pollPaid: !r.ok -> again) і не шле purchase "наосліп"; не вдасться за ~3 хв - сервер відправить сам
+            if owner is False:
+                payload = dict(payload, server_reported=True)      # серверний GA4 purchase (ga4_mp_purchase) уже відправлено: браузер GA4 не шле (Meta/Ads шле як раніше)
         return self._json(200, payload, no_store=True)
 
     def _handle_promo_quote(self):

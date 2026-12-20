@@ -178,8 +178,7 @@ chk("_load_videos: 5 коректних, за датою від нових; кр
 chk("нема файлу відео → порожньо", bs._load_videos(str(tmp / "no.json")) == ({}, []))
 bs.TALES_VIDEOS_FILE = str(tmp / "vids.json")
 _T3 = {k: dict(v) for k, v in TALES.items()}
-_T3["kazka-pro-kotyka"]["short"] = "vid00000002"
-_T3["kazka-pro-dobro"]["short"] = "vid77777777"   # такого Short нема у файлі
+_T3["kazka-pro-kotyka"]["multy"] = True
 (tmp / "tales.json").write_text(json.dumps(_T3, ensure_ascii=False), encoding="utf-8")
 err = build()
 hb = pg("kazky-plutusa.html")
@@ -190,8 +189,8 @@ chk("хаб: «Мульти з Плутусом» — рівно 3 останн�
     and 'href="https://www.youtube.com/@PlutusToys"' in hb)
 chk("хаб: VideoObject ×3 — name, description, thumbnailUrl (i.ytimg.com), uploadDate, duration PT12S, embedUrl", len(vo) == 3 and all(x["duration"] == "PT12S" and x["thumbnailUrl"].startswith("https://i.ytimg.com/vi/") and x["embedUrl"].startswith("https://www.youtube-nocookie.com/embed/") and x["uploadDate"].startswith("2026-12-") and x["description"] and x["name"] for x in vo))
 kk = pg("kazka-pro-kotyka.html")
-chk("казка з short: «Подивись мульт про Плутуса: <назва>» → youtube.com/shorts/<id>, rel=noopener; казка без short — рядка нема", '<b>Подивись мульт про Плутуса:</b> <a href="https://www.youtube.com/shorts/vid00000002" rel="noopener" target="_blank">Мульт 2</a>' in kk and "Подивись мульт" not in pg("kazka-pro-zaichyka.html"))
-chk("short, якого нема у plutus_videos.json: рядка нема + голосне попередження", "Подивись мульт" not in pg("kazka-pro-dobro.html") and "vid77777777" in err)
+chk("казка з multy: м'яке посилання «Мульти з Плутусом» → kazky-plutusa.html#multy (без назви й id окремого Short); казка без multy — рядка нема; на хабі є id=multy",
+    '<b>Подивись мульти про Плутуса:</b> <a href="kazky-plutusa.html#multy">Мульти з Плутусом</a>' in kk and "youtube.com/shorts" not in kk and "Подивись мульти" not in pg("kazka-pro-zaichyka.html") and 'id="multy"' in hb)
 home = pg("index.html")
 chk("A5: sameAs головної містить TikTok", bs.TIKTOK_URL == "https://www.tiktok.com/@plutustoys.ua" and "https://www.tiktok.com/@plutustoys.ua" in home)
 bs.TALES_VIDEOS_FILE = str(tmp / "no_vids.json")
@@ -223,8 +222,8 @@ real_v = SITE / "plutus_videos.json"
 if real_v.exists():
     _rm, _rv = bs._load_videos(str(real_v))
     _rawv = json.loads(real_v.read_text(encoding="utf-8"))
-    chk("реальний plutus_videos.json: усі Shorts проходять завантажувач (без тихих втрат), канал і TikTok задано; short-и казок є у файлі", len(_rv) == len(_rawv["shorts"]) >= 3 and _rm.get("channel") and _rm.get("tiktok") == bs.TIKTOK_URL
-        and all(e.get("short") in {v["id"] for v in _rv} for e in real.values() if e.get("short")))
+    chk("реальний plutus_videos.json: усі Shorts проходять завантажувач (без тихих втрат), канал і TikTok задано; у казках нема застарілого поля short", len(_rv) == len(_rawv["shorts"]) >= 3 and _rm.get("channel") and _rm.get("tiktok") == bs.TIKTOK_URL
+        and not any("short" in e for e in real.values()))
 
 print("\n" + ("ALL OK" if not F else f"FAIL: {len(F)}"))
 sys.exit(1 if F else 0)

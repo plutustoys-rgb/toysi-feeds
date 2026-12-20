@@ -35,5 +35,24 @@ f2 = d / "order_swapped.jsonl"      # void ПЕРЕД оригіналом: бе
 f2.write_text(json.dumps({"type": "reversal_void", "order_id": "A", "platform": "prom", "revenue": 100}) + "\n" + json.dumps({"order_id": "A", "platform": "prom", "revenue": 100}) + "\n", encoding="utf-8")
 dr.KODV_LEDGER_FILE = f2
 check("_find_kodv_ledger_entry пропускає reversal_void і знаходить оригінал", dr._find_kodv_ledger_entry("A", "prom").get("type") is None)
+
+# файл БЕЗ фінального \n: перший доданий рядок не має склеїтись з останнім наявним
+f3 = d / "no_final_nl.jsonl"
+f3.write_text(json.dumps(rows[0]) + "\n" + json.dumps(rows[1]), encoding="utf-8")
+kv.main(["--file", str(f3), "--apply"])
+ls3 = [l for l in f3.read_text(encoding="utf-8").split("\n") if l.strip()]
+ok3 = len(ls3) == 3
+try:
+    [json.loads(l) for l in ls3]
+except ValueError:
+    ok3 = False
+check("файл без фінального \\n: 3 валідні JSON-рядки, нічого не склеїлось", ok3)
+# два сторно expired одного замовлення в ОДИН день: два різні void
+f4 = d / "same_day.jsonl"
+r2 = dict(rows[1])
+f4.write_text("".join(json.dumps(r) + "\n" for r in (rows[0], rows[1], r2)), encoding="utf-8")
+kv.main(["--file", str(f4), "--apply"])
+v4 = [json.loads(l) for l in f4.read_text(encoding="utf-8").splitlines() if '"reversal_void"' in l]
+check("два сторно в один день → два void з різними ключами", len(v4) == 2 and v4[0]["voids"] != v4[1]["voids"])
 print("\nALL OK" if not FAILS else f"\n{len(FAILS)} FAIL")
 sys.exit(1 if FAILS else 0)

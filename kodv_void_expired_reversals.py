@@ -39,16 +39,19 @@ def _key(e: dict) -> str:
 def build_voids(entries: list, today: str) -> list:
     already = {e.get("voids") for e in entries if e.get("type") == "reversal_void"}
     voids = []
+    seen = {}
     for e in entries:
         if e.get("type") != "reversal" or e.get("reason") != "expired":
             continue
-        k = _key(e)
+        base = _key(e)
+        seen[base] = seen.get(base, 0) + 1
+        k = base if seen[base] == 1 else f"{base}#{seen[base]}"      # два сторно одного замовлення в один день — різні ключі
         if k in already:
             continue
         already.add(k)
         rev = -float(e.get("revenue") or 0)
         voids.append({
-            "date": today, "type": "reversal_void", "voids": k, "order_id": e.get("order_id"), "platform": e.get("platform"),
+            "date": today, "type": "reversal_void", "voids": k, "order_id": e.get("order_id"), "platform": e.get("platform"), "product": e.get("product", ""), "reversal_date": e.get("date"),
             "amount": round(rev, 2), "revenue": round(rev, 2),
             "graph6_cogs": round(-float(e.get("graph6_cogs") or 0), 2),
             "graph9_commission": round(-float(e.get("graph9_commission") or 0), 2),
@@ -73,7 +76,15 @@ def main(argv=None) -> int:
         return 0
     bak = path.with_name(path.name + ".bak_void_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
     shutil.copy2(path, bak)
-    with path.open("a", encoding="utf-8") as f:
+    with path.open("rb") as rf:
+        rf.seek(0, 2)
+        ends_nl = rf.tell() == 0
+        if not ends_nl:
+            rf.seek(-1, 2)
+            ends_nl = rf.read(1) == b"\n"
+    with path.open("a", encoding="utf-8", newline="") as f:
+        if not ends_nl:
+            f.write("\n")          # файл без фінального \n: інакше перший доданий рядок склеїться з останнім наявним і пошкодить обидва
         f.write("".join(json.dumps(v, ensure_ascii=False) + "\n" for v in voids))
     print(f"дописано {len(voids)} рядків; резервна копія {bak.name}")
     return 0

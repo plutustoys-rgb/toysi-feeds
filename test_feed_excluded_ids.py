@@ -47,5 +47,17 @@ cat3 = {"289264": item("289264", t289264), "289265": item("289265", "Насті�
 items3, st3 = gg.build_feed_items(cat3, {}, {}, {}, None, None)
 chk("289264 виключено з фідів (Google/Meta/Bing), сусідній 289265 лишився, excluded_product = 1", {i["pid"] for i in items3} == {"289265"} and st3.get("excluded_product") == 1)
 
+# 184875 «Африканський лофт» і 240421 «Вино кохання»: Pinterest 11.12 обмежив як «матеріали для дорослих» (оголене тіло на картині, у назві мітки нема)
+cat4 = {"184875": item("184875", 'Оптифрост Картина за номерами "Африканський лофт" 40х50 см'), "240421": item("240421", 'Оптифрост Картина по номерах "Вино кохання" 40х50 см'),
+        "240422": item("240422", 'Оптифрост Картина за номерами "Лісова казка" 40х50 см')}
+items4, st4 = gg.build_feed_items(cat4, {}, {}, {}, None, None)
+chk("картини 184875 і 240421 виключено з фідів, сусідня 240422 лишилась, excluded_product = 2", {i["pid"] for i in items4} == {"240422"} and st4.get("excluded_product") == 2)
+# Pinterest бере відсів соц-постера, який читає ті самі FEED_EXCLUDED_PRODUCT_IDS
+import generate_pinterest_feed as gp
+from datetime import date
+_it = lambda sku, name: {"sku": sku, "name": name, "url": "https://x/y", "image": "https://x/i.jpg", "price": "300.00 UAH", "description": "", "brand": "", "condition": "new", "gpc": ""}
+rows = gp.build_rows([_it("184875", "Картина за номерами Африканський лофт"), _it("240421", "Картина по номерах Вино кохання"), _it("240422", "Картина за номерами Лісова казка")], today=date(2026, 12, 20))
+chk("Pinterest-фід: 184875 і 240421 не потрапляють, 240422 лишається", [r[0] for r in rows] == ["240422"])
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

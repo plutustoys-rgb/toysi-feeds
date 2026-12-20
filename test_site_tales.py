@@ -111,7 +111,7 @@ chk(f"збудовано хаб + 3 казки: {sorted(built)}", built == {"kaz
 chk("link на небудовану сторінку (category-masheni.html) відкинуто ГОЛОСНО, казка лишилась", "category-masheni.html" in err and "Подивитися машинки" not in pg("kazka-pro-zaichyka.html"))
 h = pg("kazka-pro-kotyka.html")
 chk("казка: H1, «Вік: 3–6 років · Час читання: ≈ 4 хв», 2 питання, м'яке посилання (catalog.html), абзаци й рядки вірша (<br>), без форм/кошика-кнопок",
-    '<h1 class="page">Казка про котика, що загубив клубок</h1>' in h and "Вік: 3–6 років · Час читання: ≈ 4 хв" in h and h.count("<li>Хто допоміг Плутусу?</li>") == 1 and "Питання до дитини" in h
+    '<h1 class="page tale-h1">Казка про котика, що загубив клубок</h1>' in h and "Вік: 3–6 років · Час читання: ≈ 4 хв" in h and h.count("<li>Хто допоміг Плутусу?</li>") == 1 and "Питання до дитини" in h
     and '<a href="catalog.html">Подивитися м&#x27;які іграшки</a>' in h.replace("&#39;", "&#x27;").replace("&apos;", "&#x27;") and "Другий абзац.<br>Рядок вірша." in h and "<form" not in h)
 chk("казка: canonical на себе, без noindex, title з файлу, description, og:type=article", '<link rel="canonical" href="https://plutustoys.com.ua/kazka-pro-kotyka.html">' in h and "noindex" not in h and "<title>Казка про котика — Казки Плутуса</title>" in h and 'content="article"' in h)
 ld = [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', h, re.S)]
@@ -125,7 +125,7 @@ hb = pg("kazky-plutusa.html")
 ldh = [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', hb, re.S)]
 cp = next((x for x in ldh if x.get("@type") == "CollectionPage"), {})
 chk("хаб: H1 «Казки Плутуса», 3 казки за порядком n з описами, вік/час, ItemList із 3 url, без noindex",
-    '<h1 class="page">Казки Плутуса</h1>' in hb and [m for m in re.findall(r'<h2><a href="(kazka-[^"]+)\.html">', hb)] == ["kazka-pro-zaichyka", "kazka-pro-kotyka", "kazka-pro-dobro"] and "Коротко про казку 2." in hb and "Вік: 3–6 років" in hb
+    '<h1 class="page">Казки Плутуса</h1>' in hb and [m for m in re.findall(r'<li class="tale-card"><a href="(kazka-[^"]+)\.html">', hb)] == ["kazka-pro-zaichyka", "kazka-pro-kotyka", "kazka-pro-dobro"] and "Коротко про казку 2." in hb and "Вік: 3–6 років" in hb
     and len(cp.get("mainEntity", {}).get("itemListElement", [])) == 3 and "noindex" not in hb)
 chk("підвал будь-якої сторінки має «Казки Плутуса» → хаб", 'href="kazky-plutusa.html">Казки Плутуса</a>' in pg("index.html") and 'href="kazky-plutusa.html">Казки Плутуса</a>' in h)
 sm = "".join(q.read_text(encoding="utf-8") for q in OUTD.glob("sitemap-*.xml"))
@@ -199,6 +199,20 @@ bs.TALES_VIDEOS_FILE = str(tmp / "no_vids.json")
 build()
 chk("без plutus_videos.json: блоку «Мульти з Плутусом» і VideoObject нема", "Мульти з Плутусом" not in pg("kazky-plutusa.html") and "VideoObject" not in pg("kazky-plutusa.html"))
 (tmp / "tales.json").write_text(json.dumps(TALES, ensure_ascii=False), encoding="utf-8")
+
+# ── (2г) ДИЗАЙН (власник 20.12): плитки з обкладинками 4:3 на хабі, велика шапка в казці, og:image = обкладинка; без файлу — заглушка з маскотом і казка без шапки ──
+chk("без обкладинок: хаб — сітка плиток із заглушкою (маскот), у казці шапки нема, og:image — загальний, «Інші казки» — плитки", 'class="tale-grid tale-grid-hub"' in hb and hb.count('class="tale-card"') == 3 and hb.count('class="tale-card-img ph"') == 3 and "tale-hero" not in h and 'class="tale-grid"' in h and h.count('class="tale-card"') == 2 and bs.OG_IMAGE in h)
+(OUTD / bs.TALES_IMG_DIR).mkdir(parents=True, exist_ok=True)
+(OUTD / bs.TALES_IMG_DIR / "kazka-pro-kotyka.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+build()
+h = pg("kazka-pro-kotyka.html")
+hb = pg("kazky-plutusa.html")
+chk("з обкладинкою: шапка 4:3 у казці (alt, width/height, fetchpriority), плитка на хабі з тією ж картинкою, у «Інших казках» інших казок, og:image і Article.image = обкладинка",
+    '<figure class="tale-hero"><img src="tales_img/kazka-pro-kotyka.jpg" alt="Ілюстрація до казки: Казка про котика, що загубив клубок" width="1280" height="960"' in h and 'fetchpriority="high"' in h
+    and 'content="https://plutustoys.com.ua/tales_img/kazka-pro-kotyka.jpg"' in h and '"image": "https://plutustoys.com.ua/tales_img/kazka-pro-kotyka.jpg"' in h.replace('\\/', '/')
+    and 'src="tales_img/kazka-pro-kotyka.jpg"' in hb and hb.count('class="tale-card-img ph"') == 2 and 'tales_img/kazka-pro-kotyka.jpg' in pg("kazka-pro-dobro.html") and "tale-hero" not in pg("kazka-pro-dobro.html"))
+(OUTD / bs.TALES_IMG_DIR / "kazka-pro-kotyka.jpg").unlink()
+build()
 
 # застаріла казка прибирається
 (tmp / "tales.json").write_text(json.dumps({k: v for k, v in TALES.items() if k != "kazka-pro-dobro"}, ensure_ascii=False), encoding="utf-8")

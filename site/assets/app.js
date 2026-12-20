@@ -1857,5 +1857,6 @@
     f.referrerPolicy = "strict-origin-when-cross-origin";
     f.setAttribute("allowfullscreen", "");
     b.parentNode.replaceChild(f, b);
+    f.focus();   // фокус клавіатури не губиться після заміни кнопки
   });
 })();

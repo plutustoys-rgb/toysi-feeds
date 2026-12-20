@@ -23,8 +23,10 @@
       var ck = String(document.cookie || ""), m;
       m = /(?:^|;\s*)_ga=GA\d\.\d\.(\d{6,12})\.(\d{6,12})(?:;|$)/.exec(ck);
       if(m){ out.ga_cid = m[1] + "." + m[2]; }
-      m = /(?:^|;\s*)_ga_[A-Z0-9]+=GS1\.\d\.(\d{9,11})\./.exec(ck) || /(?:^|;\s*)_ga_[A-Z0-9]+=GS2\.\d\.s(\d{9,11})\$/.exec(ck);
-      if(m){ out.ga_sid = m[1]; }
+      var gid = ""; try{ gid = String((window.PT_ANALYTICS || {}).ga4 || "").replace(/^G-/, ""); }catch(e0){}
+      if(!/^[A-Z0-9]+$/.test(gid)){ gid = "[A-Z0-9]+"; }      // cookie сесії саме нашого потоку (_ga_<ID>), а не першого-ліпшого _ga_*
+      m = new RegExp("(?:^|;\\s*)_ga_" + gid + "=(?:GS1\\.\\d\\.(\\d{9,11})\\.|GS2\\.\\d\\.s(\\d{9,11})\\$)").exec(ck);
+      if(m){ out.ga_sid = m[1] || m[2]; }
     }catch(e){}
     return out;
   }
@@ -112,7 +114,8 @@
       var cfg=window.PT_ANALYTICS||{};
       var ga=items.map(function(i){ var o={item_id:String(i.id), item_name:i.name, price:+i.price, quantity:i.qty||1}; if(i.list){ o.item_list_name=i.list; } return o; });
       var gp={currency:"UAH", value:+value, items:ga}; for(var k in (extra||{})){ gp[k]=extra[k]; }
-      if(cfg.ga4 && window.gtag){ window.gtag("event", name, gp); }
+      var noGa=!!gp.__noga; delete gp.__noga;      // server_reported: purchase у GA4 уже відправив сервер (Measurement Protocol) - GA4 пропускаємо, Meta шлемо як раніше
+      if(cfg.ga4 && window.gtag && !noGa){ window.gtag("event", name, gp); }
       if(cfg.fb && window.fbq && FB_EVENT[name]){
         var fp={content_type:"product", content_ids:items.map(function(i){ return String(i.id); }), currency:"UAH", value:+value,
                 contents:items.map(function(i){ return {id:String(i.id), quantity:i.qty||1}; }), num_items:items.reduce(function(s,i){ return s+(i.qty||1); },0)};
@@ -147,7 +150,7 @@
           if(purchaseDone(o)){ return; }
           markPurchaseDone(o);
           var its=j.items.map(function(i){ return {id:i.id, name:i.name, price:+i.price, qty:+i.qty||1}; });
-          track("purchase", its, +j.value, {transaction_id:o});
+          track("purchase", its, +j.value, j.server_reported===true ? {transaction_id:o, __noga:true} : {transaction_id:o});
           adsConversion(+j.value, o);
           return;
         }

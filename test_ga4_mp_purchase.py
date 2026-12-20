@@ -50,19 +50,49 @@ app = (HERE / "site" / "assets" / "app.js").read_text(encoding="utf-8")
 m = re.search(r"/\* GA-IDS-BEGIN \*/(.*?)/\* GA-IDS-END \*/", app, re.S)
 chk("блок GA-IDS-BEGIN…GA-IDS-END є в app.js", bool(m))
 chk("checkout шле attrWithGa() у payload.attribution", "var attr=attrWithGa(); if(attr){ payload.attribution=attr; }" in app)
+chk("app.js: server_reported -> purchase без GA4 (__noga), Meta/Ads як раніше", 'j.server_reported===true ? {transaction_id:o, __noga:true}' in app and "delete gp.__noga" in app and "adsConversion(+j.value, o);" in app)
+mt = re.search(r"  function track\(name, items, value, extra\)\{.*?\n  \}\n", app, re.S)
+chk("функція track() знайдена в app.js", bool(mt))
+if mt:
+    TRACK_H = r"""
+const FB_EVENT = {purchase: "Purchase"};
+function run(extra){
+  const calls = {ga: [], fb: []};
+  const window = { PT_ANALYTICS: {ga4: "G-X", fb: "1"}, gtag: (...a) => calls.ga.push(a), fbq: (...a) => calls.fb.push(a) };
+  const f = new Function("window", "FB_EVENT", TRACK + "; track('purchase', [{id:'100', name:'n', price:250, qty:2}], 500, " + JSON.stringify(extra) + ");");
+  f(window, FB_EVENT);
+  return {ga: calls.ga, fb: calls.fb.length};
+}
+console.log(JSON.stringify({normal: run({transaction_id: "T1"}), reported: run({transaction_id: "T1", __noga: true})}));
+"""
+    with tempfile.TemporaryDirectory() as td:
+        sc = Path(td) / "t.js"
+        sc.write_text("const TRACK = " + json.dumps(mt.group(0)) + ";\n" + TRACK_H, encoding="utf-8")
+        rr = subprocess.run(["node", str(sc)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    try:
+        oo = json.loads(rr.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001
+        oo = {}
+        print(rr.stdout, rr.stderr)
+    chk("track(): звичайно -> GA4 purchase з transaction_id + Meta", len(oo.get("normal", {}).get("ga", [])) == 1 and oo["normal"]["ga"][0][2].get("transaction_id") == "T1" and oo["normal"]["fb"] == 1)
+    chk("track(): __noga (server_reported) -> GA4 НЕ шлеться, Meta шлеться, службовий ключ у GA4 не потрапляє", oo.get("reported", {}).get("ga") == [] and oo.get("reported", {}).get("fb") == 1)
+chk("пауза GRACE_MIN зафіксована: 10 хв", mp.GRACE_MIN == 10 and mp.MAX_TRIES == 5 and mp.LOOKBACK_DAYS == 3)
 HARNESS = r"""
-function run(cookie, stored){
+function run(cookie, stored, win){
   const doc = { cookie: cookie };
-  const f = new Function("document", "attrRead", BLOCK + "; return attrWithGa();");
-  return f(doc, () => stored);
+  const f = new Function("document", "attrRead", "window", BLOCK + "; return attrWithGa();");
+  return f(doc, () => stored, win === undefined ? { PT_ANALYTICS: { ga4: "G-WXC4TYX0VF" } } : win);
 }
 const out = {
   both: run("a=1; _ga=GA1.1.1234567890.1734000000; _ga_WXC4TYX0VF=GS1.1.1734000111.3.1.1734000222.0.0.0; b=2", null),
-  gs2: run("_ga=GA1.2.111111.222222; _ga_ABC123=GS2.1.s1734000333$o1$g1$t1734000444$j0$l0$h0", {landing: "/p.html", gclid: "G1"}),
+  gs2: run("_ga=GA1.2.111111.222222; _ga_WXC4TYX0VF=GS2.1.s1734000333$o1$g1$t1734000444$j0$l0$h0", {landing: "/p.html", gclid: "G1"}),
   none: run("x=1; _gat=1", null),
   noneWithStored: run("x=1", {landing: "/p.html"}),
   bad: run("_ga=GA1.1.abc.def; _ga_X=GS1.1.zz.1", null),
-  frag: run("my_ga=GA1.1.1234567890.1734000000", null)
+  frag: run("my_ga=GA1.1.1234567890.1734000000", null),
+  twoStreams: run("_ga=GA1.1.1234567890.1734000000; _ga_AAAAAA=GS1.1.1700000001.1.1.1.0.0.0; _ga_WXC4TYX0VF=GS2.1.s1734000999$o2$g1", null),
+  otherOnly: run("_ga=GA1.1.1234567890.1734000000; _ga_AAAAAA=GS1.1.1700000001.1.1.1.0.0.0", null),
+  noWindow: run("_ga=GA1.1.1234567890.1734000000; _ga_AAAAAA=GS1.1.1700000001.1.1.1.0.0.0", null, {})
 };
 console.log(JSON.stringify(out));
 """
@@ -82,6 +112,9 @@ if m:
     chk("нема cookie _ga, але є збережені мітки -> лише вони", o.get("noneWithStored") == {"landing": "/p.html"})
     chk("сміття замість цифр у cookie -> ігнорується", o.get("bad") is None)
     chk("чужий cookie, що закінчується на _ga (my_ga=...), не береться", o.get("frag") is None)
+    chk("cookie сесії береться саме потоку сайту (_ga_<ID з PT_ANALYTICS>), а не першого-ліпшого _ga_*", o.get("twoStreams") == {"ga_cid": "1234567890.1734000000", "ga_sid": "1734000999"})
+    chk("є лише cookie чужого потоку -> sid не шлемо (cid лишається)", o.get("otherOnly") == {"ga_cid": "1234567890.1734000000"})
+    chk("PT_ANALYTICS нема (window без налаштувань) -> запасний варіант: перший _ga_*", o.get("noWindow") == {"ga_cid": "1234567890.1734000000", "ga_sid": "1700000001"})
 chk("ga_cid/ga_sid НЕ пишуться в localStorage (не first-touch): блок GA-IDS не викликає setItem", m is not None and "setItem" not in m.group(1))
 
 # ── 3. БД і sweep ──
@@ -175,7 +208,7 @@ dumped = json.dumps(body, ensure_ascii=False)
 chk("тіло без ПІБ/телефону/email/адреси", all(x not in dumped for x in ("Секретне", "380671112233", "secret@e.com", "Відділення", "Київ")))
 chk("секрет передано окремим аргументом, у тілі його нема", sw.calls[0][1] == "SECRET-VALUE-XYZ" and "SECRET-VALUE-XYZ" not in dumped and sw.calls[0][2] == mp.DEFAULT_MEASUREMENT_ID)
 r1 = row(o1)
-chk("після відправки: ga_mp_sent_at, ga_mp_tries=1", r1["ga_mp_sent_at"] and r1["ga_mp_tries"] == 1)
+chk("після відправки: ga_mp_sent_at (захоплення), ga_mp_tries=1", r1["ga_mp_sent_at"] and r1["ga_mp_tries"] == 1)
 for name, oid in (("COD", o_cod), ("неоплачене", o_unpaid), ("sandbox_test", o_sandbox), ("скасоване (status)", o_cancel), ("скасоване (cancelled_at)", o_cancel2), ("утримане (hold)", o_hold),
                   ("без ga_cid", o_noattr), ("attribution=NULL", o_nullattr), ("змішаний кошик (site_group_id)", o_mixed_child), ("старше LOOKBACK", o_old), ("браузер отримав paid:true", o_browser)):
     chk(f"НЕ шлемо: {name}", oid not in sent_ids)
@@ -196,7 +229,40 @@ sweep(NOW + timedelta(hours=5), Sender())
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
     st = sweep(NOW + timedelta(hours=5, minutes=30), Sender(exc=urllib.error.URLError("boom SECRET-VALUE-XYZ")))
-chk("виняток мережі не валить прохід, рахується як збій, секрет/текст винятку у вивід не потрапляє", st["failed"] >= 1 and "SECRET-VALUE-XYZ" not in err.getvalue() and "boom" not in err.getvalue())
+chk("невідомий результат (виняток посеред відправки): прохід не падає, рахується unknown, секрет/текст винятку у вивід не потрапляє, повтору НЕМАЄ (ga_mp_sent_at лишається, tries=1)",
+    st["unknown"] == 1 and "SECRET-VALUE-XYZ" not in err.getvalue() and "boom" not in err.getvalue() and row(o_exc)["ga_mp_sent_at"] and row(o_exc)["ga_mp_tries"] == 1)
+again = Sender()
+sweep(NOW + timedelta(hours=6), again)
+chk("після невідомого результату наступні проходи НЕ повторюють відправку (не більше одного разу)", not [1 for c_ in again.calls if c_[0]["events"][0]["params"]["transaction_id"] == o_exc])
+o_refused = mk()
+sweep(NOW + timedelta(hours=6, minutes=1), Sender())
+refused = Sender(exc=urllib.error.URLError(ConnectionRefusedError()))
+with contextlib.redirect_stderr(io.StringIO()):
+    sweep(NOW + timedelta(hours=6, minutes=40), refused)
+ok_after = Sender()
+sweep(NOW + timedelta(hours=7, minutes=10), ok_after)
+chk("з'єднання не встановлено (відомо, що не дійшло): захоплення знімається і наступний прохід відправляє", row(o_refused)["ga_mp_sent_at"] is not None and [1 for c_ in ok_after.calls if c_[0]["events"][0]["params"]["transaction_id"] == o_refused])
+# паралельний прохід: другий sweep запускається З ВСЕРЕДИНИ відправки першого
+o_par = mk()
+sweep(NOW + timedelta(hours=8), Sender())
+inner_calls = []
+
+
+class Nested(Sender):
+    def __call__(self, body, secret, mid):
+        r_ = super().__call__(body, secret, mid)
+        if not inner_calls:
+            inner_calls.append(1)
+            with orders_db.get_connection() as c2:
+                mp.sweep(c2, now=NOW + timedelta(hours=8, minutes=30), sender=nested2)
+        return r_
+
+
+nested2 = Sender()
+nested = Nested()
+sweep(NOW + timedelta(hours=8, minutes=30), nested)
+total = [1 for c_ in nested.calls + nested2.calls if c_[0]["events"][0]["params"]["transaction_id"] == o_par]
+chk("паралельні проходи: одне замовлення відправлено рівно один раз (атомарне захоплення)", len(total) == 1)
 o_late = mk()
 sweep(NOW + timedelta(hours=6), Sender())
 with orders_db.get_connection() as c:
@@ -222,6 +288,13 @@ def get(oid):
 
 chk("HTTP: неоплачене -> paid=false і ga_browser_paid_at НЕ ставиться", get(o_http_unpaid)["paid"] is False and row(o_http_unpaid)["ga_browser_paid_at"] is None)
 chk("HTTP: оплачене -> paid=true і ga_browser_paid_at ставиться", get(o_http)["paid"] is True and row(o_http)["ga_browser_paid_at"] is not None)
+chk("HTTP: браузер перший -> у відповіді НЕМАЄ server_reported", "server_reported" not in get(o_http))
+o_srv = mk()
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET ga_mp_sent_at=? WHERE internal_order_id=?", (NOW.isoformat(), f"site_{o_srv}"))
+    c.commit()
+js = get(o_srv)
+chk("HTTP: сервер уже відправив -> paid=true + server_reported=true; ga_browser_paid_at НЕ ставиться (браузер GA4 пропустить)", js["paid"] is True and js.get("server_reported") is True and row(o_srv)["ga_browser_paid_at"] is None and js["value"] == 500.0)
 first = row(o_http)["ga_browser_paid_at"]
 get(o_http)
 chk("HTTP: повторний GET не перезаписує мітку (одноразово)", row(o_http)["ga_browser_paid_at"] == first)

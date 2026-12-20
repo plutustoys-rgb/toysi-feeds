@@ -7,7 +7,8 @@
 Без подвійного обліку (жодного припущення про дедуплікацію на боці Google):
   - thanks.html отримав paid:true -> site_order_api ставить ga_browser_paid_at -> цей модуль для такого замовлення МОВЧИТЬ (purchase шле браузер);
   - сервер шле лише коли браузер не отримав paid:true. Щоб не випередити покупця, що саме повертається, діє пауза GRACE_MIN від ПЕРШОГО спостереження підтвердженої оплати конвеєром (ga_seen_confirmed_at).
-  - transaction_id = довгий номер замовлення (той самий, що app.js шле з браузера); один раз на замовлення (ga_mp_sent_at), спроб не більше MAX_TRIES.
+  - transaction_id = довгий номер замовлення (той самий, що app.js шле з браузера); не більше одного разу на замовлення: захоплення одним UPDATE перед відправкою (ga_mp_sent_at), спроб не більше MAX_TRIES;
+    при невідомому результаті (таймаут/обрив) повтору нема. Якщо покупець повернувся на thanks.html ПІСЛЯ серверної відправки - /api/order/paid віддає server_reported:true, і браузер пропускає GA4 (Meta/Ads шле як раніше).
 
 Що шлемо: client_id (+ session_id) з cookie _ga, збережені при оформленні в attribution (ga_cid/ga_sid), transaction_id, value (= site_charged_total через paid_purchase_payload, тобто реально списане), currency UAH,
 items (item_id=toysi_code, item_name, price, quantity). Жодного ПІБ/телефону/email/адреси. Немає ga_cid (нема cookie _ga: відмова від аналітики/блокувальник) - не шлемо.
@@ -92,9 +93,18 @@ def _ga_ids(attribution_json) -> tuple:
     return (cid if _CID_RE.fullmatch(cid) else None), (sid if _SID_RE.fullmatch(sid) else None)
 
 
+def _definitely_not_sent(exc) -> bool:
+    """Збій ДО відправки тіла (з'єднання не встановлено / DNS): подія точно не дійшла - claim можна зняти й повторити. Таймаут і обрив посеред відповіді - НЕвідомо."""
+    import socket
+    reason = getattr(exc, "reason", None)
+    return isinstance(exc, urllib.error.URLError) and isinstance(reason, (ConnectionRefusedError, socket.gaierror))
+
+
 def sweep(conn, now: datetime = None, sender=None) -> dict:
-    """Один прохід. Нічого не кидає назовні. sender(body, secret, mid) -> (status, text) - підміна для тестів. Повертає лічильники."""
-    stat = {"seen": 0, "sent": 0, "failed": 0, "waiting": 0, "skipped": 0}
+    """Один прохід. Нічого не кидає назовні. sender(body, secret, mid) -> (status, text) - підміна для тестів. Повертає лічильники.
+    Гарантія «не більше одного разу»: перед відправкою замовлення АТОМАРНО захоплюється одним UPDATE (ga_mp_sent_at = момент захоплення, ga_mp_tries+1; умова - браузер не підтвердив, ще не захоплене, лічильник не змінився);
+    паралельний прохід чи браузер, що встиг раніше, програє. Зняття захоплення (повтор пізніше) - лише коли відомо, що подія НЕ дійшла: HTTP не-2xx або з'єднання не встановлено. Таймаут/обрив = невідомо: не повторюємо (дубль виручки гірший за пропуск)."""
+    stat = {"seen": 0, "sent": 0, "failed": 0, "waiting": 0, "skipped": 0, "unknown": 0, "exhausted": 0}
     secret, mid = config()
     if not secret:
         return stat
@@ -104,13 +114,15 @@ def sweep(conn, now: datetime = None, sender=None) -> dict:
     from orders_db import get_order
     since = (now - timedelta(days=LOOKBACK_DAYS)).isoformat()
     rows = conn.execute(
-        """SELECT internal_order_id, attribution, ga_seen_confirmed_at FROM orders
+        """SELECT internal_order_id, attribution, ga_seen_confirmed_at, COALESCE(ga_mp_tries, 0) AS tries FROM orders
            WHERE platform = 'site' AND payment_method = 'prepaid' AND payment_confirmed = 1 AND site_group_id IS NULL
              AND ga_mp_sent_at IS NULL AND ga_browser_paid_at IS NULL AND COALESCE(ga_mp_tries, 0) < ? AND created_at >= ?
              AND attribution LIKE '%"ga_cid"%'""",
         (MAX_TRIES, since)).fetchall()
     for r in rows:
         iid = r["internal_order_id"]
+        tid = iid[len("site_"):]
+        claimed = False
         try:
             cid, sid = _ga_ids(r["attribution"])
             if not cid:
@@ -129,29 +141,58 @@ def sweep(conn, now: datetime = None, sender=None) -> dict:
             if not payload.get("paid"):
                 stat["skipped"] += 1
                 continue
-            fresh = conn.execute("SELECT ga_browser_paid_at, ga_mp_sent_at FROM orders WHERE internal_order_id = ?", (iid,)).fetchone()
-            if fresh and (fresh["ga_browser_paid_at"] or fresh["ga_mp_sent_at"]):
+            body = build_body(tid, payload, cid, sid)
+            cur = conn.execute(
+                "UPDATE orders SET ga_mp_sent_at = ?, ga_mp_tries = COALESCE(ga_mp_tries, 0) + 1 "
+                "WHERE internal_order_id = ? AND ga_mp_sent_at IS NULL AND ga_browser_paid_at IS NULL AND COALESCE(ga_mp_tries, 0) = ?",
+                (now.isoformat(), iid, r["tries"]))
+            conn.commit()
+            if cur.rowcount != 1:
                 stat["skipped"] += 1
                 continue
-            # спроба рахується ДО відправки: збій посеред шляху не дасть нескінченних повторів
-            conn.execute("UPDATE orders SET ga_mp_tries = COALESCE(ga_mp_tries, 0) + 1 WHERE internal_order_id = ?", (iid,))
-            conn.commit()
-            status, _text = send(build_body(iid[len("site_"):], payload, cid, sid), secret, mid)
+            claimed = True
+            status, _text = send(body, secret, mid)
             if 200 <= int(status) < 300:
-                conn.execute("UPDATE orders SET ga_mp_sent_at = ? WHERE internal_order_id = ? AND ga_mp_sent_at IS NULL", (now.isoformat(), iid))
-                conn.commit()
                 stat["sent"] += 1
-                print(f"[ga4_mp] purchase відправлено: {iid[len('site_'):]}")
+                print(f"[ga4_mp] purchase відправлено: {tid}")
             else:
                 stat["failed"] += 1
-                print(f"[ga4_mp] {iid[len('site_'):]}: HTTP {status}", file=sys.stderr)
-        except urllib.error.HTTPError as e:
-            stat["failed"] += 1
-            print(f"[ga4_mp] {iid[len('site_'):]}: HTTP {e.code}", file=sys.stderr)
+                print(f"[ga4_mp] {tid}: HTTP {status}", file=sys.stderr)
+                _release(conn, iid)
         except Exception as e:  # noqa: BLE001
-            stat["failed"] += 1
-            print(f"[ga4_mp] {iid[len('site_'):]}: {type(e).__name__}", file=sys.stderr)
+            if isinstance(e, urllib.error.HTTPError):
+                stat["failed"] += 1
+                print(f"[ga4_mp] {tid}: HTTP {e.code}", file=sys.stderr)
+                if claimed:
+                    _release(conn, iid)
+            elif claimed and _definitely_not_sent(e):
+                stat["failed"] += 1
+                print(f"[ga4_mp] {tid}: {type(e).__name__} (не відправлено, повторимо)", file=sys.stderr)
+                _release(conn, iid)
+            elif claimed:
+                stat["unknown"] += 1       # таймаут/обрив: Google міг прийняти - НЕ повторюємо
+                print(f"[ga4_mp] {tid}: {type(e).__name__} (результат невідомий, повтор не робимо)", file=sys.stderr)
+            else:
+                stat["failed"] += 1
+                print(f"[ga4_mp] {tid}: {type(e).__name__}", file=sys.stderr)
+    try:
+        ex = conn.execute("SELECT COUNT(*) FROM orders WHERE platform = 'site' AND payment_confirmed = 1 AND ga_mp_sent_at IS NULL AND ga_browser_paid_at IS NULL "
+                          "AND COALESCE(ga_mp_tries, 0) >= ? AND created_at >= ?", (MAX_TRIES, since)).fetchone()[0]
+        stat["exhausted"] = ex
+        if ex:
+            print(f"[ga4_mp] ⚠️ {ex} замовлень вичерпали {MAX_TRIES} спроб без відправки (див. журнал; перевірте GA4_MP_API_SECRET: python ga4_mp_purchase.py --validate)", file=sys.stderr)
+    except Exception:  # noqa: BLE001
+        pass
     return stat
+
+
+def _release(conn, iid: str) -> None:
+    """Знімає захоплення (подія точно не дійшла) - наступний прохід повторить, доки не вичерпано MAX_TRIES. Нічого не кидає."""
+    try:
+        conn.execute("UPDATE orders SET ga_mp_sent_at = NULL WHERE internal_order_id = ?", (iid,))
+        conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def run_once() -> dict:

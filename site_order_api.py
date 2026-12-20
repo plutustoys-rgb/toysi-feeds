@@ -45,7 +45,7 @@ import site_promo
 import site_rejected_baskets
 import site_order_guard
 import reviews_db
-from orders_db import get_group_children, get_connection, init_db, insert_order, get_order, mark_payment_confirmed, set_liqpay_payment_id, assign_public_number, PUBLIC_NUMBER_RE
+from orders_db import DB_PATH, get_group_children, get_connection, init_db, insert_order, get_order, mark_payment_confirmed, set_liqpay_payment_id, assign_public_number, PUBLIC_NUMBER_RE
 
 HOST = os.environ.get("SITE_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SITE_API_PORT", "8901"))
@@ -868,14 +868,25 @@ def paid_purchase_payload_group(kids) -> dict:
     return {"paid": True, "currency": "UAH", "value": sum(x["value"] for x in parts), "items": [it for x in parts for it in x["items"]]}
 
 
-def _mark_browser_paid(oid: str) -> None:
-    """Позначає, що thanks.html отримав paid:true (одноразово). Best-effort: збій запису не ламає відповідь покупцю."""
+def _mark_browser_paid(oid: str) -> bool:
+    """Хто шле GA4 purchase для оплаченого замовлення: True = браузер (мітка ga_browser_paid_at поставлена зараз або була раніше), False = сервер уже відправив/захопив (ga_mp_sent_at) - браузер GA4 пропускає.
+    Рішення атомарне (один UPDATE з умовою ga_mp_sent_at IS NULL). Короткий timeout (2 с, а не 90 с): GET не має висіти на блокуванні запису; збій запису = браузер шле як раніше (повертаємо True)."""
     try:
-        with get_connection() as conn:
-            conn.execute("UPDATE orders SET ga_browser_paid_at = ? WHERE internal_order_id = ? AND ga_browser_paid_at IS NULL",
-                         (datetime.now().replace(microsecond=0).isoformat(), f"site_{oid}"))
+        import sqlite3
+        conn = sqlite3.connect(DB_PATH, timeout=2)
+        try:
+            cur = conn.execute("UPDATE orders SET ga_browser_paid_at = ? WHERE internal_order_id = ? AND ga_browser_paid_at IS NULL AND ga_mp_sent_at IS NULL",
+                               (datetime.now().replace(microsecond=0).isoformat(), f"site_{oid}"))
+            conn.commit()
+            if cur.rowcount == 1:
+                return True
+            row = conn.execute("SELECT ga_browser_paid_at FROM orders WHERE internal_order_id = ?", (f"site_{oid}",)).fetchone()
+            return bool(row and row[0])
+        finally:
+            conn.close()
     except Exception as e:  # noqa: BLE001
         print(f"[site_order_api] ga_browser_paid_at не записано: {type(e).__name__}", file=sys.stderr)
+        return True
 
 
 class RateLimiter:
@@ -1068,7 +1079,7 @@ class Handler(SimpleHTTPRequestHandler):
         return xff[:64] or (self.client_address[0] if self.client_address else "?")
 
     def _handle_order_paid(self, q):
-        """GET /api/order/paid?o=PT-… → {"paid": false} | {"paid": true, currency, value, items} (див. paid_purchase_payload). Лише читання; без ПІБ/телефону/адреси; no-store."""
+        """GET /api/order/paid?o=PT-… → {"paid": false} | {"paid": true, currency, value, items} (див. paid_purchase_payload). Майже лише читання (єдиний запис - мітка ga_browser_paid_at / server_reported для серверного GA4 purchase, див. _mark_browser_paid); без ПІБ/телефону/адреси; no-store."""
         if not _PAID_LIMITER.allow(self._client_ip()):
             return self._json(429, {"error": "забагато запитів"}, no_store=True)
         oid = (q.get("o") or [""])[0].strip()
@@ -1084,8 +1095,8 @@ class Handler(SimpleHTTPRequestHandler):
         if kids:
             return self._json(200, paid_purchase_payload_group(kids), no_store=True)
         payload = paid_purchase_payload(order)
-        if payload.get("paid"):
-            _mark_browser_paid(oid)      # браузер отримав paid:true -> purchase шле він; серверний GA4 purchase (ga4_mp_purchase) для цього замовлення мовчить
+        if payload.get("paid") and not _mark_browser_paid(oid):
+            payload = dict(payload, server_reported=True)      # серверний GA4 purchase (ga4_mp_purchase) уже відправлено: браузер GA4 не шле (Meta/Ads шле як раніше)
         return self._json(200, payload, no_store=True)
 
     def _handle_promo_quote(self):

@@ -742,3 +742,10 @@ html.age-pending body{overflow:hidden}
 .tv-facade{position:relative;display:block;width:100%;aspect-ratio:9/16;border:0;border-radius:12px;background:#f4efe6;padding:0;cursor:pointer;overflow:hidden}.tv-facade{display:flex;align-items:center;justify-content:center}.tv-facade img{width:70%;height:auto;max-width:210px}.tv-facade:focus-visible{outline:3px solid #8a3b00;outline-offset:2px}
 .tv-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;background:#e8590c;color:#fff;font-size:24px;line-height:56px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}.tv-facade:hover .tv-play,.tv-facade:focus-visible .tv-play{background:#c2410c}
 .tales-videos-list figcaption a{color:#8a3b00}
+/* Казки Плутуса: текст як у книжці — вузька колонка, абзаци з відступом першого рядка без проміжків, вирівнювання по ширині з переносами */
+.tale h1.page,.tale .porady-by{box-sizing:border-box;max-width:680px;margin-left:auto;margin-right:auto;padding:0 20px}
+.tale .tale-text{box-sizing:border-box;max-width:680px;margin:0 auto;padding:0 20px;font-family:Georgia,"Times New Roman",serif;font-size:19px;line-height:1.7;text-align:justify;hyphens:auto;-webkit-hyphens:auto;overflow-wrap:break-word}
+.tale .tale-text p{margin:0;text-indent:1.5em;font-size:inherit;line-height:inherit}
+.tale .porady-sec{box-sizing:border-box;width:calc(100% - 40px);max-width:640px;margin:26px auto 0}
+.tale-color,.tale-video,.tale-more{box-sizing:border-box;max-width:680px;margin-left:auto;margin-right:auto;padding:0 20px}
+@media(max-width:560px){.tale .tale-text{font-size:17px;text-align:left}}

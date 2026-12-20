@@ -5997,8 +5997,15 @@ def _load_tales(path=None):
     return {slug: e for _n, _p, slug, e in out}, hub
 
 
+def _nbsp_ua(s):
+    """Книжкова типографіка: однолітерні слова (в, у, і, й, з, а, о, я…) і тире не залишаються на кінці/початку рядка."""
+    s = re.sub(r"(?<![\w;])([АаВвДдЖжЗзІіЇїЙйОоСсУуЯя]) ", "\\1\u00a0", s)
+    s = re.sub(r"(?<=\S) — ", "\u00a0— ", s)
+    return re.sub(r"(?m)^— ", "—\u00a0", s)
+
+
 def _tales_paras(text):
-    return "".join("<p>" + esc(x.strip()).replace("\n", "<br>") + "</p>" for x in re.split(r"\n\s*\n", text.strip()) if x.strip())
+    return "".join("<p>" + _nbsp_ua(esc(x.strip())).replace("\n", "<br>") + "</p>" for x in re.split(r"\n\s*\n", text.strip()) if x.strip())
 
 
 def _tales_meta(e):

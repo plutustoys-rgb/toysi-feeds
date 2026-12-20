@@ -4229,7 +4229,7 @@ COLLECTION_RULES = {"budget": [], "age": [], "brand": [], "sel": []}
 def _set_collection_rules(gift_plan_, brand_plan_, sel_plan_):
     r = {"budget": [], "age": [], "brand": [], "sel": []}
     for slug, h1, _lb, rule, _items in gift_plan_:
-        if "age" in rule:
+        if "age" in rule and not rule.get("cats"):   # статеві сторінки стать×вік у блок «Добірки» картки (вік) не додаємо: це добірки категорій, не віку
             r["age"].append((rule["age"][0], rule["age"][1], slug, h1))
         elif "pmax" in rule and not rule.get("bands") and not rule.get("ny") and not rule.get("sex") and not rule.get("cats"):
             r["budget"].append((rule.get("pmin", 0), rule["pmax"], slug, h1))
@@ -4988,6 +4988,8 @@ GIFT_PAGES = (
     ("podarunok-na-10-rokiv", "Подарунок дитині на 10 років", "На 10 років", {"age": (7, 10)}),
     ("podarunok-na-11-rokiv", "Подарунок дитині на 11 років", "На 11 років", {"teen": True, "distinct_from": ("podarunok-na-10-rokiv",)}),   # SEO 18.12 (слово власника): добір за категоріями (GIFT_TEEN_CATS), не за віком у картці
     ("podarunok-na-12-rokiv", "Подарунок дитині на 12 років", "На 12 років", {"teen": True, "distinct_from": ("podarunok-na-10-rokiv", "podarunok-na-11-rokiv")}),
+    ("podarunok-khlopchyku-na-3-5-rokiv", "Подарунок хлопчику на 3–5 років", "Хлопчику на 3–5 років", {"age": (1, 5), "cats": "myk_boy", "not_sex": "f", "not_name": "myk_not_f"}),   # SEO 20.12 (GIFT11, слово власника 18.12 — вік за загальним знанням): стать×вік, одна сторінка на стать (3/4/5 окремо давали дублі: до 100% спільних товарів); вікове вікно мін. віку 1–5 + білий список категорій статі (як на Миколая); смуги 6–7 і 8–10 — окремим PR
+    ("podarunok-divchynci-na-3-5-rokiv", "Подарунок дівчинці на 3–5 років", "Дівчинці на 3–5 років", {"age": (1, 5), "cats": "myk_girl", "not_sex": "m"}),   # SEO 20.12 (GIFT11, слово власника 18.12 — вік за загальним знанням): стать×вік, одна сторінка на стать (3/4/5 окремо давали дублі: до 100% спільних товарів); вікове вікно мін. віку 1–5 + білий список категорій статі (як на Миколая); смуги 6–7 і 8–10 — окремим PR
 )
 GIFT_PAGE_FILES = frozenset(f"{s}.html" for s, _h, _l, _r in GIFT_PAGES) | {GIFT_HUB_FILE}
 GIFT_CHIP_NOTICE = '<p class="sale-lead">Подарунки до дня святого Миколая і на Новий рік: добірка товарів у наявності, у назві яких є новорічна чи зимова тематика.</p><p class="sale-lead">Подарунки за віком і бюджетом: <a href="podarunky.html">усі добірки</a>.</p>'   # на сторінці чипа «Миколай і Новий рік» (SEO 15.11): посилання на хаб
@@ -5454,7 +5456,7 @@ def gift_sex_names(items, gender, cfg):
 def gift_dynamic_faq(rule, items, faq, cfg, holiday_built=False):
     """Відповіді на питання «Що подарувати хлопчику/дівчинці на N …?» вікової сторінки (rule["age"]) — з шаблонів і категорій ЖИВОГО складу (SEO 15.12): правдиво за будь-якого складу.
     Питання з іншим N, ніж верхня межа віку сторінки, і сторінки без age не чіпаємо. Повертає новий список пар (q, a)."""
-    if not cfg or "age" not in rule:
+    if not cfg or "age" not in rule or rule.get("cats"):   # SEO 20.12: сторінки стать×вік мають власні відповіді (шаблон «стать не враховано» для них хибний)
         return faq
     out = []
     for q, a in faq:
@@ -7313,7 +7315,7 @@ LLMS_SECTIONS = [   # (заголовок, [(файл, підпис)]) — фа�
                                      ("podarunok-na-4-roky.html", "Подарунок на 4 роки"), ("podarunok-na-5-rokiv.html", "Подарунок на 5 років"), ("podarunok-na-6-rokiv.html", "Подарунок на 6 років"),
                                      ("podarunok-na-7-rokiv.html", "Подарунок на 7 років"), ("podarunok-na-8-rokiv.html", "Подарунок на 8 років"), ("podarunok-na-9-rokiv.html", "Подарунок на 9 років"),
                                      ("podarunok-na-10-rokiv.html", "Подарунок на 10 років"),
-                                     ("podarunok-na-11-rokiv.html", "Подарунок на 11 років"), ("podarunok-na-12-rokiv.html", "Подарунок на 12 років")]),
+                                     ("podarunok-na-11-rokiv.html", "Подарунок на 11 років"), ("podarunok-na-12-rokiv.html", "Подарунок на 12 років"), ("podarunok-khlopchyku-na-3-5-rokiv.html", "Подарунок хлопчику на 3–5 років"), ("podarunok-divchynci-na-3-5-rokiv.html", "Подарунок дівчинці на 3–5 років")]),
     ("Добірки за категорією і ціною", [("konstruktor-do-500-hrn.html", "Конструктори до 500 грн"), ("miaka-ihrashka-do-300-hrn.html", "М'які іграшки до 300 грн"),
                                        ("metaleva-mashynka-do-300-hrn.html", "Металеві машинки до 300 грн"), ("lialka-do-500-hrn.html", "Ляльки до 500 грн"),
                                        ("antystres-do-100-hrn.html", "Антистрес іграшки до 100 грн"), ("kartyny-za-nomeramy-dlia-ditei.html", "Картини за номерами для дітей"),

@@ -1920,7 +1920,7 @@ def build():
     WINTER_LINKS[:] = [(f"category-{cat_slug[c]}.html", (_CATEGORY_SEO.get(cat_slug[c]) or {}).get("h1") or c) for c in WINTER_CATEGORIES if c in cat_list and cats.get(c) and not category_hidden(c)]   # SEO 18.11: блок «Новорічне для дому» (лише існуючі непорожні категорії)
     _porady_ok = {product_file(p["id"]) for p in prods} | set(paged) | {f"{s_}.html" for s_, _h, _lb in GIFT_BUILT} | {f"{s_}.html" for s_ in _porady} | {"catalog.html", GIFT_HUB_FILE}   # куди стаття може вести (ця збірка їх записала)
     PORADY_LINKS_DROPPED[:] = []
-    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan) + write_tales(_tales, _tales_hub, link_ok=(_porady_ok - (set() if GIFT_BUILT else {GIFT_HUB_FILE})) | {f"{s_}.html" for s_, _h in COLORING_BUILT} | {f"{s_}.html" for s_, _h in BRAND_BUILT} | {f"{s_}.html" for s_, _h, _par in SELECTION_BUILT})
+    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan) + write_tales(_tales, _tales_hub, color_sheets={sh_["id"]: sh_["title"] for s_, _h, shs_, _t in _coloring_plan if s_ == COLORING_HUB_FILE[:-5] for sh_ in shs_}, link_ok=(_porady_ok - (set() if GIFT_BUILT else {GIFT_HUB_FILE})) | {f"{s_}.html" for s_, _h in COLORING_BUILT} | {f"{s_}.html" for s_, _h in BRAND_BUILT} | {f"{s_}.html" for s_, _h, _par in SELECTION_BUILT})
     if PORADY_LINKS_DROPPED:
         print(f"⚠️ статті-поради: посилання на відсутні сторінки (лишено лише анкор): {sorted(set(PORADY_LINKS_DROPPED))}", file=sys.stderr)
     # 5) кошик + checkout + сторінка подяки
@@ -5940,10 +5940,15 @@ def _load_tales(path=None):
                 u = u[len(SITE_URL) + 1:]
             if re.fullmatch(r"[a-z0-9][a-z0-9-]*\.html", u) and an and len(an) <= 90 and "<" not in an and ">" not in an:
                 link = {"url": u, "anchor": an}
+        col = v.get("coloring")
+        col = col.strip() if isinstance(col, str) else None
+        if col and (not _COLORING_ID_RX.fullmatch(col) or re.search(r"mykolai|yalynk|yalync", col)):   # розмальовка для казки: не Миколай і не ялинка (правила власника 05.12, 24.11)
+            print(f"[build] ⚠ tales.json[{slug}]: coloring {col!r} недопустимий — лишається посилання на хаб розмальовок", file=sys.stderr)
+            col = None
         n = v.get("n")
         seen_h1.add(h1)
         out.append(((n if isinstance(n, int) and not isinstance(n, bool) else 10 ** 6), pos, slug,
-                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "published": pub}))
+                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "coloring": col, "published": pub}))
     out.sort(key=lambda x: (x[0], x[1]))
     return {slug: e for _n, _p, slug, e in out}, hub
 
@@ -5956,7 +5961,7 @@ def _tales_meta(e):
     return f'Вік: {esc(e["age"])} · Час читання: ≈ {e["minutes"]} хв'
 
 
-def write_tales(tales, hub, link_ok=None):
+def write_tales(tales, hub, link_ok=None, color_sheets=None):
     """Хаб «Казки Плутуса» і сторінки казок; повертає [(файл, пріоритет, частота)] для sitemap. Посилання в кінці казки — лише на збудовану сторінку (інакше відкидаємо ГОЛОСНО)."""
     TALES_BUILT[:] = [(s, e["h1"]) for s, e in tales.items()]
     if not tales:
@@ -5972,13 +5977,23 @@ def write_tales(tales, hub, link_ok=None):
         if lk and link_ok is not None and lk["url"] not in link_ok:
             print(f"[build] ⚠ tales.json[{slug}]: link {lk['url']} не збудовано в цій збірці — посилання відкинуто", file=sys.stderr)
             lk = None
+        color_html = ""
+        if COLORING_BUILT:   # CROSSLINK A1 (SEO 20.12): «Розмалюй Плутуса» — конкретний аркуш (якір), якщо він є на хабі розмальовок; інакше хаб
+            cs = e.get("coloring")
+            if cs and color_sheets is not None and cs in color_sheets:
+                c_href, c_label = f"{COLORING_HUB_FILE}#{cs}", color_sheets[cs]
+            else:
+                if cs:
+                    print(f"[build] ⚠ tales.json[{slug}]: аркуша {cs} нема на хабі розмальовок — посилання на хаб", file=sys.stderr)
+                c_href, c_label = COLORING_HUB_FILE, "безкоштовні розмальовки з Плутусом для друку"
+            color_html = f'<p class="tale-color"><b>Розмалюй Плутуса:</b> <a href="{c_href}">{esc(c_label)}</a></p>'
         q_html = ('<section class="porady-sec"><h2>Питання до дитини</h2><ol>' + "".join(f"<li>{esc(q)}</li>" for q in e["questions"]) + "</ol></section>")
         link_html = f'<p class="tale-more"><a href="{esc(lk["url"])}">{esc(lk["anchor"])}</a></p>' if lk else ""
         other_html = ('<nav class="gift-links" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in others) + "</ul></nav>") if others else ""
         foot_html = f'<nav class="gift-links" aria-label="Розділи"><p><a href="{TALES_HUB_FILE}">Усі казки Плутуса</a>' + (f" · {rozm}" if rozm else "") + ' · <a href="catalog.html">Увесь каталог</a></p></nav>'
         body = (crumbs_html(trail) + f'<article class="porady tale"><h1 class="page">{esc(e["h1"])}</h1><p class="porady-by">{_tales_meta(e)}</p>'
-                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{link_html}</article>{other_html}{foot_html}')
-        head = breadcrumb_ld(trail)
+                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{link_html}{color_html}</article>{other_html}{foot_html}')
+        head = breadcrumb_ld(trail) + f'<meta property="article:published_time" content="{esc(e["published"])}">\n<meta property="article:section" content="{esc(hub["h1"])}">\n'   # Pinterest/OG: дата й розділ для пінів (CROSSLINK A6)
         head += _ld_script({"@context": "https://schema.org", "@type": "Article", "headline": e["h1"], "inLanguage": "uk", "datePublished": e["published"], "dateModified": e["published"],
                             "author": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
                             "publisher": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
@@ -6404,7 +6419,7 @@ def write_coloring_pages(plan, prods):
         fname = f"{slug}.html"
         trail = [("Головна", "index.html")] + ([] if is_hub else [("Безкоштовні розмальовки", COLORING_HUB_FILE)]) + [(h1, None)]
         figs = "".join(
-            f'<figure class="coloring-sheet"><a href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download><img src="{COLORING_DIR}/{sh["id"]}.png" alt="{esc(sh["alt"])}" width="310" height="{max(1, round(310 * sh["h"] / sh["w"]))}"'
+            f'<figure class="coloring-sheet" id="{sh["id"]}"><a href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download><img src="{COLORING_DIR}/{sh["id"]}.png" alt="{esc(sh["alt"])}" width="310" height="{max(1, round(310 * sh["h"] / sh["w"]))}"'
             + ('' if i == 0 else ' loading="lazy"') + ' decoding="async"></a>'
             f'<figcaption>{esc(sh["title"])}</figcaption><a class="btn coloring-dl" href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download>Завантажити PDF</a></figure>' for i, sh in enumerate(sheets))
         links = "".join(f'<li><a href="{s_}.html">{esc(h_)}</a></li>' for s_, h_ in subs if s_ != slug)

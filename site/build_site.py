@@ -1920,7 +1920,8 @@ def build():
     WINTER_LINKS[:] = [(f"category-{cat_slug[c]}.html", (_CATEGORY_SEO.get(cat_slug[c]) or {}).get("h1") or c) for c in WINTER_CATEGORIES if c in cat_list and cats.get(c) and not category_hidden(c)]   # SEO 18.11: блок «Новорічне для дому» (лише існуючі непорожні категорії)
     _porady_ok = {product_file(p["id"]) for p in prods} | set(paged) | {f"{s_}.html" for s_, _h, _lb in GIFT_BUILT} | {f"{s_}.html" for s_ in _porady} | {"catalog.html", GIFT_HUB_FILE}   # куди стаття може вести (ця збірка їх записала)
     PORADY_LINKS_DROPPED[:] = []
-    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan) + write_tales(_tales, _tales_hub, color_sheets={sh_["id"]: sh_["title"] for s_, _h, shs_, _t in _coloring_plan if s_ == COLORING_HUB_FILE[:-5] for sh_ in shs_}, link_ok=(_porady_ok - (set() if GIFT_BUILT else {GIFT_HUB_FILE})) | {f"{s_}.html" for s_, _h in COLORING_BUILT} | {f"{s_}.html" for s_, _h in BRAND_BUILT} | {f"{s_}.html" for s_, _h, _par in SELECTION_BUILT})
+    _vmeta, _vids = _load_videos()   # Shorts PlutusToys (SMM 20.12): блок «Мульти з Плутусом» на хабі казок і посилання «Подивись мульт»
+    gift_urls = write_gift_pages(toysi_prods, plan=_gift_plan) + write_porady(_porady, link_ok=_porady_ok) + write_brand_pages(_brand_plan) + write_coloring_pages(_coloring_plan, prods) + write_selection_pages(_sel_plan) + write_tales(_tales, _tales_hub, videos=_vids, channel=_vmeta.get("channel"), color_sheets={sh_["id"]: sh_["title"] for s_, _h, shs_, _t in _coloring_plan if s_ == COLORING_HUB_FILE[:-5] for sh_ in shs_}, link_ok=(_porady_ok - (set() if GIFT_BUILT else {GIFT_HUB_FILE})) | {f"{s_}.html" for s_, _h in COLORING_BUILT} | {f"{s_}.html" for s_, _h in BRAND_BUILT} | {f"{s_}.html" for s_, _h, _par in SELECTION_BUILT})
     if PORADY_LINKS_DROPPED:
         print(f"⚠️ статті-поради: посилання на відсутні сторінки (лишено лише анкор): {sorted(set(PORADY_LINKS_DROPPED))}", file=sys.stderr)
     # 5) кошик + checkout + сторінка подяки
@@ -3540,6 +3541,7 @@ def write_catalog(title, prods, cat_list, cat_slug, fname, active, special=None)
 
 SOCIAL_URLS = ["https://www.instagram.com/plutustoys.ua/", "https://www.facebook.com/profile.php?id=61590292022031"]
 YOUTUBE_URL = "https://www.youtube.com/@PlutusToys"   # SMM 24.11: канал бренду (рілси 2/тиждень); у футері, на сторінках розмальовок і в sameAs
+TIKTOK_URL = "https://www.tiktok.com/@plutustoys.ua"   # SMM 20.12: акаунт TikTok (відкрито з акаунта); лише в JSON-LD sameAs
 PINTEREST_URL = "https://www.pinterest.com/plutustoys/"   # SEO 23.11: сайт підтверджено в Pinterest 22.11; лише в JSON-LD sameAs (у шапці/підвалі його нема: там Instagram, YouTube, Facebook)
 
 
@@ -3552,7 +3554,7 @@ def _org_dict(org_type):
     """Спільні дані організації для JSON-LD головної (Organization) і «Про нас» (OnlineStore): соцмережі й контакти одні й ті самі, що в підвалі."""
     return {
         "@context": "https://schema.org", "@type": org_type, "name": "PlutusToys", "url": f"{SITE_URL}/",
-        "logo": f"{SITE_URL}/assets/plutus_mascot.png", "sameAs": SOCIAL_URLS + [PINTEREST_URL, YOUTUBE_URL],
+        "logo": f"{SITE_URL}/assets/plutus_mascot.png", "sameAs": SOCIAL_URLS + [PINTEREST_URL, YOUTUBE_URL, TIKTOK_URL],
         "contactPoint": [{"@type": "ContactPoint", "telephone": "+380730150815", "contactType": "customer service",
                           "email": "plutustoys@gmail.com", "areaServed": "UA", "availableLanguage": ["uk"]}],
     }
@@ -5863,6 +5865,47 @@ TALES_HUB_DEFAULT = {"title": "Казки Плутуса — короткі ка
                      "description": "Короткі казки про Плутуса для читання вголос: вік і час читання зазначено біля кожної, після казки — питання до дитини.",
                      "intro": "Казки про Плутуса — короткі історії для читання вголос. Біля кожної казки вказано вік і час читання, а після тексту є кілька питань, які можна обговорити з дитиною."}
 TALES_BUILT = []   # [(slug, h1)] казок, збудованих у цій збірці (підвал, розмальовки й хаб читають)
+TALES_VIDEOS_FILE = os.path.join(OUT, "plutus_videos.json")
+TALES_HUB_VIDEOS = 3   # скільки останніх Shorts показуємо на хабі казок (SEO: 3–4; вага сторінки)
+_VIDEO_ID_RX = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def _load_videos(path=None):
+    """site/plutus_videos.json (SMM: опубліковані YouTube Shorts) → ({channel, tiktok}, [відео за датою від нових]). Кривий запис пропускаємо ГОЛОСНО; нема файлу — порожньо."""
+    path = path or TALES_VIDEOS_FILE
+    if not os.path.exists(path):
+        return {}, []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as e:
+        print(f"[build] ⚠ plutus_videos.json не читається ({e}) — блок «Мульти з Плутусом» не будується", file=sys.stderr)
+        return {}, []
+    if not isinstance(raw, dict) or not isinstance(raw.get("shorts"), list):
+        print("[build] ⚠ plutus_videos.json: потрібен об'єкт із масивом shorts — блок «Мульти з Плутусом» не будується", file=sys.stderr)
+        return {}, []
+    out, seen = [], set()
+    for i, v in enumerate(raw["shorts"]):
+        vid = v.get("id") if isinstance(v, dict) else None
+        title = v.get("title", "").strip() if isinstance(v, dict) and isinstance(v.get("title"), str) else ""
+        date = v.get("date") if isinstance(v, dict) else None
+        sec = v.get("seconds", 12) if isinstance(v, dict) else 12
+        if not (isinstance(vid, str) and _VIDEO_ID_RX.fullmatch(vid) and title and isinstance(date, str) and _tales_date_ok(date)
+                and isinstance(sec, int) and not isinstance(sec, bool) and 1 <= sec <= 60 and "<" not in title and ">" not in title) or vid in seen:
+            print(f"[build] ⚠ plutus_videos.json[{i}]: потрібні id (11 символів), title, date РРРР-ММ-ДД, seconds 1…60; без дублів — запис пропущено", file=sys.stderr)
+            continue
+        seen.add(vid)
+        out.append({"id": vid, "title": title, "date": date, "seconds": sec})
+    out.sort(key=lambda x: x["date"], reverse=True)   # стабільне сортування: однакові дати лишаються в порядку файлу
+    meta = {k: raw[k] for k in ("channel", "tiktok") if isinstance(raw.get(k), str) and raw[k].startswith("https://")}
+    return meta, out
+
+
+def _video_ld(v):
+    """VideoObject для вбудованого Short: назва, опис, прев'ю (i.ytimg.com), дата, тривалість, embedUrl."""
+    return {"@context": "https://schema.org", "@type": "VideoObject", "name": v["title"], "description": f"{v['title']}. Короткий мультфільм про Плутуса, {v['seconds']} секунд.",
+            "thumbnailUrl": f"https://i.ytimg.com/vi/{v['id']}/hqdefault.jpg", "uploadDate": v["date"], "duration": f"PT{v['seconds']}S",
+            "embedUrl": f"https://www.youtube-nocookie.com/embed/{v['id']}", "inLanguage": "uk"}
 _TALES_DATE_RX = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -5945,10 +5988,12 @@ def _load_tales(path=None):
         if col and (not _COLORING_ID_RX.fullmatch(col) or re.search(r"mykolai|yalynk|yalync", col)):   # розмальовка для казки: не Миколай і не ялинка (правила власника 05.12, 24.11)
             print(f"[build] ⚠ tales.json[{slug}]: coloring {col!r} недопустимий — лишається посилання на хаб розмальовок", file=sys.stderr)
             col = None
+        sh = v.get("short")
+        sh = sh.strip() if isinstance(sh, str) and _VIDEO_ID_RX.fullmatch(sh.strip()) else None   # id Short, на який веде «Подивись мульт» (перевіряємо проти plutus_videos.json у write_tales)
         n = v.get("n")
         seen_h1.add(h1)
         out.append(((n if isinstance(n, int) and not isinstance(n, bool) else 10 ** 6), pos, slug,
-                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "coloring": col, "published": pub}))
+                    {"h1": h1, "title": title, "description": _cut(desc, DESC_MAX), "age": age, "minutes": mins, "text": text, "questions": qs, "link": link, "coloring": col, "short": sh, "published": pub}))
     out.sort(key=lambda x: (x[0], x[1]))
     return {slug: e for _n, _p, slug, e in out}, hub
 
@@ -5961,7 +6006,7 @@ def _tales_meta(e):
     return f'Вік: {esc(e["age"])} · Час читання: ≈ {e["minutes"]} хв'
 
 
-def write_tales(tales, hub, link_ok=None, color_sheets=None):
+def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channel=None):
     """Хаб «Казки Плутуса» і сторінки казок; повертає [(файл, пріоритет, частота)] для sitemap. Посилання в кінці казки — лише на збудовану сторінку (інакше відкидаємо ГОЛОСНО)."""
     TALES_BUILT[:] = [(s, e["h1"]) for s, e in tales.items()]
     if not tales:
@@ -5987,12 +6032,19 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None):
                     print(f"[build] ⚠ tales.json[{slug}]: аркуша {cs} нема на хабі розмальовок — посилання на хаб", file=sys.stderr)
                 c_href, c_label = COLORING_HUB_FILE, "безкоштовні розмальовки з Плутусом для друку"
             color_html = f'<p class="tale-color"><b>Розмалюй Плутуса:</b> <a href="{c_href}">{esc(c_label)}</a></p>'
+        video_html = ""
+        vmap = {v_["id"]: v_ for v_ in (videos or [])}
+        if e.get("short"):   # CROSSLINK A4 (SEO 20.12): казка з котом і мишеням → конкретний опублікований Short
+            if e["short"] in vmap:
+                video_html = f'<p class="tale-video"><b>Подивись мульт про Плутуса:</b> <a href="https://www.youtube.com/shorts/{e["short"]}" rel="noopener" target="_blank">{esc(vmap[e["short"]]["title"])}</a></p>'
+            else:
+                print(f"[build] ⚠ tales.json[{slug}]: short {e['short']} нема в plutus_videos.json — посилання на мульт відкинуто", file=sys.stderr)
         q_html = ('<section class="porady-sec"><h2>Питання до дитини</h2><ol>' + "".join(f"<li>{esc(q)}</li>" for q in e["questions"]) + "</ol></section>")
         link_html = f'<p class="tale-more"><a href="{esc(lk["url"])}">{esc(lk["anchor"])}</a></p>' if lk else ""
         other_html = ('<nav class="gift-links" aria-label="Інші казки"><h2>Інші казки Плутуса</h2><ul>' + "".join(f'<li><a href="{s_}.html">{esc(t_)}</a></li>' for s_, t_ in others) + "</ul></nav>") if others else ""
         foot_html = f'<nav class="gift-links" aria-label="Розділи"><p><a href="{TALES_HUB_FILE}">Усі казки Плутуса</a>' + (f" · {rozm}" if rozm else "") + ' · <a href="catalog.html">Увесь каталог</a></p></nav>'
         body = (crumbs_html(trail) + f'<article class="porady tale"><h1 class="page">{esc(e["h1"])}</h1><p class="porady-by">{_tales_meta(e)}</p>'
-                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{link_html}{color_html}</article>{other_html}{foot_html}')
+                f'<div class="tale-text">{_tales_paras(e["text"])}</div>{q_html}{link_html}{color_html}{video_html}</article>{other_html}{foot_html}')
         head = breadcrumb_ld(trail) + f'<meta property="article:published_time" content="{esc(e["published"])}">\n<meta property="article:section" content="{esc(hub["h1"])}">\n'   # Pinterest/OG: дата й розділ для пінів (CROSSLINK A6)
         head += _ld_script({"@context": "https://schema.org", "@type": "Article", "headline": e["h1"], "inLanguage": "uk", "datePublished": e["published"], "dateModified": e["published"],
                             "author": {"@type": "Organization", "name": "PlutusToys", "url": f"{SITE_URL}/"},
@@ -6002,9 +6054,13 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None):
         _write(fname, page(e["h1"], body, extra_head=head, description=e["description"], canonical=fname, og_image=OG_IMAGE, og_type="article", title_full=e["title"]))
         written.append((fname, "0.6", "monthly"))
     cards = "".join(f'<section class="porady-sec"><h2><a href="{s}.html">{esc(e["h1"])}</a></h2><p class="porady-by">{_tales_meta(e)}</p><p>{esc(e["description"])}</p></section>' for s, e in tales.items())
-    hub_body = (crumbs_html(hub_trail) + f'<h1 class="page">{esc(hub["h1"])}</h1><div class="gift-intro">{_tales_paras(hub["intro"])}</div>{cards}'
+    vids = (videos or [])[:TALES_HUB_VIDEOS]   # CROSSLINK A3: «Мульти з Плутусом» — останні Shorts, вбудовані youtube-nocookie з lazy-load
+    vid_html = ('<section class="porady-sec tales-videos"><h2>Мульти з Плутусом</h2><ul class="tales-videos-list">' + "".join(
+        f'<li><figure><iframe src="https://www.youtube-nocookie.com/embed/{v_["id"]}" title="{esc(v_["title"])}" loading="lazy" allow="encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe><figcaption>{esc(v_["title"])}</figcaption></figure></li>' for v_ in vids)
+        + '</ul>' + (f'<p><a href="{esc(channel)}" rel="noopener" target="_blank">Усі мульти з Плутусом на YouTube</a></p>' if channel else '') + '</section>') if vids else ""
+    hub_body = (crumbs_html(hub_trail) + f'<h1 class="page">{esc(hub["h1"])}</h1><div class="gift-intro">{_tales_paras(hub["intro"])}</div>{cards}{vid_html}'
                 + '<nav class="gift-links" aria-label="Розділи"><p>' + (f"{rozm} · " if rozm else "") + '<a href="catalog.html">Увесь каталог</a></p></nav>')
-    head = breadcrumb_ld(hub_trail) + _ld_script({"@context": "https://schema.org", "@type": "CollectionPage", "name": hub["h1"], "inLanguage": "uk", "description": hub["description"],
+    head = breadcrumb_ld(hub_trail) + "".join(_ld_script(_video_ld(v_)) for v_ in vids) + _ld_script({"@context": "https://schema.org", "@type": "CollectionPage", "name": hub["h1"], "inLanguage": "uk", "description": hub["description"],
                                                   "url": f"{SITE_URL}/{TALES_HUB_FILE}",
                                                   "mainEntity": {"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": e["h1"], "url": f"{SITE_URL}/{s}.html"} for i, (s, e) in enumerate(tales.items())]}})
     _write(TALES_HUB_FILE, page(hub["h1"], hub_body, extra_head=head, description=hub["description"], canonical=TALES_HUB_FILE, og_image=OG_IMAGE, title_full=hub["title"]))

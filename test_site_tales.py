@@ -169,6 +169,36 @@ chk("смужка «Казки Плутуса» на хабі розмальов
 chk("CROSSLINK A6: article:published_time і article:section у казці; og:title/description/image є", '<meta property="article:published_time" content="2026-12-20">' in za and '<meta property="article:section" content="Казки Плутуса">' in za and 'property="og:title"' in za and 'property="og:description"' in za and 'property="og:image"' in za)
 (tmp / "tales.json").write_text(json.dumps(TALES, ensure_ascii=False), encoding="utf-8")
 
+# ── (2в) CROSSLINK A3/A4/A5 (SEO 20.12, дані SMM): «Мульти з Плутусом» на хабі (3 останні Shorts, youtube-nocookie lazy, VideoObject), «Подивись мульт» у казці, TikTok у sameAs ──
+VID = [{"id": f"vid{i:08d}", "title": f"Мульт {i}", "date": f"2026-12-{10 + i:02d}", "seconds": 12} for i in range(1, 6)]
+(tmp / "vids.json").write_text(json.dumps({"channel": "https://www.youtube.com/@PlutusToys", "shorts": VID + [{"id": "bad", "title": "x", "date": "2026-12-01"}, {"id": "vid00000001", "title": "дубль", "date": "2026-12-01"}, {"id": "vid99999999", "title": "<b>", "date": "2026-12-01"}, {"id": "vid88888888", "title": "Дата", "date": "2026-13-45"}]}, ensure_ascii=False), encoding="utf-8")
+with contextlib.redirect_stderr(io.StringIO()) as _e:
+    _vm, _vl = bs._load_videos(str(tmp / "vids.json"))
+chk("_load_videos: 5 коректних, за датою від нових; кривий id, дубль, «<», кривa дата — пропущено ГОЛОСНО", [v["id"] for v in _vl] == [f"vid{i:08d}" for i in (5, 4, 3, 2, 1)] and _e.getvalue().count("пропущено") == 4 and _vm["channel"].startswith("https://www.youtube.com/"))
+chk("нема файлу відео → порожньо", bs._load_videos(str(tmp / "no.json")) == ({}, []))
+bs.TALES_VIDEOS_FILE = str(tmp / "vids.json")
+_T3 = {k: dict(v) for k, v in TALES.items()}
+_T3["kazka-pro-kotyka"]["short"] = "vid00000002"
+_T3["kazka-pro-dobro"]["short"] = "vid77777777"   # такого Short нема у файлі
+(tmp / "tales.json").write_text(json.dumps(_T3, ensure_ascii=False), encoding="utf-8")
+err = build()
+hb = pg("kazky-plutusa.html")
+ldv = [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', hb, re.S)]
+vo = [x for x in ldv if x.get("@type") == "VideoObject"]
+chk("хаб: «Мульти з Плутусом» — рівно 3 останні (5, 4, 3), iframe youtube-nocookie з loading=lazy і title, посилання на канал",
+    "<h2>Мульти з Плутусом</h2>" in hb and hb.count("<iframe") == 3 and hb.count('loading="lazy"') >= 3 and all(f'youtube-nocookie.com/embed/vid{i:08d}"' in hb for i in (5, 4, 3)) and "vid00000002" not in hb
+    and 'href="https://www.youtube.com/@PlutusToys"' in hb)
+chk("хаб: VideoObject ×3 — name, description, thumbnailUrl (i.ytimg.com), uploadDate, duration PT12S, embedUrl", len(vo) == 3 and all(x["duration"] == "PT12S" and x["thumbnailUrl"].startswith("https://i.ytimg.com/vi/") and x["embedUrl"].startswith("https://www.youtube-nocookie.com/embed/") and x["uploadDate"].startswith("2026-12-") and x["description"] and x["name"] for x in vo))
+kk = pg("kazka-pro-kotyka.html")
+chk("казка з short: «Подивись мульт про Плутуса: <назва>» → youtube.com/shorts/<id>, rel=noopener; казка без short — рядка нема", '<b>Подивись мульт про Плутуса:</b> <a href="https://www.youtube.com/shorts/vid00000002" rel="noopener" target="_blank">Мульт 2</a>' in kk and "Подивись мульт" not in pg("kazka-pro-zaichyka.html"))
+chk("short, якого нема у plutus_videos.json: рядка нема + голосне попередження", "Подивись мульт" not in pg("kazka-pro-dobro.html") and "vid77777777" in err)
+home = pg("index.html")
+chk("A5: sameAs головної містить TikTok", bs.TIKTOK_URL == "https://www.tiktok.com/@plutustoys.ua" and "https://www.tiktok.com/@plutustoys.ua" in home)
+bs.TALES_VIDEOS_FILE = str(tmp / "no_vids.json")
+build()
+chk("без plutus_videos.json: блоку «Мульти з Плутусом» і VideoObject нема", "Мульти з Плутусом" not in pg("kazky-plutusa.html") and "VideoObject" not in pg("kazky-plutusa.html"))
+(tmp / "tales.json").write_text(json.dumps(TALES, ensure_ascii=False), encoding="utf-8")
+
 # застаріла казка прибирається
 (tmp / "tales.json").write_text(json.dumps({k: v for k, v in TALES.items() if k != "kazka-pro-dobro"}, ensure_ascii=False), encoding="utf-8")
 build()
@@ -188,6 +218,13 @@ if real_p.exists():
     chk("реальні казки: без грошових слів, закликів «купуйте», доставки, Миколая, 18+, «шукають», зрубаних ялинок", not any(BADW.search(json.dumps(e, ensure_ascii=False)) for e in real.values()))
     chk("реальні казки: 400–700 слів, title ≤ TITLE_MAX, description ≤ DESC_MAX, 2–3 питання, унікальні title", all(400 <= bs._tales_words(e["text"]) <= 700 and len(e["title"]) <= bs.TITLE_MAX and len(e["description"]) <= bs.DESC_MAX and 2 <= len(e["questions"]) <= 3 for e in real.values())
         and len({e["title"] for e in real.values()}) == len(real))
+
+real_v = SITE / "plutus_videos.json"
+if real_v.exists():
+    _rm, _rv = bs._load_videos(str(real_v))
+    _rawv = json.loads(real_v.read_text(encoding="utf-8"))
+    chk("реальний plutus_videos.json: усі Shorts проходять завантажувач (без тихих втрат), канал і TikTok задано; short-и казок є у файлі", len(_rv) == len(_rawv["shorts"]) >= 3 and _rm.get("channel") and _rm.get("tiktok") == bs.TIKTOK_URL
+        and all(e.get("short") in {v["id"] for v in _rv} for e in real.values() if e.get("short")))
 
 print("\n" + ("ALL OK" if not F else f"FAIL: {len(F)}"))
 sys.exit(1 if F else 0)

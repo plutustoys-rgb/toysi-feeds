@@ -734,3 +734,8 @@ html.age-pending body{overflow:hidden}
 /* Кнопка «У кошик» у картці списку (17.12): на всю ширину картки, під ціною */
 .card .buy-mini{margin-top:8px;width:100%;min-height:38px;border:1px solid var(--accent);background:var(--surface);color:var(--accent);border-radius:999px;padding:7px 12px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
 .card .buy-mini:hover,.card .buy-mini:focus-visible{background:var(--accent);color:#fff}
+.tale-color,.tale-video{margin:12px 0 0;font-size:15px;line-height:1.5}
+.tale-color a,.tale-video a{color:#8a3b00;text-decoration:underline;font-weight:600}
+.tales-videos-list{list-style:none;margin:8px 0 12px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.tales-videos-list figure{margin:0}.tales-videos-list iframe{display:block;width:100%;aspect-ratio:9/16;border:0;border-radius:12px;background:#f4efe6}
+.tales-videos-list figcaption{margin-top:6px;font-size:14px;line-height:1.35}

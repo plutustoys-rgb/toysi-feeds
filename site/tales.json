@@ -39,7 +39,8 @@
   "link": {
    "url": "https://plutustoys.com.ua/rozmalovky.html",
    "anchor": "Розмальовки для друку"
-  }
+  },
+  "short": "z0oDCBCpgXU"
  },
  "kazka-pro-vedmedyka": {
   "n": 3,
@@ -148,7 +149,8 @@
   "link": {
    "url": "https://plutustoys.com.ua/podarunok-na-4-roky.html",
    "anchor": "Подарунок дитині на 4 роки"
-  }
+  },
+  "short": "QRt73Wp2JVc"
  },
  "kazka-pro-dobro": {
   "n": 9,
@@ -166,7 +168,8 @@
   "link": {
    "url": "https://plutustoys.com.ua/podarunok-na-6-rokiv.html",
    "anchor": "Подарунок дитині на 6 років"
-  }
+  },
+  "short": "z0oDCBCpgXU"
  },
  "kazka-pro-zymu": {
   "n": 10,
@@ -185,7 +188,8 @@
    "url": "https://plutustoys.com.ua/podarunky.html",
    "anchor": "Подарунки дитині"
   },
-  "coloring": "plutus-snizhynky-rozmalovka"
+  "coloring": "plutus-snizhynky-rozmalovka",
+  "short": "pDAch2wX_4A"
  },
  "kazka-pro-novyi-rik": {
   "n": 11,
@@ -204,7 +208,8 @@
    "url": "https://plutustoys.com.ua/rozmalovky-novorichni.html",
    "anchor": "Новорічні розмальовки"
   },
-  "coloring": "plutus-hirlianda-rozmalovka"
+  "coloring": "plutus-hirlianda-rozmalovka",
+  "short": "VA7eSQpZKvA"
  },
  "kazka-na-nich-dlia-3-rokiv": {
   "n": 12,
@@ -222,6 +227,7 @@
   "link": {
    "url": "https://plutustoys.com.ua/podarunok-na-3-roky.html",
    "anchor": "Подарунок дитині на 3 роки"
-  }
+  },
+  "short": "z0oDCBCpgXU"
  }
 }

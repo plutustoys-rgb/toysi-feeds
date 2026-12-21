@@ -1,8 +1,14 @@
 {
- "_джерело": "SMM-agent 20.12.2026 (SMM_youtube_shorts_list_2026-12-20.md): опубліковані YouTube Shorts @PlutusToys, зняті наживо; тривалість усіх 12 с; нові додає SMM після виходу.",
+ "_джерело": "SMM-agent 20.12.2026 (SMM_youtube_shorts_list_2026-12-20.md): опубліковані YouTube Shorts @PlutusToys, зняті наживо; тривалість 12–13 с; нові додає SMM після виходу.",
  "channel": "https://www.youtube.com/@PlutusToys",
  "tiktok": "https://www.tiktok.com/@plutustoys.ua",
  "shorts": [
+  {
+   "id": "CePmqOhKjOw",
+   "title": "Плутус і неслухняне відображення",
+   "date": "2026-12-21",
+   "seconds": 13
+  },
   {
    "id": "q8RqGBKvjy8",
    "title": "Плутус пакує подарунок, а стрічка вирішила інакше",

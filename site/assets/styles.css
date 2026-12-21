@@ -772,3 +772,12 @@ html.age-pending body{overflow:hidden}
 .tale-extras a{color:#8a3b00;font-weight:600}
 @media(max-width:600px){.tale-grid{grid-template-columns:1fr}.tale-others .tale-grid{grid-template-columns:1fr 1fr;gap:12px}.tale-others .tale-card h3{font-size:15px}.tale-others .tale-card-body{padding:10px 10px 12px}.tale-hero{padding:0 20px}.tale-hero img{border-radius:16px}}
 .porady-sec .tales-videos-list{margin:8px 0 12px;padding:0}.tv-facade img.tv-thumb{display:block;width:100%;height:100%;max-width:none;object-fit:cover}
+/* карусель мультів на хабі казок (власник 21.12): гортання вбік без JS, стрілки додає app.js */
+.tv-carousel{position:relative;margin:8px 0 14px}
+.tv-carousel .tales-videos-list{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;padding:4px 2px 12px;margin:0;scrollbar-width:thin}
+.tv-carousel .tales-videos-list>li{flex:0 0 auto;width:176px;scroll-snap-align:start}
+.tv-carousel .tales-videos-list>li.tv-playing{width:min(300px,80vw)}
+.tv-carousel .tales-videos-list figcaption{font-size:13px}
+.tv-nav{position:absolute;top:calc(50% - 56px);z-index:2;width:40px;height:40px;border:0;border-radius:50%;background:#e8590c;color:#fff;font-size:26px;line-height:38px;text-align:center;cursor:pointer;padding:0;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.tv-nav:disabled{opacity:.35;cursor:default}.tv-prev{left:-8px}.tv-next{right:-8px}
+@media(max-width:560px){.tv-carousel .tales-videos-list>li{width:150px}.tv-nav{display:none}}

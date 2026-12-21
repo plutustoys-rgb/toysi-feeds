@@ -1856,7 +1856,28 @@
     f.allow = "autoplay; encrypted-media; picture-in-picture";
     f.referrerPolicy = "strict-origin-when-cross-origin";
     f.setAttribute("allowfullscreen", "");
+    var li = b.closest ? b.closest(".tv-carousel li") : null;   // в каруселі активний мульт стає ширшим і центрується
     b.parentNode.replaceChild(f, b);
+    if(li){ li.classList.add("tv-playing"); if(li.scrollIntoView) li.scrollIntoView({block:"nearest", inline:"center"}); }
     f.focus();   // фокус клавіатури не губиться після заміни кнопки
   });
+})();
+(function(){
+  // карусель мультів: стрілки лише з JS (без JS гортається свайпом/коліщатком/клавішами)
+  function init(){
+    var cs = document.querySelectorAll(".tv-carousel");
+    for(var i=0;i<cs.length;i++){ (function(c){
+      var l = c.querySelector(".tales-videos-list"); if(!l) return;
+      function mk(cls, label, ch, dir){
+        var n = document.createElement("button"); n.type = "button"; n.className = "tv-nav " + cls;
+        n.setAttribute("aria-label", label); n.textContent = ch;
+        n.addEventListener("click", function(){ l.scrollBy({left: dir * Math.max(160, l.clientWidth * 0.8), behavior: "smooth"}); });
+        c.appendChild(n); return n;
+      }
+      var p = mk("tv-prev", "Попередні мульти", "\u2039", -1), n = mk("tv-next", "Наступні мульти", "\u203A", 1);
+      function upd(){ p.disabled = l.scrollLeft < 4; n.disabled = l.scrollLeft + l.clientWidth >= l.scrollWidth - 4; }
+      l.addEventListener("scroll", upd, {passive: true}); window.addEventListener("resize", upd); upd();
+    })(cs[i]); }
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

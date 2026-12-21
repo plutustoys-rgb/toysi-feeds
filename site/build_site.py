@@ -5866,7 +5866,7 @@ TALES_HUB_DEFAULT = {"title": "Казки Плутуса — короткі ка
                      "intro": "Казки про Плутуса — короткі історії для читання вголос. Біля кожної казки вказано вік і час читання, а після тексту є кілька питань, які можна обговорити з дитиною."}
 TALES_BUILT = []   # [(slug, h1)] казок, збудованих у цій збірці (підвал, розмальовки й хаб читають)
 TALES_VIDEOS_FILE = os.path.join(OUT, "plutus_videos.json")
-TALES_HUB_VIDEOS = 3   # скільки останніх Shorts показуємо на хабі казок (SEO: 3–4; вага сторінки)
+TALES_HUB_VIDEOS = 30   # стеля числа Shorts у каруселі на хабі казок (власник 21.12: карусель з усіма мультами; прев'ю lazy, ~35 КБ кожне)
 _VIDEO_ID_RX = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
@@ -6100,9 +6100,9 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
         written.append((fname, "0.6", "monthly"))
     cards = '<ul class="tale-grid tale-grid-hub">' + "".join(_tale_card(s, e, tag="h2", eager=(k < 3)) for k, (s, e) in enumerate(tales.items())) + "</ul>"
     vids = (videos or [])[:TALES_HUB_VIDEOS]   # CROSSLINK A3: «Мульти з Плутусом» — останні Shorts, вбудовані youtube-nocookie з lazy-load
-    vid_html = ('<section class="porady-sec tales-videos" id="multy"><h2>Мульти з Плутусом</h2><ul class="tales-videos-list">' + "".join(
+    vid_html = ('<section class="porady-sec tales-videos" id="multy"><h2>Мульти з Плутусом</h2><div class="tv-carousel"><ul class="tales-videos-list" tabindex="0" aria-label="Мульти з Плутусом: гортайте вбік">' + "".join(
         f'<li><figure><button type="button" class="tv-facade" data-yt="{v_["id"]}" data-title="{esc(v_["title"])}" aria-label="Дивитися мульт: {esc(v_["title"])}">{_video_thumb_img(v_["id"])}<span class="tv-play" aria-hidden="true">▶</span></button><figcaption>{esc(v_["title"])}<br><a href="https://www.youtube.com/shorts/{v_["id"]}" rel="noopener" target="_blank">Дивитися на YouTube</a></figcaption></figure></li>' for v_ in vids)   # фасад click-to-load (SEO 20.12): до кліку жодного запиту до YouTube; iframe youtube-nocookie вставляє app.js після кліку
-        + '</ul>' + (f'<p><a href="{esc(channel)}" rel="noopener" target="_blank">Усі мульти з Плутусом на YouTube</a></p>' if channel else '') + '</section>') if vids else ""
+        + '</ul></div>' + (f'<p><a href="{esc(channel)}" rel="noopener" target="_blank">Усі мульти з Плутусом на YouTube</a></p>' if channel else '') + '</section>') if vids else ""
     hub_body = (crumbs_html(hub_trail) + f'<h1 class="page">{esc(hub["h1"])}</h1><div class="gift-intro">{_tales_paras(hub["intro"])}</div>{cards}{vid_html}'
                 + '<nav class="gift-links" aria-label="Розділи"><p>' + (f"{rozm} · " if rozm else "") + '<a href="catalog.html">Увесь каталог</a></p></nav>')
     head = breadcrumb_ld(hub_trail) + "".join(_ld_script(_video_ld(v_)) for v_ in vids) + _ld_script({"@context": "https://schema.org", "@type": "CollectionPage", "name": hub["h1"], "inLanguage": "uk", "description": hub["description"],

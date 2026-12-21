@@ -275,14 +275,14 @@ Q10_SLUGS = ("perukarski-nabory", "bihovely", "stilchyky-dlia-hoduvannia", "plas
 _err_q10 = io.StringIO()
 with contextlib.redirect_stderr(_err_q10):
     _real_seo = bs._load_category_seo(str(HERE / "site" / "category_seo.json"))
-chk("Q10 (SEO 21.11): 13 нових перекрить категорій у реальному category_seo.json завантажені без попереджень; title ≤ TITLE_MAX, вступ 80–150 слів, 3–6 FAQ, без кутових дужок, H1 не порожній",
+chk("Q10 (SEO 21.11): 13 нових перекрить категорій у реальному category_seo.json завантажені без попереджень; title ≤ TITLE_MAX, вступ 80–150 слів, 3–8 FAQ, без кутових дужок, H1 не порожній",
     all(s_ in _real_seo and len(_real_seo[s_]["title"]) <= bs.TITLE_MAX and 80 <= len(_real_seo[s_]["intro"].split()) <= 150 and bs.CATEGORY_SEO_FAQ_MIN <= len(_real_seo[s_]["faq"]) <= bs.CATEGORY_SEO_FAQ_MAX
         and "<" not in str(_real_seo[s_]) and ">" not in str(_real_seo[s_]) and _real_seo[s_]["h1"].strip() for s_ in Q10_SLUGS) and _err_q10.getvalue() == "")
-chk("«Настільні ігри» (SEO 21.11 21:01): slug nastilni-ihry у реальному category_seo.json завантажений; title ≤ TITLE_MAX, 3–6 FAQ, без кутових дужок; запит «настольные игры» і «зокрема» (відкритий перелік) на місці",
+chk("«Настільні ігри» (SEO 21.11 21:01): slug nastilni-ihry у реальному category_seo.json завантажений; title ≤ TITLE_MAX, 3–8 FAQ, без кутових дужок; запит «настольные игры» і «зокрема» (відкритий перелік) на місці",
     "nastilni-ihry" in _real_seo and len(_real_seo["nastilni-ihry"]["title"]) <= bs.TITLE_MAX and bs.CATEGORY_SEO_FAQ_MIN <= len(_real_seo["nastilni-ihry"]["faq"]) <= bs.CATEGORY_SEO_FAQ_MAX
     and "<" not in str(_real_seo["nastilni-ihry"]) and ">" not in str(_real_seo["nastilni-ihry"]) and "настольные игры" in _real_seo["nastilni-ihry"]["intro"] and "зокрема" in _real_seo["nastilni-ihry"]["intro"])
 Q11_SLUGS = ('lol', 'inshi-pazly', 'supermarket', 'koliasky-dlia-lialok', 'horshchyky-i-vannochky', 'konstruktory', 'boks', 'mashynky-na-batarey-kakh', 'samokaty-chotyrykolisni', 'pazly-castorland', 'mebli-dlia-lialok', 'metalevi-konstruktory', 'khudozhni-knyhy')
-chk("Q11 (SEO 21.11 22:13): 13 нових перекрить категорій у реальному category_seo.json завантажені; title ≤ TITLE_MAX, 3–6 FAQ, без кутових дужок, H1 не порожній, поле _звірка не потрапило",
+chk("Q11 (SEO 21.11 22:13): 13 нових перекрить категорій у реальному category_seo.json завантажені; title ≤ TITLE_MAX, 3–8 FAQ, без кутових дужок, H1 не порожній, поле _звірка не потрапило",
     all(s_ in _real_seo and len(_real_seo[s_]["title"]) <= bs.TITLE_MAX and bs.CATEGORY_SEO_FAQ_MIN <= len(_real_seo[s_]["faq"]) <= bs.CATEGORY_SEO_FAQ_MAX
         and "<" not in str(_real_seo[s_]) and ">" not in str(_real_seo[s_]) and _real_seo[s_]["h1"].strip() and "_звірка" not in str(_real_seo[s_]) for s_ in Q11_SLUGS))
 _cnt_rx = re.compile(r"\d+\s+з\s+\d+|у розділі\s+\d|у назвах\s+\d|\d+\s+(?:товар|набор|модел|іграш|виріб|позиц)", re.I)

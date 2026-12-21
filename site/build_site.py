@@ -6553,7 +6553,8 @@ def write_coloring_pages(plan, prods):
 
 # ── SEO 18.11 (рішення власника «запускай обидві»): перекриття SEO-полів категорії + сторінки-добори за назвою ──
 CATEGORY_SEO_FILE = os.path.join(OUT, "category_seo.json")
-CATEGORY_SEO_FAQ_MIN, CATEGORY_SEO_FAQ_MAX = 3, 6
+CATEGORY_SEO_FAQ_MIN, CATEGORY_SEO_FAQ_MAX = 3, 8   # 6 -> 8: skvishi (SKVISHI1, SEO 21.12)
+GROUP_FAQ_MAX = 6   # сторінки груп (group_faq.json) лишаються з межею 6
 _CATEGORY_SEO = {}   # {slug категорії: {title, h1, intro, faq: [(q, a)], description?}} — нема запису → категорія як раніше
 _SEO_BAD_TEXT_RX = re.compile(r"оригінал|офіційн|ліцензійн|дистриб|kiddi\s*svit|кіддісвіт|\bkvu?-[0-9]|<|>", re.I)
 
@@ -6640,7 +6641,7 @@ def _load_group_faq(path=None):
             print(f"[build] ⚠ group_faq.json[{key}]: заборонене слово (оригінал/офіційний/ліцензійний/дистриб'ютор), ім'я постачальника чи «<» «>» — запис пропущено", file=sys.stderr)
             continue
         _warn_money_rendered("група-FAQ", key, _all)
-        _GROUP_FAQ[str(key)] = faq[:CATEGORY_SEO_FAQ_MAX]
+        _GROUP_FAQ[str(key)] = faq[:GROUP_FAQ_MAX]
     return _GROUP_FAQ
 
 
@@ -6660,7 +6661,7 @@ def _group_faq_ld(fname):
 # Сторінки-добори за назвою товару (не за категорією): slug, H1, title, slug категорії-батька, предикат за назвою. Тексти — site/selection_pages.json {slug: {intro, faq}} від Копірайтера.
 SELECTION_TEXTS_FILE = os.path.join(OUT, "selection_pages.json")
 SELECTION_MIN_ITEMS, SELECTION_MAX_ITEMS = 12, 48
-SELECTION_FAQ_MIN, SELECTION_FAQ_MAX = 3, 5
+SELECTION_FAQ_MIN, SELECTION_FAQ_MAX = 3, 8   # 5 -> 8: antystres-do-100-hrn (SKVISHI1, SEO 21.12)
 _SEL_KOSA_RX = re.compile(r"(?<!\w)кос(?:а|у|ою|ої|ій|і|ий|ого|и|их|им|ими|е)?\.?\s*(?:лін|з\s*доп)|допоміжн", re.I)   # аудит #1726: «космос лінія» не ловимо, «кос. лінія» ловимо
 SELECTION_ALLOW_NOINDEX = frozenset(("zoshyty-u-kosu-liniiu", "almazna-mozaika-dlia-ditei", "nastilna-hra-mafiia", "nastilna-hra-krokodyl"))   # SEO 14.12 (AI2, рішення A): мафія й крокодил — теж з noindex-RT (інакше «Крокодил» лише 7 індексованих < 12 і сторінки нема); SEO 19.11: у добір цієї сторінки беремо й noindex-картки (RT-зошити «Кенділенд» тощо), інакше лишається 6 Toysi < SELECTION_MIN_ITEMS; для решти сторінок правило «лише індексовані» незмінне
 SEL_PARENT_GIFT = "__gift"   # батько — хаб подарунків (podarunky.html), а не категорія

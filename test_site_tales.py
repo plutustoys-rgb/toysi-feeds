@@ -248,5 +248,19 @@ chk("типографіка: слово після апострофа (подв�
     "подвір&#x27;я стало" in bs._tales_paras("У подвір'я стало тихо.") and "<br>—\u00a0Я" in bs._tales_paras("Рядок.\n— Я йду."))
 chk("типографіка не чіпає слів, що містять однолітерні склади", "Плутус" in _np and "\u00a0лутус" not in _np)
 
+import tempfile as _tf
+_old_out = bs.OUT
+with _tf.TemporaryDirectory() as _td:
+    os.makedirs(os.path.join(_td, "video_thumbs"))
+    open(os.path.join(_td, "video_thumbs", "abcdefghijk.jpg"), "wb").write(b"x")
+    bs.OUT = _td
+    chk("обкладинка мульта: є файл video_thumbs/<id>.jpg — своя копія 9:16 (без URL YouTube), нема файлу або id некоректний — маскот",
+        'class="tv-thumb" src="video_thumbs/abcdefghijk.jpg"' in bs._video_thumb_img("abcdefghijk") and "ytimg" not in bs._video_thumb_img("abcdefghijk")
+        and "plutus_mascot_s.png" in bs._video_thumb_img("zzzzzzzzzzz") and "plutus_mascot_s.png" in bs._video_thumb_img("../etc/passwd"))
+bs.OUT = _old_out
+if real_v.exists():
+    chk("реальні Shorts: для кожного id є кадр site/video_thumbs/<id>.jpg (360×640, ≤60 KB)",
+        all((SITE / "video_thumbs" / f"{v['id']}.jpg").is_file() and (SITE / "video_thumbs" / f"{v['id']}.jpg").stat().st_size <= 60000 for v in _rawv["shorts"]))
+
 print("\n" + ("ALL OK" if not F else f"FAIL: {len(F)}"))
 sys.exit(1 if F else 0)

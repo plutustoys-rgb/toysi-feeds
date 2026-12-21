@@ -46,7 +46,7 @@ def load(data, raw=None):
 r, e = load({"group-konstruktory": {"faq": pairs(3)}})
 chk("3 пари: прийнято, без попереджень", list(r) == ["group-konstruktory"] and len(r["group-konstruktory"]) == 3 and not e)
 r, e = load({"group-konstruktory": {"faq": pairs(9)}})
-chk("більше 6 пар: обрізано до 6", len(r["group-konstruktory"]) == bs.CATEGORY_SEO_FAQ_MAX == 6)
+chk("більше 6 пар: обрізано до 6", len(r["group-konstruktory"]) == bs.GROUP_FAQ_MAX == 6)
 r, e = load({"group-konstruktory": {"faq": pairs(2)}})
 chk("2 пари: пропущено ГОЛОСНО", r == {} and "group_faq.json[group-konstruktory]" in e)
 bad = pairs(3)

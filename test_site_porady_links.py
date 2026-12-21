@@ -91,6 +91,9 @@ chk(f"реальний porady.json: без грошових слів ({money}) �
 chk("PORADY_FOR_GIFT посилається лише на slug з PORADY_SLUGS", all(x in bs.PORADY_SLUGS for v in bs.PORADY_FOR_GIFT.values() for x in v))
 _css = (HERE / "site" / "assets" / "styles.css").read_text(encoding="utf-8")
 chk("CSS: посилання в розділах статті і FAQ видимі (колір+підкреслення), не зливаються з текстом", ".porady-sec a" in _css and ".gift-faq a" in _css and ".porady-sec a:hover" in _css)
+_NYART = "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"
+_OFFSEASON = ["podarunok-do-%s-hrn" % s_ for s_ in (100, 150, 200, 250, 300, 400, 500, 1000)] + ["podarunok-na-4-roky", "podarunok-na-6-rokiv", "podarunok-na-8-rokiv"]
+chk("SEO 21.12: бюджетні добірки і вікові 4/6/8 лінкують статтю про Новий рік і Різдво (поза сезоном стаття про Миколая схована — лишалося 0 посилань на порадник)", all(_NYART in bs.PORADY_FOR_GIFT[s_] for s_ in _OFFSEASON))
 chk("PORADY_SLUGS без дублів", len(set(bs.PORADY_SLUGS)) == len(bs.PORADY_SLUGS))
 
 if F:

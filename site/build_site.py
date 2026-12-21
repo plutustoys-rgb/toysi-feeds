@@ -5694,7 +5694,7 @@ GIFT_ARTICLES_BUILT = []    # [(slug, title)] статей, які побудо�
 # які статті лінкує яка сторінка подарунків (і, зворотно, на які сторінки подарунків веде стаття)
 PORADY_FOR_GIFT = {
     "podarunok-na-mykolaia": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv"),
-    "novorichnyi-podarunok-dytyni": ("porady-shcho-podaruvaty-na-mykolaia", "porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
+    "novorichnyi-podarunok-dytyni": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo"),
     "podarunok-na-rizdvo": ("porady-podarunok-na-5-rokiv", "porady-shcho-podaruvaty-dytyni-na-novyi-rik-i-rizdvo", "porady-podarunok-khreshcheniku-na-rizdvo"),
     "podarunok-do-100-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),
     "podarunok-do-150-hrn": ("porady-shcho-podaruvaty-na-mykolaia",),

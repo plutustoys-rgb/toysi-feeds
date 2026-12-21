@@ -6021,6 +6021,16 @@ def _tale_cover(slug):
     return rel if os.path.isfile(os.path.join(OUT, rel)) else None
 
 
+VIDEO_THUMBS_DIR = "video_thumbs"   # кадри Shorts 9:16 (360×640) для плиток мультів на хабі казок
+
+
+def _video_thumb_img(vid):
+    """Обкладинка мульта на хабі казок: власна копія кадру Shorts (site/video_thumbs/<id>.jpg, 9:16) — як у Shorts на YouTube, без запитів до YouTube до кліку; нема файлу — маскот."""
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid) and os.path.isfile(os.path.join(OUT, VIDEO_THUMBS_DIR, f"{vid}.jpg")):
+        return f'<img class="tv-thumb" src="{VIDEO_THUMBS_DIR}/{vid}.jpg" alt="" width="360" height="640" loading="lazy" decoding="async">'
+    return '<img src="assets/plutus_mascot_s.png" alt="" width="210" height="192" loading="lazy" decoding="async">'
+
+
 def _tale_card(slug, e, tag="h2", eager=False):
     """Картка казки: обкладинка 4:3 (або заглушка з маскотом), назва, вік і час, короткий опис (лише на хабі)."""
     cv = _tale_cover(slug)
@@ -6080,7 +6090,7 @@ def write_tales(tales, hub, link_ok=None, color_sheets=None, videos=None, channe
     cards = '<ul class="tale-grid tale-grid-hub">' + "".join(_tale_card(s, e, tag="h2", eager=(k < 3)) for k, (s, e) in enumerate(tales.items())) + "</ul>"
     vids = (videos or [])[:TALES_HUB_VIDEOS]   # CROSSLINK A3: «Мульти з Плутусом» — останні Shorts, вбудовані youtube-nocookie з lazy-load
     vid_html = ('<section class="porady-sec tales-videos" id="multy"><h2>Мульти з Плутусом</h2><ul class="tales-videos-list">' + "".join(
-        f'<li><figure><button type="button" class="tv-facade" data-yt="{v_["id"]}" data-title="{esc(v_["title"])}" aria-label="Дивитися мульт: {esc(v_["title"])}"><img src="assets/plutus_mascot_s.png" alt="" width="210" height="192" loading="lazy" decoding="async"><span class="tv-play" aria-hidden="true">▶</span></button><figcaption>{esc(v_["title"])}<br><a href="https://www.youtube.com/shorts/{v_["id"]}" rel="noopener" target="_blank">Дивитися на YouTube</a></figcaption></figure></li>' for v_ in vids)   # фасад click-to-load (SEO 20.12): до кліку жодного запиту до YouTube; iframe youtube-nocookie вставляє app.js після кліку
+        f'<li><figure><button type="button" class="tv-facade" data-yt="{v_["id"]}" data-title="{esc(v_["title"])}" aria-label="Дивитися мульт: {esc(v_["title"])}">{_video_thumb_img(v_["id"])}<span class="tv-play" aria-hidden="true">▶</span></button><figcaption>{esc(v_["title"])}<br><a href="https://www.youtube.com/shorts/{v_["id"]}" rel="noopener" target="_blank">Дивитися на YouTube</a></figcaption></figure></li>' for v_ in vids)   # фасад click-to-load (SEO 20.12): до кліку жодного запиту до YouTube; iframe youtube-nocookie вставляє app.js після кліку
         + '</ul>' + (f'<p><a href="{esc(channel)}" rel="noopener" target="_blank">Усі мульти з Плутусом на YouTube</a></p>' if channel else '') + '</section>') if vids else ""
     hub_body = (crumbs_html(hub_trail) + f'<h1 class="page">{esc(hub["h1"])}</h1><div class="gift-intro">{_tales_paras(hub["intro"])}</div>{cards}{vid_html}'
                 + '<nav class="gift-links" aria-label="Розділи"><p>' + (f"{rozm} · " if rozm else "") + '<a href="catalog.html">Увесь каталог</a></p></nav>')

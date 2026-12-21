@@ -5901,10 +5901,21 @@ def _load_videos(path=None):
     return meta, out
 
 
+def _video_upload_date(d):
+    """uploadDate для VideoObject: повний ISO 8601 з поясом Києва (GSC 21.12: дата без часового поясу — попередження). РРРР-ММ-ДД → РРРР-ММ-ДДT00:00:00+02:00 (зима) / +03:00 (літо: після останньої неділі березня до останньої неділі жовтня включно). Північ — щоб значення не потрапило в майбутнє."""
+    y, m, dd = (int(x) for x in d.split("-"))
+    def _last_sun(month):
+        day = datetime(y, month, 31).date()
+        return day - timedelta(days=(day.weekday() + 1) % 7)
+    cur = datetime(y, m, dd).date()
+    off = "+03:00" if _last_sun(3) < cur <= _last_sun(10) else "+02:00"
+    return f"{d}T00:00:00{off}"
+
+
 def _video_ld(v):
     """VideoObject для вбудованого Short: назва, опис, прев'ю (i.ytimg.com), дата, тривалість, embedUrl."""
     return {"@context": "https://schema.org", "@type": "VideoObject", "name": v["title"], "description": f"{v['title']}. Короткий мультфільм про Плутуса, {v['seconds']} секунд.",
-            "thumbnailUrl": f"https://i.ytimg.com/vi/{v['id']}/hqdefault.jpg", "uploadDate": v["date"], "duration": f"PT{v['seconds']}S",
+            "thumbnailUrl": f"https://i.ytimg.com/vi/{v['id']}/hqdefault.jpg", "uploadDate": _video_upload_date(v["date"]), "duration": f"PT{v['seconds']}S",
             "embedUrl": f"https://www.youtube-nocookie.com/embed/{v['id']}", "inLanguage": "uk"}
 _TALES_DATE_RX = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 

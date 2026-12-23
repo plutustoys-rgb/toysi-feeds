@@ -657,7 +657,7 @@ w7, o7 = _wait_case("WT107", "REF 2 шт. Сума замовлення: 169,02 
 chk("«Новий» 24,1 год: очікування закінчилось — problems", bool(w7["problems"]))
 w8, o8 = _wait_case("WT108", "REF 2 шт. Сума замовлення: 169,02 грн Новий", -5)
 chk("created_at у майбутньому (битий запис): не чекаємо вічно — problems як раніше", bool(w8["problems"]))
-# 23.12.2026: ескалація «застрягло в Новий» (RT000798813: товар віддаленого складу, резерв неможливий, 3 год мовчання). Поріг RT_WAIT_ESCALATE_MIN (90 хв від оформлення в RT) — не підтверджує і не дає problems, лише 🟠 rt_stuck_new.
+# 23.12.2026: ескалація «застрягло в Новий» (реальний випадок 23.12: товар віддаленого складу, резерв неможливий, 3 год мовчання). Поріг RT_WAIT_ESCALATE_MIN (90 хв від оформлення в RT) — не підтверджує і не дає problems, лише 🟠 rt_stuck_new.
 _esc = []
 _orig_alert_w = rr._alert
 rr._alert = lambda oid, key, text, cooldown=0: _esc.append((oid, key, cooldown))
@@ -679,7 +679,7 @@ e2, er2, eo2 = _esc_case("WT110", "REF 1 шт. Сума замовлення: 16
 chk("«Новий» 89 хв: межа не досягнута — алерту нема", not any(k == "rt_stuck_new" for _, k, _c in _esc))
 _esc.clear()
 e3, er3, eo3 = _esc_case("WT111", "REF 1 шт. Сума замовлення: 1602,00 грн Новий", 95)
-chk("«Новий» 95 хв: 🟠 rt_stuck_new для цього замовлення з повтором раз на 6 год, НЕ підтверджено, problems порожні, є запис в actions",
+chk("«Новий» 95 хв: 🟠 rt_stuck_new для цього замовлення з повтором раз на 12 год, НЕ підтверджено, problems порожні, є запис в actions",
     [(o, k, c) for o, k, c in _esc if k == "rt_stuck_new"] == [(e3, "rt_stuck_new", rr.RT_WAIT_ESCALATE_COOLDOWN)] and eo3["rt_confirmed_at"] is None and not er3["problems"] and any("rt_stuck_new" in a for a in er3["actions"]))
 _esc.clear()
 e4, er4, eo4 = _esc_case("WT112", "REF 1 шт. Сума замовлення: 1602,00 грн В обробці", 130)
@@ -690,6 +690,12 @@ chk("_rt_wait_minutes: rt_updated_at має перевагу над created_at; 
     and rr._rt_wait_minutes({"rt_updated_at": "", "created_at": "2026-12-23T10:54:34"}, now=__import__("datetime").datetime(2026, 12, 23, 11, 54, 34)) == 60
     and rr._rt_wait_minutes({"rt_updated_at": "2026-12-23T15:00:00"}, now=__import__("datetime").datetime(2026, 12, 23, 14, 0, 0)) is None
     and rr._rt_wait_minutes({}) is None)
+# аудит #2968: health_check показує як 🟠 лише категорію error (класифікація за заголовком алерту) — текст має бути «error», інакше Код не побачить його в brief
+_txt_cap = []
+rr._alert = lambda oid, key, text, cooldown=0: _txt_cap.append(text)
+_esc_case("WT113", "REF 1 шт. Сума замовлення: 1602,00 грн Новий", 100)
+import telegram_digest as _td_esc
+chk("текст алерту rt_stuck_new класифікується як «error» (потрапляє в health_check як 🟠)", bool(_txt_cap) and _td_esc._classify("🟠 RoyalToys eva_X: " + _txt_cap[0]) == "error")
 rr._alert = _orig_alert_w
 ac8 = new_order("AC8")
 with orders_db.get_connection() as c:

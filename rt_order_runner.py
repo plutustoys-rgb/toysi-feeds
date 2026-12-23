@@ -533,6 +533,13 @@ def _receipt_step(conn, d, order: dict, apply: bool) -> bool:
     return d.ensure_receipt(conn, order)
 
 
+def remote_warehouse_text(order: dict, remote_items) -> str:
+    """Текст алерту «віддалений склад RT». Prom: фіскальний чек видається ПІСЛЯ цього кроку — не стверджуємо, що чек є (аудит #2969 B2)."""
+    _chk = "чек НЕ видано (Prom: видайте вручну)" if order.get("platform") == "prom" else "чек уже видано"
+    return (f"збій: товар віддаленого складу RoyalToys (Одеса): {', '.join(sorted(set(remote_items)))} — автоматично не оформлюю (RT приймає Одесу лише по СВОЇЙ ТТН, відправка вт/ср/чт/сб). "
+            f"Потрібне ручне оформлення в кабінеті RT (Нова пошта → «З балансу»), далі ТТН RT внести в замовлення платформи; {_chk}, ТТН НП не створено")
+
+
 def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> dict:
     """Один крок(и) для замовлення. Повертає звіт-словник. deps — підміна зовнішніх викликів у тестах."""
     import orders_db
@@ -664,6 +671,8 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                 rep["actions"].append(f"кабінет RoyalToys (форма, без відправки): ready={rt.get('ready')}, кошик={rt.get('cart_total')}, мін.замовлення={rt.get('min_order_note')}" + (f", кошик ДЕШЕВШИЙ за очікуване за оптом на {rt.get('cart_below_expected')} грн" if rt.get('cart_below_expected') else ""))
                 if not rt.get("ready"):
                     rep["problems"].append(f"кабінет RoyalToys: {rt.get('problems')}")
+                if rt.get("remote_items"):
+                    rep["actions"].append(f"віддалений склад RT (Одеса): {', '.join(sorted(set(rt['remote_items'])))} — у реальному режимі буде стоп (manual + алерт)")
             if apply:
                 raise RunnerError(f"реальний режим недоступний: {why}")
             if state is None:
@@ -678,6 +687,21 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                 except Exception as e:  # noqa: BLE001
                     raise RunnerError(f"кабінет RoyalToys недоступний: {e}")
             rt = d.rt_dry_run(items, recipient)
+            if rt.get("remote_items"):
+                # 23.12.2026: товар складу «Одеса» RT відправляє ЛИШЕ по власній ТТН; наша ТТН + «Резерв» → RT скасовує замовлення, покупець чекає даремно. ТТН НЕ створюємо (ТТН-сироти нема),
+                # стан manual (щоб не повторювати кожні 15 хв), негайний алерт з діями: оформлення вручну в кабінеті RT (Нова пошта → З балансу), потім ТТН RT → платформа.
+                _rtxt = remote_warehouse_text(order, rt["remote_items"])
+                if apply:
+                    orders_db.set_rt_state(conn, oid, "manual", rt_error=_rtxt[:300])
+                    conn.commit()
+                    _alert(oid, "rt_remote_warehouse", _rtxt, cooldown=12 * 60 * 60)
+                    if order.get("platform") == "eva" and hasattr(d, "eva_accept"):
+                        try:
+                            d.eva_accept(order)         # EVA авто-скасовує непідтверджені за 24 год: 11 виставляємо одразу, як після звичайного резерву; далі ТТН RT вносимо вручну
+                        except Exception as e:  # noqa: BLE001
+                            print(f"[rt_runner] {oid}: EVA 11 не виставлено ({type(e).__name__})", file=sys.stderr)
+                rep["actions"].append("віддалений склад RT: ТТН не створено, стан manual + алерт rt_remote_warehouse")
+                return rep
             if not rt.get("ready"):
                 raise RunnerError(f"кабінет RoyalToys не готовий до оформлення: {rt.get('problems')}")
             if order.get("platform") == "prom" and not d.ensure_receipt(conn, order):      # Prom (Б6): чек лише коли ВСЕ локальне/кабінетне перевірено і ТТН буде створено одразу; у dry-run/закритих воротах сюди не доходимо

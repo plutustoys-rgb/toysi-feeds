@@ -277,5 +277,13 @@ except rc.OrderError as _e6:
     _m6 = str(_e6)
 chk("enter_phone: збій кроку → OrderError з назвою кроку, станом поля і елементом, що перекриває; без номера", "крок «focus»" in _m6 and "TimeoutError" in _m6 and "div#loader.overlay" in _m6 and "501234567" not in _m6)
 
+# 23.12.2026: ознака віддаленого складу на картці товару RT (живий текст M 5853E-5 vs склади Києва)
+_REM = "Арт.: M 5853E-5 1 602 грн. Під замовлення Наличие на складах: Віддалений склад: 10 Відправка з Одеси протягом 1-3 робочих днів Новою поштою(по ТТН, створеній нашою системою)."
+_KYIV1 = "Арт.: 8001 1 055 грн. Наличие на складах:Пожарського: 1 Рекомендована роздрібна ціна для продажу товару"
+_KYIV2 = "Арт.: 8002 Наличие на складах:Алматинська: 3"
+chk("is_remote_warehouse: «Віддалений склад»/«Відправка з Одеси» → True; «Пожарського»/«Алматинська»/порожній/None → False",
+    rc.is_remote_warehouse(_REM) and rc.is_remote_warehouse("Наличие на складах:\nВіддалений склад: 3") and rc.is_remote_warehouse("Відправка з Одеси протягом 1-3 днів")
+    and not rc.is_remote_warehouse(_KYIV1) and not rc.is_remote_warehouse(_KYIV2) and not rc.is_remote_warehouse("") and not rc.is_remote_warehouse(None))
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

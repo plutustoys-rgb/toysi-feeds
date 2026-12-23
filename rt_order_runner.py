@@ -1198,6 +1198,9 @@ def run(apply: bool | None = None, deps=None, db_path=None) -> list:
     return reports
 
 
+RT_PAID_STATUS_RE = re.compile(r"^(?:Очікує відправки|Передано на комплектацію)", re.I)      # статуси кабінету RT ПІСЛЯ оплати (RT_STATUS_LABELS у rt_cabinet.py)
+
+
 def refresh_cabinet_statuses(conn, d, orders: list) -> int:
     """Читає статус замовлень RoyalToys з кабінету (read-only, ОДНЕ завантаження списку на цикл) для замовлень у стані rt_ordered і зберігає в БД: з нього бот пише клієнту «зібране, очікує передачі перевізнику». Збій читання (сесія/мережа) — не алерт і не зупинка: клієнт просто бачить попередній текст. «Відмінено/Видалено» у кабінеті (стан rt_ordered) — 🟠 алерт (раніше ми цього не бачили: трекінг НП мовчить, поки посилки нема). Повертає кількість змінених статусів."""
     import re as _re
@@ -1219,6 +1222,12 @@ def refresh_cabinet_statuses(conn, d, orders: list) -> int:
             continue                                   # не знайдено/невідомий підпис — лишаємо попереднє значення, не стираємо
         if orders_db.set_rt_cabinet_status(conn, o["internal_order_id"], st):
             changed += 1
+        if not o.get("toysi_ttn") and not o.get("rt_confirmed_at") and RT_PAID_STATUS_RE.match(st or ""):
+            # віддалений склад (по ТТН RT): статус «Очікує відправки…/Передано на комплектацію…» = RT прийняв оплату з балансу (живий кабінет 23.12.2026: після «З балансу» «Новий» → «Очікує відправки (Віддалений склад)»);
+            # «Доступно» одразу після оформлення може не мінятись, тому paid_verified бував False — доводимо оплату за статусом
+            orders_db.mark_rt_confirmed(conn, o["internal_order_id"])
+            if str(o.get("rt_error") or "").startswith("оплата «З балансу» не підтверджена"):
+                orders_db.set_rt_state(conn, o["internal_order_id"], None, rt_error=None)
         if rt_cabinet.RT_STATUS_CANCELLED_RE.search(st):
             _alert(o["internal_order_id"], "rt_cancelled_live", f"замовлення RoyalToys {o.get('rt_order_ref')} має в кабінеті статус «{st}» (ТТН {o.get('toysi_ttn')}) — потрібне рішення: клієнт, повернення коштів, ТТН")
     conn.commit()

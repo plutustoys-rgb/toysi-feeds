@@ -173,6 +173,8 @@ def auto_confirm_enabled() -> bool:
 
 RT_WAIT_LABELS = ("Новий", "В обробці")      # статуси кабінету до «Очікує оплати»: менеджер RT ще не опрацював резерв
 RT_WAIT_MAX_HOURS = 24                       # довше за добу від створення замовлення — це вже збій, а не очікування (виміряні випадки: 33 хв і ≈4 год)
+RT_WAIT_ESCALATE_MIN = 90                    # 23.12.2026: «Новий»/«В обробці» довше за це від оформлення в RT → 🟠 rt_stuck_new (зазвичай товар віддаленого складу: резерв неможливий, менеджер сам не рухає). Виміряно (orders.db, 10 замовлень пн–пт вдень): 25–35 хв у 8 із 10; викиди ≈3,6–3,8 год.
+RT_WAIT_ESCALATE_COOLDOWN = 12 * 60 * 60     # повтор алерту, поки замовлення не зрушило (за замовчуванням _alert мовчить 24 год — для покупця, що чекає товар, це забагато)
 
 
 def _rt_waiting_label(status_block, order):
@@ -195,6 +197,19 @@ def _rt_waiting_label(status_block, order):
     except Exception:  # noqa: BLE001
         return None
     return lab
+
+
+def _rt_wait_minutes(order, now=None):
+    """Скільки хвилин замовлення вже чекає менеджера RT: від rt_updated_at (момент оформлення в RT; set_rt_cabinet_status його НЕ чіпає), інакше від created_at. None — часу не прочитати або він у майбутньому."""
+    from datetime import datetime
+    now = now or datetime.now()
+    for k in ("rt_updated_at", "created_at"):
+        try:
+            m = (now - datetime.fromisoformat(str(order.get(k) or ""))).total_seconds() / 60.0
+        except Exception:  # noqa: BLE001
+            continue
+        return m if m >= -10 else None
+    return None
 
 
 def _confirm_step(conn, d, oid: str, order: dict, rep: dict) -> bool:
@@ -239,6 +254,12 @@ def _confirm_step(conn, d, oid: str, order: dict, rep: dict) -> bool:
         _wl = _rt_waiting_label(res.get("status_block"), order)
         if _wl:      # 03.12.2026: «Новий»/«В обробці» одразу після резерву — звичайне очікування менеджера RT (виміряно: 33 хв і ≈4 год до «Очікує оплати»); це НЕ збій: без алерту, без problems (юніт не падає), наступний цикл повторить
             rep["actions"].append(f"«З балансу»: чекаємо — кабінет RT ще не виставив «Очікує оплати» (статус: {_wl})")
+            _wm = _rt_wait_minutes(order)
+            if _wm is not None and _wm >= RT_WAIT_ESCALATE_MIN:      # 23.12.2026: покупець оплатив і чекає — не мовчимо до 24 год (одне замовлення 23.12: товар віддаленого складу, «Резерв» неможливий, у «Новий» висіло понад 3 год)
+                rep["actions"].append(f"«З балансу»: {int(_wm)} хв у «{_wl}» — ескалація rt_stuck_new")
+                _alert(oid, "rt_stuck_new", f"збій очікування: замовлення RoyalToys {order.get('rt_order_ref')} уже {int(_wm)} хв у статусі «{_wl}» — менеджер RT не перевів у «Очікує оплати» (ймовірно товар віддаленого складу: резерв неможливий). "
+                                            "Покупець оплатив і чекає: напишіть менеджеру RT у Telegram «Royaltoys.com.ua Открытая линия» і домовтеся поставити на відправку; автопідтвердження продовжить само, щойно статус зміниться.",
+                       cooldown=RT_WAIT_ESCALATE_COOLDOWN)
             return False
         _alert(oid, "rt_unknown_status", f"замовлення RoyalToys {order.get('rt_order_ref')}: статус у кабінеті невідомий для автопідтвердження — звірте й підтвердіть «З балансу» вручну (ТТН {order.get('toysi_ttn')}); автоматика повторить, але не підтвердить мовчки")
     rep["problems"].append(f"підтвердження «З балансу» не вдалось: {res.get('problems')}")

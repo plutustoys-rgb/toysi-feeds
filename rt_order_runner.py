@@ -114,7 +114,7 @@ def apply_enabled() -> tuple:
     return True, ""
 
 
-INFO_ALERT_KEYS = ("waiting", "wait", "since", "since_mid", "buyer_cancel_reacted", "buyer_cancel_try")      # інформаційні (dry-run/ворота): маркер «⚪» — у Telegram НЕ йдуть (режим «лише замовлення»); решта (reserved, returned, stale, збої кроків) — «🟠» → власнику (виняток 20.10)
+INFO_ALERT_KEYS = ("waiting", "wait", "since", "since_mid", "buyer_cancel_reacted", "buyer_cancel_try", "rt_remote_ordered")      # інформаційні (dry-run/ворота): маркер «⚪» — у Telegram НЕ йдуть (режим «лише замовлення»); решта (reserved, returned, stale, збої кроків) — «🟠» → власнику (виняток 20.10)
 
 
 def _alert(oid: str, key: str, text: str, cooldown: int = 24 * 60 * 60) -> None:      # 24 год (аудит #926): «🟠» тепер іде власнику в Telegram — не більше одного повідомлення на замовлення+подію на добу
@@ -533,9 +533,180 @@ def _receipt_step(conn, d, order: dict, apply: bool) -> bool:
     return d.ensure_receipt(conn, order)
 
 
-def remote_warehouse_text(order: dict, remote_items) -> str:
+RT_REMOTE_SHIP_DAYS = (1, 2, 3, 5)           # вт, ср, чт, сб (пн=0): графік відправки складу «Одеса» (довідка RT, 23.12.2026)
+RT_REMOTE_TTN_ASK_AT = (18, 15)               # менеджер RT 23.12: «продублюйте запит про ТТН після 18:00»
+RT_REMOTE_TTN_ASK_EVERY = 20 * 60 * 60        # не частіше раз на ~добу
+_TTN_ASK_MARK = "remote_ttn_ask:"
+
+
+def remote_auto_enabled(oid=None) -> bool:
+    """Автооформлення віддаленого складу по ТТН RT (оплата «З балансу») вмикає ЛИШЕ власник: RT_REMOTE_AUTO=1 І RT_AUTO_CONFIRM=1 (та сама брама автооплати з балансу) у .env VPS, після живого dry-run форми.
+    RT_REMOTE_AUTO_ONLY=<id,id> звужує до перелічених замовлень (перший бойовий запуск під наглядом). Без прапорів — стоп + алерт (ручне)."""
+    if os.environ.get("RT_REMOTE_AUTO") != "1" or not auto_confirm_enabled():
+        return False
+    only = [x.strip() for x in os.environ.get("RT_REMOTE_AUTO_ONLY", "").split(",") if x.strip()]
+    return not only or (oid in only)
+
+
+RT_REMOTE_TTN_ASK_MAX = 3                     # скільки разів просимо ТТН автоматично; далі лише алерт (не спамимо менеджера)
+RT_REMOTE_TTN_ASK_UNTIL_HOUR = 22             # запит у чат — лише 18:15–22:00
+
+
+def remote_ttn_ask_due(created_at, now=None) -> bool:
+    """Час питати ТТН у RT: найближчий день відправки (вт/ср/чт/сб) від дня оформлення, о 18:15 і пізніше, але не раніше ніж через 30 хв після оформлення; не пізніше 22:00 того дня (інакше — наступного дня відправки/вечора)."""
+    from datetime import datetime, timedelta
+    now = now or datetime.now()
+    try:
+        c = datetime.fromisoformat(str(created_at))
+    except (TypeError, ValueError):
+        return False
+    if now.hour >= RT_REMOTE_TTN_ASK_UNTIL_HOUR or now.hour < 9:
+        return False
+    day = c.date()
+    while day.weekday() not in RT_REMOTE_SHIP_DAYS:
+        day += timedelta(days=1)
+    due = max(datetime(day.year, day.month, day.day, RT_REMOTE_TTN_ASK_AT[0], RT_REMOTE_TTN_ASK_AT[1]), c + timedelta(minutes=30))
+    return now >= due and now.hour >= RT_REMOTE_TTN_ASK_AT[0]
+
+
+def remote_ttn_ask_text(rt_ref: str) -> str:
+    return (f"Доброго дня! Підкажіть, будь ласка, номер ТТН Нової пошти по замовленню {rt_ref} (відправка з Одеси). "
+            "Якщо ТТН ще не створено — напишіть, коли очікувати. Дякуємо!")
+
+
+def _ask_state(order: dict) -> tuple:
+    """(кількість запитів, час останнього | None) з мітки в rt_error: «remote_ttn_ask:<ISO>#<n>»."""
+    from datetime import datetime
+    m = re.search(_TTN_ASK_MARK + r"(\S+?)(?:#(\d+))?(?:\s|$)", str(order.get("rt_error") or ""))
+    if not m:
+        return 0, None
+    try:
+        return int(m.group(2) or 1), datetime.fromisoformat(m.group(1))
+    except ValueError:
+        return 0, None
+
+
+def _ask_throttled(order: dict, now=None) -> bool:
+    """True, якщо запит дозволено: ліміт RT_REMOTE_TTN_ASK_MAX не вичерпано і від попереднього минуло ≥ RT_REMOTE_TTN_ASK_EVERY."""
+    from datetime import datetime
+    now = now or datetime.now()
+    n, last = _ask_state(order)
+    if n >= RT_REMOTE_TTN_ASK_MAX:
+        return False
+    return last is None or (now - last).total_seconds() >= RT_REMOTE_TTN_ASK_EVERY
+
+
+def _remote_ttn_step(conn, d, oid: str, order: dict, rep: dict, apply: bool):
+    """Замовлення віддаленого складу оформлене по ТТН RT (оплачене), нашої ТТН нема. Читаємо ТТН з кабінету; є й існує в НП → записуємо toysi_ttn (далі штатний код передасть її в EVA/Prom); нема →
+    після 18:15 дня відправки автоматично питаємо менеджера RT у чаті (до RT_REMOTE_TTN_ASK_MAX разів, раз на ~добу), після ліміту — 🟠-алерт. Повертає оновлене замовлення або None."""
+    import orders_db
+    from datetime import datetime
+    ref = str(order.get("rt_order_ref") or "")
+    try:
+        ttn = (d.rt_read_ttns([ref]) or {}).get(ref)
+    except Exception as e:  # noqa: BLE001
+        rep["actions"].append(f"віддалений склад: кабінет RT недоступний ({type(e).__name__}) — повтор наступного циклу")
+        return None
+    if ttn and re.fullmatch(r"\d{14}", str(ttn)):
+        try:
+            _known = d.tracking(str(ttn))
+        except Exception as e:  # noqa: BLE001
+            rep["actions"].append(f"віддалений склад: ТТН {ttn} прочитано, НП недоступна ({type(e).__name__}) — перевіримо наступного циклу")
+            return None
+        if _known and str(_known.get("status_code", "")) not in ("2", "3"):      # НП віддає dict і для неіснуючого номера: 3 = «не знайдено», 2 = «видалено» (аудит #2970 р.1)
+            if apply:
+                orders_db.set_rt_state(conn, oid, "rt_ordered", toysi_ttn=str(ttn), rt_error=None)
+                conn.commit()
+            rep["actions"].append(f"віддалений склад: ТТН RT {ttn} прочитано з кабінету й підтверджено в НП")
+            return {**order, "toysi_ttn": str(ttn), "rt_error": None}
+        rep["actions"].append(f"віддалений склад: число {ttn} у кабінеті не підтверджено в НП (не ТТН?) — ігноруємо")
+    else:
+        rep["actions"].append("віддалений склад: ТТН RT у кабінеті ще нема")
+    n, _last = _ask_state(order)
+    if apply and n >= RT_REMOTE_TTN_ASK_MAX:
+        _alert(oid, "rt_remote_ttn_missing", f"збій: ТТН по замовленню RoyalToys {ref} (віддалений склад) досі нема після {n} автозапитів у чат RT — напишіть менеджеру вручну (покупець чекає)", cooldown=12 * 60 * 60)
+    elif apply and remote_ttn_ask_due(order.get("created_at")) and _ask_throttled(order):
+        sent = False
+        try:
+            sent = bool(d.rt_chat_ask(remote_ttn_ask_text(ref)))
+        except Exception as e:  # noqa: BLE001
+            print(f"[rt_runner] {oid}: запит ТТН у чат RT не надіслано ({type(e).__name__})", file=sys.stderr)
+        orders_db.set_rt_state(conn, oid, None, rt_error=_TTN_ASK_MARK + datetime.now().isoformat(timespec="seconds") + f"#{n + 1}" + ("" if sent else " (чат RT недоступний)"))
+        conn.commit()
+        rep["actions"].append(f"віддалений склад: запит ТТН №{n + 1} " + ("надіслано менеджеру RT у чат" if sent else "НЕ надіслано (чат RT не налаштований/недоступний)"))
+        if not sent:
+            _alert(oid, "rt_remote_ttn_ask_failed", f"збій: не вдалося автоматично запитати ТТН у RT по {ref} (чат RT недоступний або TELEGRAM_USERBOT_RT_TARGET не задано) — напишіть менеджеру вручну", cooldown=12 * 60 * 60)
+    return None
+
+
+def _remote_auto_order(conn, d, oid: str, order: dict, items: list, recipient, rep: dict) -> bool:
+    """Автооформлення віддаленого складу по ТТН RT. True — оформлено (стан rt_ordered, «З балансу» зроблено одразу); False — лишаємо ручний стоп (текст причини в rep['problems_remote'])."""
+    import orders_db
+    wh = order.get("np_warehouse_number")
+    city = None
+    try:
+        city = d.np_city_by_ref(order.get("np_city_ref"))
+    except Exception as e:  # noqa: BLE001
+        rep["remote_reason"] = f"місто НП за CityRef не отримано ({type(e).__name__})"
+        return False
+    if not city or not wh:
+        rep["remote_reason"] = "нема назви міста НП або номера відділення"
+        return False
+    if order.get("platform") == "prom":
+        if not d.ensure_receipt(conn, order):
+            rep["remote_reason"] = "фіскальний чек (Prom) не видано"
+            return False
+        rep["receipt_issued"] = True
+    wh_desc = ""
+    if hasattr(d, "np_warehouse_by_ref") and order.get("np_ref_id"):
+        try:
+            wh_desc = str((d.np_warehouse_by_ref(order.get("np_ref_id")) or {}).get("description") or "")
+        except Exception:  # noqa: BLE001
+            wh_desc = ""
+    if not wh_desc:
+        rep["remote_reason"] = "опис відділення НП не отримано (нема np_ref_id) — без звірки типу/вулиці автооформлення заборонено"
+        return False
+    if not orders_db.claim_rt_state(conn, oid, None, "rt_ordering"):
+        rep["remote_reason"] = "замовлення вже взяте іншим запуском (claim)"
+        return False
+    res = d.rt_remote_order(items, recipient, city, str(wh), wh_desc)
+    if not (res.get("submitted") and res.get("rt_order_ref")):
+        if res.get("not_submitted_certain") is True and not res.get("submitted"):
+            rep["remote_reason"] = f"автооформлення не виконано: {res.get('problems')}"      # однозначно НЕ відправлено: claim зняти не можна (повернення у None немає) → manual з причиною (гілка нижче)
+            orders_db.set_rt_state(conn, oid, "manual", rt_error=("віддалений склад: " + rep["remote_reason"])[:300])
+            conn.commit()
+            return False
+        raise RunnerError(f"оформлення віддаленого складу в RoyalToys не підтверджено: {res.get('problems')}")
+    _tot = res.get("total_on_checkout")
+    orders_db.set_rt_state(conn, oid, "rt_ordered", rt_order_ref=str(res["rt_order_ref"]), rt_error=None, **({"rt_total": float(_tot)} if isinstance(_tot, (int, float)) else {}))
+    if res.get("paid_verified") is True:
+        orders_db.mark_rt_confirmed(conn, oid)         # «З балансу» зроблено в самому оформленні: «Доступно» впало на суму замовлення
+        conn.commit()
+        rep["actions"].append(f"віддалений склад: замовлення RoyalToys {res['rt_order_ref']} оформлено по ТТН RT («З балансу», баланс списано); ТТН RT чекаємо з кабінету")
+    else:
+        # замовлення створено, але списання з балансу НЕ підтверджено (аудит #2970 Б3): не вважаємо оплаченим; штатний _confirm_step (автооплата «Очікує оплати») доведе, якщо статус такий; алерт обов'язковий
+        orders_db.set_rt_state(conn, oid, None, rt_error="оплата «З балансу» не підтверджена (баланс не впав на суму) — звірте статус у кабінеті RT")
+        conn.commit()
+        rep["actions"].append(f"віддалений склад: замовлення RoyalToys {res['rt_order_ref']} створено, але списання з балансу не підтверджено")
+        _alert(oid, "rt_remote_unpaid", f"збій: замовлення RoyalToys {res['rt_order_ref']} (віддалений склад) створено, але баланс не впав на суму — звірте статус/баланс у кабінеті RT і за потреби натисніть «З балансу»", cooldown=6 * 60 * 60)
+    if order.get("platform") == "eva" and hasattr(d, "eva_accept"):
+        try:
+            d.eva_accept(order)
+        except Exception as e:  # noqa: BLE001
+            print(f"[rt_runner] {oid}: EVA 11 не виставлено ({type(e).__name__})", file=sys.stderr)
+    if order.get("platform") == "prom" and hasattr(d, "prom_accept"):
+        try:
+            d.prom_accept(order)
+        except Exception as e:  # noqa: BLE001
+            print(f"[rt_runner] {oid}: Prom «Прийнято» не виставлено ({type(e).__name__})", file=sys.stderr)
+    if res.get("paid_verified") is True:
+        _alert(oid, "rt_remote_ordered", f"замовлення RoyalToys {res['rt_order_ref']} (віддалений склад) оформлено автоматично по ТТН RT; ТТН RT чекаємо з кабінету, запит у чат RT піде автоматично", cooldown=12 * 60 * 60)
+    return True
+
+
+def remote_warehouse_text(order: dict, remote_items, receipt_issued: bool = False) -> str:
     """Текст алерту «віддалений склад RT». Prom: фіскальний чек видається ПІСЛЯ цього кроку — не стверджуємо, що чек є (аудит #2969 B2)."""
-    _chk = "чек НЕ видано (Prom: видайте вручну)" if order.get("platform") == "prom" else "чек уже видано"
+    _chk = "чек НЕ видано (Prom: видайте вручну)" if order.get("platform") == "prom" and not receipt_issued else "чек уже видано"
     return (f"збій: товар віддаленого складу RoyalToys (Одеса): {', '.join(sorted(set(remote_items)))} — автоматично не оформлюю (RT приймає Одесу лише по СВОЇЙ ТТН, відправка вт/ср/чт/сб). "
             f"Потрібне ручне оформлення в кабінеті RT (Нова пошта → «З балансу»), далі ТТН RT внести в замовлення платформи; {_chk}, ТТН НП не створено")
 
@@ -561,7 +732,7 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                         _alert(oid, "eva_cancelled", f"покупець скасував замовлення на EVA ПІСЛЯ нашого оформлення (RT {order.get('rt_order_ref')}, ТТН {order.get('toysi_ttn')}) — потрібне рішення: зупинити/повернути посилку, відмова від резерву/відвантаження в RoyalToys; кошти покупцю повертає EVA (не LiqPay)")
                     rep["actions"].append("EVA: замовлення скасоване покупцем — «З балансу»/ретрай ТТН пропущено")
                     return rep                  # скасоване покупцем: НЕ підтверджуємо «З балансу» (гроші на скасоване не йдуть)
-                elif not order.get("eva_ttn_pushed_at") and hasattr(d, "eva_accept_and_push_ttn") and (not auto_confirm_enabled() or order.get("rt_confirmed_at")):
+                elif order.get("toysi_ttn") and not order.get("eva_ttn_pushed_at") and hasattr(d, "eva_accept_and_push_ttn") and (not auto_confirm_enabled() or order.get("rt_confirmed_at")):
                     try:
                         d.eva_accept_and_push_ttn(conn, order, order.get("toysi_ttn"))      # ретрай: ТТН ще не передано в EVA; 12 — лише ПІСЛЯ підтвердження «З балансу» (посилка реально йде), якщо автопідтвердження ввімкнено
                     except Exception as e:  # noqa: BLE001
@@ -576,7 +747,7 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                             react_buyer_cancelled(conn, d, order, rep, "Prom")
                         return rep              # скасоване покупцем: НЕ підтверджуємо «З балансу», ЕН не передаємо; алерт «ручне скасування ТТН/резерву» вже надіслано
                     _prom_hold = (_lv == "unknown") and _need
-                if not _prom_hold and not order.get("prom_ttn_pushed_at") and hasattr(d, "prom_accept_and_push_ttn") and (not auto_confirm_enabled() or order.get("rt_confirmed_at")):
+                if not _prom_hold and order.get("toysi_ttn") and not order.get("prom_ttn_pushed_at") and hasattr(d, "prom_accept_and_push_ttn") and (not auto_confirm_enabled() or order.get("rt_confirmed_at")):
                     try:
                         d.prom_accept_and_push_ttn(conn, order, order.get("toysi_ttn"), False)      # ретрай: ЕН ще не передано в Prom (лише declaration; «Прийнято» виставлено при оформленні)
                     except Exception as e:  # noqa: BLE001
@@ -602,6 +773,12 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                     except Exception:  # noqa: BLE001
                         pass
                     _alert(oid, "confirm_fail", "; ".join(rep["problems"])[:400] + " — повторимо наступного циклу")
+            if not order.get("toysi_ttn") and order.get("rt_order_ref") and order.get("rt_confirmed_at"):
+                _remote_ttn_step(conn, d, oid, order, rep, apply)      # віддалений склад по ТТН RT: нашої ТТН нема — читаємо з кабінету / питаємо RT у чаті (скасування покупцем перевірено вище)
+                return rep                  # ТТН записана — передача в EVA/Prom штатним кодом наступного циклу
+            if not order.get("toysi_ttn"):
+                rep["actions"].append("нашої ТТН нема, замовлення RT ще не підтверджено оплатою — чекаємо")
+                return rep
             try:
                 _info = d.tracking(order.get("toysi_ttn"))
             except Exception as e:  # noqa: BLE001
@@ -690,7 +867,19 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
             if rt.get("remote_items"):
                 # 23.12.2026: товар складу «Одеса» RT відправляє ЛИШЕ по власній ТТН; наша ТТН + «Резерв» → RT скасовує замовлення, покупець чекає даремно. ТТН НЕ створюємо (ТТН-сироти нема),
                 # стан manual (щоб не повторювати кожні 15 хв), негайний алерт з діями: оформлення вручну в кабінеті RT (Нова пошта → З балансу), потім ТТН RT → платформа.
-                _rtxt = remote_warehouse_text(order, rt["remote_items"])
+                if apply and remote_auto_enabled(oid):
+                    if _remote_auto_order(conn, d, oid, order, items, recipient, rep):
+                        return rep
+                _form = ""
+                if apply and not remote_auto_enabled(oid) and hasattr(d, "rt_remote_dry_run"):
+                    try:      # живий dry-run форми «Нова пошта → З балансу» (без відправки): доказ перед тим, як власник увімкне RT_REMOTE_AUTO
+                        _city = d.np_city_by_ref(order.get("np_city_ref"))
+                        _fd = str((d.np_warehouse_by_ref(order.get("np_ref_id")) or {}).get("description") or "") if (hasattr(d, "np_warehouse_by_ref") and order.get("np_ref_id")) else ""
+                        _fr = d.rt_remote_dry_run(items, recipient, _city, str(order.get("np_warehouse_number") or ""), _fd) if _city else {"ready": False, "problems": ["нема міста НП"]}
+                        _form = f" [перевірка форми по ТТН RT без відправки: ready={_fr.get('ready')}, вибір={_fr.get('np_choice')}, problems={str(_fr.get('problems'))[:160]}]"
+                    except Exception as e:  # noqa: BLE001
+                        _form = f" [перевірка форми по ТТН RT: збій {type(e).__name__}]"
+                _rtxt = remote_warehouse_text(order, rt["remote_items"], bool(rep.get("receipt_issued"))) + (f" (автооформлення не вдалось: {rep['remote_reason']})" if rep.get("remote_reason") else "") + _form
                 if apply:
                     orders_db.set_rt_state(conn, oid, "manual", rt_error=_rtxt[:300])
                     conn.commit()
@@ -815,6 +1004,33 @@ class _Deps:
             pdf.write_bytes(b"%PDF-1.4\n%" + b"x" * 400 + b"\n%%EOF\n")
             order = {"items": [{"vendor_code": i["vendor_code"], "qty": i["qty"], "cost": i["cost"]} for i in items], "ttn_number": "00000000000000", "marking_pdf": str(pdf), **_recipient_fields(recipient)}
             return rt_cabinet.order_flow(order, submit=False)
+
+    def np_city_by_ref(self, city_ref):
+        import nova_poshta
+        return nova_poshta.city_by_ref(city_ref)
+
+    def rt_remote_order(self, items, recipient, city, wh_number, wh_desc=""):
+        import rt_cabinet
+        order = {"items": [{"vendor_code": i["vendor_code"], "qty": i["qty"], "cost": i["cost"]} for i in items], **_recipient_fields(recipient),
+                 "np_city_name": city["name"], "np_area": city.get("area") or "", "np_wh_number": wh_number, "np_wh_description": wh_desc}
+        try:
+            return rt_cabinet.order_flow_rt_ttn(order, submit=True)
+        except rt_cabinet.OrderError as e:      # кидається лише ДО браузера (валідація/ворота/сесія) — точно не відправлено
+            return {"submitted": False, "not_submitted_certain": True, "problems": [str(e)]}
+
+    def rt_remote_dry_run(self, items, recipient, city, wh_number, wh_desc=""):
+        import rt_cabinet
+        order = {"items": [{"vendor_code": i["vendor_code"], "qty": i["qty"], "cost": i["cost"]} for i in items], **_recipient_fields(recipient),
+                 "np_city_name": city["name"], "np_area": city.get("area") or "", "np_wh_number": wh_number, "np_wh_description": wh_desc}
+        return rt_cabinet.order_flow_rt_ttn(order, submit=False)
+
+    def rt_read_ttns(self, refs):
+        import rt_cabinet
+        return rt_cabinet.read_order_statuses(refs, parser=rt_cabinet.parse_order_ttns)
+
+    def rt_chat_ask(self, text):
+        import telegram_userbot_client
+        return telegram_userbot_client.send_rt_notice(text)
 
     def rt_confirm(self, rt_ref, total):
         import rt_cabinet

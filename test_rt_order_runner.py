@@ -1035,6 +1035,178 @@ rr._alert = _orig_alert
 for k in ("RT_RUNNER_APPLY", "NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_RUNNER_SINCE"):
     os.environ.pop(k, None)
 
+# ---- 23.12.2026: автооформлення віддаленого складу по ТТН RT (RT_REMOTE_AUTO + RT_AUTO_CONFIRM) + читання ТТН + автозапит у чат (аудит #2970)
+from datetime import datetime as _dt
+chk("remote_ttn_ask_due: оформлено ср 23.12 15:17 → запит ср з 18:15 (до — ні); у вікні лише 9:00–22:00; оформлено ср о 20:00 → не раніше ніж +30 хв; п'ятниця → субота; неділя → вівторок; сміття → False",
+    not rr.remote_ttn_ask_due("2026-12-23T15:17:00", _dt(2026, 12, 23, 18, 0)) and rr.remote_ttn_ask_due("2026-12-23T15:17:00", _dt(2026, 12, 23, 18, 16))
+    and not rr.remote_ttn_ask_due("2026-12-23T15:17:00", _dt(2026, 12, 23, 22, 30)) and not rr.remote_ttn_ask_due("2026-12-23T15:17:00", _dt(2026, 12, 24, 3, 0))
+    and not rr.remote_ttn_ask_due("2026-12-23T20:00:00", _dt(2026, 12, 23, 20, 10)) and rr.remote_ttn_ask_due("2026-12-23T20:00:00", _dt(2026, 12, 23, 20, 31))
+    and not rr.remote_ttn_ask_due("2026-12-25T10:00:00", _dt(2026, 12, 25, 20, 0)) and rr.remote_ttn_ask_due("2026-12-25T10:00:00", _dt(2026, 12, 26, 18, 30))
+    and not rr.remote_ttn_ask_due("2026-12-27T10:00:00", _dt(2026, 12, 28, 20, 0)) and rr.remote_ttn_ask_due("2026-12-27T10:00:00", _dt(2026, 12, 29, 18, 20)) and not rr.remote_ttn_ask_due("xx", _dt(2026, 12, 29, 18, 20)))
+chk("_ask_throttled: нема мітки → True; свіжа → False; стара (>20 год) → True; ліміт запитів (#3) → False завжди",
+    rr._ask_throttled({}) and not rr._ask_throttled({"rt_error": "remote_ttn_ask:2026-12-23T18:20:00#1"}, _dt(2026, 12, 24, 8, 0)) and rr._ask_throttled({"rt_error": "remote_ttn_ask:2026-12-23T18:20:00#1"}, _dt(2026, 12, 24, 15, 0))
+    and not rr._ask_throttled({"rt_error": "remote_ttn_ask:2026-12-20T18:20:00#3"}, _dt(2026, 12, 24, 15, 0)))
+_e = os.environ
+for k in ("RT_REMOTE_AUTO", "RT_AUTO_CONFIRM", "RT_REMOTE_AUTO_ONLY"):
+    _e.pop(k, None)
+_r0 = rr.remote_auto_enabled("x")
+_e["RT_REMOTE_AUTO"] = "1"
+_r1 = rr.remote_auto_enabled("x")                  # без RT_AUTO_CONFIRM (брама автооплати) — вимкнено
+_e["RT_AUTO_CONFIRM"] = "1"
+_r2 = rr.remote_auto_enabled("x")
+_e["RT_REMOTE_AUTO_ONLY"] = "a,b"
+_r3 = (rr.remote_auto_enabled("x"), rr.remote_auto_enabled("a"))
+chk("remote_auto_enabled: потрібні ОБИДВА прапори (RT_REMOTE_AUTO і RT_AUTO_CONFIRM); RT_REMOTE_AUTO_ONLY звужує до переліку", _r0 is False and _r1 is False and _r2 is True and _r3 == (False, True))
+for k in ("RT_REMOTE_AUTO", "RT_AUTO_CONFIRM", "RT_REMOTE_AUTO_ONLY"):
+    _e.pop(k, None)
+
+
+class RemoteAuto(Fake):
+    def __init__(self, submitted=True, certain=True, ttns=None, chat_ok=True, paid=True, nptrack=True):
+        super().__init__(ttn_info=({"status": "створена", "status_code": "1"} if nptrack else {"status": "Номер не знайдено", "status_code": "3"}))
+        self.submitted, self.certain, self.ttns, self.chat_ok, self.paid = submitted, certain, ttns or {}, chat_ok, paid
+        self.asked = []
+        self.pushed = []
+
+    def rt_dry_run(self, items, recipient=None):
+        self.calls.append("rt_dry")
+        return {"ready": True, "cart_total": 310.0, "remote_items": ["200513"]}
+
+    def np_city_by_ref(self, ref):
+        self.calls.append("np_city")
+        return {"name": "Тестове", "area": "Київська"}
+
+    def np_warehouse_by_ref(self, ref):
+        return {"city_ref": "C", "number": "5", "description": "Відділення №5: вул. Тестова, 1"}
+
+    def rt_remote_order(self, items, recipient, city, wh, wh_desc=""):
+        self.calls.append("rt_remote_order")
+        self.last = (city, wh, wh_desc)
+        if self.submitted:
+            return {"submitted": True, "rt_order_ref": "RT000900001", "total_on_checkout": 310.0, "paid_verified": self.paid}
+        return {"submitted": False, "not_submitted_certain": self.certain, "problems": ["місто не знайдено"]}
+
+    def eva_accept(self, order):
+        self.calls.append("eva_accept")
+
+    def rt_read_ttns(self, refs):
+        return {r: self.ttns.get(r) for r in refs}
+
+    def rt_chat_ask(self, text):
+        self.asked.append(text)
+        return self.chat_ok
+
+    def eva_accept_and_push_ttn(self, conn, order, ttn):
+        self.pushed.append(ttn)
+        return True
+
+
+os.environ.update({"RT_RUNNER_APPLY": "1", "NP_TTN_APPLY": "1", "RT_ORDER_SUBMIT": "1", "RT_RUNNER_SINCE": "2026-01-01", "RT_AUTO_CONFIRM": "1"})
+_ra = []
+rr._alert = lambda oid, key, text, cooldown=0: _ra.append((oid, key, text))
+os.environ.pop("RT_REMOTE_AUTO", None)
+ra0 = new_order("RA0", platform="eva")
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra0), SUP, apply=True, deps=fk)
+chk("RT_REMOTE_AUTO не задано → автооформлення НЕ запускається (ручний стоп, як раніше)", "rt_remote_order" not in fk.calls and get(ra0)["rt_state"] == "manual")
+os.environ["RT_REMOTE_AUTO"] = "1"
+_ra.clear()
+ra1 = new_order("RA1", platform="eva")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_ref_id = ? WHERE internal_order_id = ?", ("WREF", ra1))
+    c.commit()
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+o1 = get(ra1)
+chk("авто: оформлено по ТТН RT — стан rt_ordered, номер RT, оплату підтверджено (rt_confirmed_at), НАШОЇ ТТН нема, create_ttn/rt_order не викликались, EVA 11 виставлено; місто/відділення/опис НП передано",
+    o1["rt_state"] == "rt_ordered" and o1["rt_order_ref"] == "RT000900001" and o1["rt_confirmed_at"] and not o1.get("toysi_ttn") and "create_ttn" not in fk.calls and "rt_order" not in fk.calls and "eva_accept" in fk.calls
+    and fk.last[0]["name"] == "Тестове" and fk.last[1] == "5" and "вул. Тестова" in fk.last[2])
+chk("авто: інформаційний алерт rt_remote_ordered (не «збій»)", [k for _o, k, _t in _ra] == ["rt_remote_ordered"] and not _ra[0][2].startswith("збій"))
+# оплата не підтверджена → НЕ вважаємо оплаченим + алерт «збій»
+_ra.clear()
+ra5 = new_order("RA5", platform="eva")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_ref_id = ? WHERE internal_order_id = ?", ("WREF", ra5))
+    c.commit()
+fk = RemoteAuto(paid=False)
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra5), SUP, apply=True, deps=fk)
+chk("авто: замовлення створено, але баланс не впав → rt_confirmed_at НЕ ставиться, rt_error з причиною, 🟠 rt_remote_unpaid «збій…», інформаційного rt_remote_ordered нема",
+    get(ra5)["rt_state"] == "rt_ordered" and not get(ra5)["rt_confirmed_at"] and "не підтверджена" in (get(ra5)["rt_error"] or "") and [k for _o, k, _t in _ra] == ["rt_remote_unpaid"] and _ra[0][2].startswith("збій"))
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rp5 = rr.process_order(c, get(ra5), SUP, apply=True, deps=fk)
+chk("rt_ordered без ТТН і без підтвердженої оплати: ТТН у EVA НЕ пушиться (None), трекінг НП не викликається", not fk.pushed and "tracking" not in fk.calls)
+# наступні цикли: ТТН RT ще нема → чекаємо; до часу запиту чат мовчить
+_orig_due = rr.remote_ttn_ask_due
+rr.remote_ttn_ask_due = lambda created_at, now=None: False
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rp = rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+chk("ТТН RT нема, час запиту не настав: чекаємо, чат RT не чіпаємо, ТТН у EVA не пушиться", not fk.asked and any("ще нема" in a for a in rp["actions"]) and not fk.pushed)
+rr.remote_ttn_ask_due = lambda created_at, now=None: True
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rp = rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+chk("ТТН RT нема, час настав: автозапит у чат RT ОДИН раз (текст з номером RT, без ПІБ/телефону), мітка «#1» в rt_error", len(fk.asked) == 1 and "RT000900001" in fk.asked[0] and (get(ra1)["rt_error"] or "").startswith("remote_ttn_ask:") and "#1" in get(ra1)["rt_error"])
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+chk("повтор у межах доби: другого запиту в чат НЕМА (антиспам)", not fk.asked)
+_ra.clear()
+with orders_db.get_connection() as c:
+    orders_db.set_rt_state(c, ra1, None, rt_error="remote_ttn_ask:2026-12-01T18:20:00#3")
+    c.commit()
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+chk("ліміт автозапитів (3) вичерпано: у чат НЕ пишемо, 🟠 rt_remote_ttn_missing «збій…»", not fk.asked and [k for _o, k, _t in _ra] == ["rt_remote_ttn_missing"] and _ra[0][2].startswith("збій"))
+fk = RemoteAuto(ttns={"RT000900001": "20450000000011"}, nptrack=False)
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+chk("число в кабінеті, але НП його не знає → не приймаємо як ТТН (toysi_ttn порожнє)", not get(ra1).get("toysi_ttn"))
+fk = RemoteAuto(ttns={"RT000900001": "20450000000011"})
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+o1 = get(ra1)
+chk("ТТН RT з'явилась у кабінеті й існує в НП: записано в toysi_ttn, rt_error очищено", o1["toysi_ttn"] == "20450000000011" and o1["rt_error"] is None)
+fk = RemoteAuto(ttns={"RT000900001": "20450000000011"})
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra1), SUP, apply=True, deps=fk)
+chk("наступний цикл: штатний код передає ТТН RT в EVA", fk.pushed == ["20450000000011"])
+# збій автооформлення (точно не відправлено) → manual + причина в алерті; «невідомо» → STUCK без повтору
+_ra.clear()
+ra2 = new_order("RA2", platform="eva")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_ref_id = ? WHERE internal_order_id = ?", ("WREF", ra2))
+    c.commit()
+fk = RemoteAuto(submitted=False, certain=True)
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra2), SUP, apply=True, deps=fk)
+chk("авто не вдалось (точно не відправлено): manual, в алерті причина «автооформлення не вдалось», замовлення в RT не створено", get(ra2)["rt_state"] == "manual" and any("автооформлення не вдалось" in t for _o, _k, t in _ra))
+ra3 = new_order("RA3", platform="eva")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_ref_id = ? WHERE internal_order_id = ?", ("WREF", ra3))
+    c.commit()
+fk = RemoteAuto(submitted=False, certain=False)
+with orders_db.get_connection() as c:
+    rp3 = rr.process_order(c, get(ra3), SUP, apply=True, deps=fk)
+chk("результат оформлення невідомий: стан rt_ordering (STUCK, конвеєр сам не повторює) + problems", get(ra3)["rt_state"] == "rt_ordering" and rp3["problems"])
+_ra.clear()
+ra6 = new_order("RA6", platform="eva")      # без np_ref_id → опису відділення нема → автооформлення заборонено
+fk = RemoteAuto()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(ra6), SUP, apply=True, deps=fk)
+chk("нема опису відділення НП (np_ref_id) → автооформлення НЕ запускається (rt_remote_order не викликано), manual з причиною", "rt_remote_order" not in fk.calls and get(ra6)["rt_state"] == "manual" and any("опис відділення" in t for _o, _k, t in _ra))
+chk("текст ручного стопу: Prom із уже виданим чеком (авто-гілка) → «чек уже видано», без чека → «НЕ видано»",
+    "чек уже видано" in rr.remote_warehouse_text({"platform": "prom"}, ["A"], True) and "чек НЕ видано" in rr.remote_warehouse_text({"platform": "prom"}, ["A"], False))
+rr.remote_ttn_ask_due = _orig_due
+rr._alert = _orig_alert
+for k in ("RT_RUNNER_APPLY", "NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_RUNNER_SINCE", "RT_REMOTE_AUTO", "RT_AUTO_CONFIRM"):
+    os.environ.pop(k, None)
+
 chk("тест пише алерти у ТИМЧАСОВИЙ журнал, а не в бойовий reports/ (28.11: тричі засмітив health_check)", _tn.ALERTS_LOG_FILE.parent == _alert_tmp and _tn.ALERTS_LOG_FILE.exists() and _tn.ALERT_THROTTLE_FILE.parent == _alert_tmp)
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")

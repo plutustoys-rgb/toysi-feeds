@@ -379,7 +379,7 @@ class OrderError(Exception):
     pass
 
 
-def validate_order(o: dict) -> dict:
+def validate_order(o: dict, need_ttn: bool = True) -> dict:
     """Чиста перевірка вхідного замовлення (ніякої мережі). Повертає нормалізовану копію або кидає OrderError."""
     if not isinstance(o, dict):
         raise OrderError("order.json: очікується об'єкт")
@@ -419,6 +419,8 @@ def validate_order(o: dict) -> dict:
         phone = "+" + digits
     if o.get("require_recipient") and not (name and phone):
         raise OrderError("ПІБ і телефон отримувача обов'язкові: RoyalToys без них замовлення не пропускає (менеджер 20.10; власник 20.10: «ПІБ передавай»)")
+    if not need_ttn:      # оформлення по ТТН RT (віддалений склад): нашої ТТН і PDF нема — ТТН створює RoyalToys
+        return {"items": norm, "recipient_name": name, "recipient_phone": phone, "comment": str(o.get("comment") or "")[:300]}
     ttn = re.sub(r"\s", "", str(o.get("ttn_number") or ""))
     if not re.fullmatch(r"\d{14}", ttn):
         raise OrderError("номер ТТН НП має бути 14 цифр")
@@ -426,6 +428,47 @@ def validate_order(o: dict) -> dict:
     if not pdf.is_file() or pdf.stat().st_size > MAX_PDF_BYTES or pdf.stat().st_size < 100 or not pdf.read_bytes()[:5].startswith(b"%PDF"):
         raise OrderError("marking_pdf: потрібен існуючий PDF (до 2 МБ)")
     return {"items": norm, "recipient_name": name, "recipient_phone": phone, "ttn_number": ttn, "marking_pdf": str(pdf), "comment": str(o.get("comment") or "")[:300]}
+
+
+# ───────────── оформлення по ТТН RT (віддалений склад «Одеса», 23.12.2026) ─────────────
+SHIPPING_NP = "15"                    # shipping_id «Нова пошта» (ТТН створює RoyalToys; виміряно 23.12.2026: 15=Нова пошта, 6=УкрПошта, 10=По своей ТТН, 2=Самовивіз)
+
+
+def match_city_option(options, name: str, area: str = ""):
+    """Місто зі списку кабінету RT (select shipping_15[1]; значення = текст): «Калита» або «Абазівка (Полтавський р-н, Полтавська обл)». РІВНО ОДИН варіант або None (нема/неоднозначно/область не збігається → зупинка, не гадаємо; аудит #2970 Б1).
+    Кандидати: текст = name або починається з «name (». Є область НП → обираємо ЛИШЕ варіант з областю в дужках (єдиний кандидат з іншою областю — НЕ беремо). Простий «name» без дужок береться, лише якщо він єдиний кандидат (інакше невідомо, яка це область)."""
+    nm = " ".join(str(name or "").split()).lower()
+    if not nm:
+        return None
+    norm = lambda o: " ".join(str(o).split()).lower()
+    cands = [o for o in options if norm(o) == nm or norm(o).startswith(nm + " (")]
+    ar = " ".join(str(area or "").split()).lower().replace(" область", "").replace(" обл.", "").replace(" обл", "")
+    bracketed = [o for o in cands if norm(o) != nm]
+    if ar and bracketed:
+        hit = [o for o in bracketed if ar in norm(o)]
+        return hit[0] if len(hit) == 1 else None
+    if len(cands) == 1:
+        return cands[0] if (norm(cands[0]) == nm or not ar) else None
+    return None
+
+
+def match_warehouse_option(options, number: str, np_description: str = ""):
+    """Відділення/поштомат НП у списку кабінету RT: «Відділення №1: вул. Миру, 40», «Поштомат "Нова пошта" №1234: …». РІВНО ОДИН варіант з номером (після «№») = number.
+    Якщо відомий опис НП (np_description): тип має збігатись («Поштомат…» ↔ «Поштомат…», решта ↔ «Відділення…»), а найдовше слово адреси після «:» (≥4 літер) має бути в тексті варіанта (аудит #2970 Б1)."""
+    n = str(number or "").strip().lstrip("0") or "0"
+    hits = [o for o in options if (m := re.search(r"№\s*(\d+)", str(o))) and (m.group(1).lstrip("0") or "0") == n]
+    if len(hits) != 1:
+        return None
+    o = str(hits[0]).lower()
+    d = " ".join(str(np_description or "").split()).lower()
+    if d:
+        if d.startswith("поштомат") != o.startswith("поштомат"):
+            return None
+        tail = d.split(":", 1)[1] if ":" in d else ""
+        words = sorted((w for w in re.findall(r"[а-яіїєґa-z']{4,}", tail) if w not in ("вулиця", "провулок", "проспект", "площа", "бульвар")), key=len, reverse=True)
+        if words and words[0] not in o:
+            return None
+    return hits[0]
 
 
 def _balance(txt: str):
@@ -967,6 +1010,256 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
     return res
 
 
+def order_flow_rt_ttn(order: dict, submit: bool = False) -> dict:
+    """Оформлення товару ВІДДАЛЕНОГО складу (Одеса) в кабінеті RoyalToys: перевізник «Нова пошта» (ТТН створює RT), оплата «З балансу» (23.12.2026: Одеса приймається лише по ТТН RT, «По своей ТТН» RT скасовує).
+    order: items[{vendor_code,qty,cost}], recipient_name, recipient_phone, np_city_name, np_area, np_wh_number. Без submit — доходимо до форми й нічого не відправляємо. Кошик лишається чистим (finally).
+    ТТН НП тут НЕ створюється нами — номер потім видає RT (читається з кабінету окремим кроком)."""
+    from playwright.sync_api import sync_playwright
+    city_name = " ".join(str(order.get("np_city_name") or "").split())
+    area = " ".join(str(order.get("np_area") or "").split())
+    wh_number = str(order.get("np_wh_number") or "").strip()
+    wh_desc = str(order.get("np_wh_description") or "")
+    order = validate_order({**order, "require_recipient": True}, need_ttn=False)
+    if not city_name or not re.fullmatch(r"\d{1,6}", wh_number):
+        raise OrderError("потрібні np_city_name і np_wh_number (назва міста НП і номер відділення)")
+    if submit and os.environ.get("RT_ORDER_SUBMIT") != "1":
+        raise OrderError("фінал вимагає RT_ORDER_SUBMIT=1 (свідоме рішення власника)")
+    if submit:
+        ensure_session()
+    if not STATE_FILE.exists():
+        raise OrderError(f"нема сесії {STATE_FILE.name}: --vps-login")
+    res = {"ready": False, "submitted": False, "not_submitted_certain": bool(submit), "problems": [], "mode": "rt_ttn_balance", "remote_items": []}
+    blocked = {"final": False}
+    armed = {"on": False, "passed": 0}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            ctx = browser.new_context(storage_state=str(STATE_FILE), service_workers="block")
+
+            def _lock(r):
+                req = r.request
+                u = urlparse(req.url)
+                d = lock_decision(req.method, (u.hostname or "").lower() in HOST_OK, u.path.rstrip("/"), armed["on"])
+                if d == "continue":
+                    return r.continue_()
+                if d == "final_pass":
+                    armed["on"] = False
+                    armed["passed"] += 1
+                    return r.continue_()
+                if d == "final_blocked":
+                    blocked["final"] = True
+                return r.abort()
+            ctx.route("**/*", _lock)
+            page = ctx.new_page()
+            page.on("dialog", lambda d: d.accept())
+            page.goto(CART_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+            if not _logged_in(page):
+                raise OrderError("сесія не прийнята — --vps-login")
+            res["balance"] = _balance(page.inner_text("body"))
+
+            def cart_empty() -> bool:
+                return _logged_in(page) and page.locator("input[name^='quantity[']").count() == 0 and bool(re.search(r"порожн|пусто", page.inner_text("body"), re.I))
+
+            def clear_cart():
+                for _ in range(30):
+                    page.goto(CART_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(1500)
+                    if cart_empty():
+                        return
+                    rm = page.locator(".cart-item__remove")
+                    if rm.count() == 0:
+                        raise OrderError("кошик не порожній, але елемента видалення нема (сесія/верстка) — очистіть вручну")
+                    rm.first.evaluate("e => e.click()")
+                    page.wait_for_timeout(1800)
+                raise OrderError("кошик не вдалося очистити")
+            if page.locator("input[name^='quantity[']").count() > 0:
+                raise OrderError("кошик у кабінеті RoyalToys не порожній (чужі позиції) — очистіть вручну; автоматично не чіпаю")
+            try:
+                # 1) позиції в кошик (як у order_flow) + ознака віддаленого складу кожної
+                for it in order["items"]:
+                    page.goto(SEARCH_URL + quote(it["vendor_code"]), wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(1800)
+                    links = page.eval_on_selector_all("a[href*='/product/']", "els => [...new Set(els.map(e => e.getAttribute('href')))].slice(0,8)")
+                    found = False
+                    for href in links:
+                        page.goto("https://royaltoys.com.ua" + href, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                        page.wait_for_timeout(1200)
+                        _body = page.inner_text("body")
+                        if re.search(r"Арт\.?\s*:?\s*" + re.escape(it["vendor_code"]) + r"(?!\w)", _body):
+                            variant_rows = page.locator("label.product__skus-label")
+                            if variant_rows.count() > 0:
+                                match = [k for k in range(variant_rows.count()) if row_has_vendor_code(variant_rows.nth(k).inner_text(), it["vendor_code"])]
+                                if len(match) != 1:
+                                    continue
+                                btn = variant_rows.nth(match[0]).locator("button.js-add-single-sku, button.add-to-cart, button[class*=add]").first
+                            else:
+                                btn = page.locator("button.add-to-cart, button[class*=add], .js-add-to-cart").first
+                            if btn.count() == 0:
+                                raise OrderError(f"{it['vendor_code']}: кнопки «в кошик» нема (товар недоступний?)")
+                            if is_remote_warehouse(_body):
+                                res["remote_items"].append(it["vendor_code"])
+                            btn.evaluate("e => e.click()")
+                            page.wait_for_timeout(2200)
+                            found = True
+                            break
+                    if not found:
+                        raise OrderError(f"{it['vendor_code']}: товар за артикулом не знайдено")
+                if sorted(res["remote_items"]) != sorted(it["vendor_code"] for it in order["items"]):
+                    raise OrderError(f"режим «по ТТН RT» лише для товарів віддаленого складу, а тут не всі такі (віддалені: {res['remote_items']}) — змішане замовлення розділити вручну")
+                # 2) кількості + звірка кошика й суми
+                page.goto(CART_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                page.wait_for_timeout(1800)
+                rows = page.eval_on_selector_all("input[name^='quantity[']", "els => els.map(e => [e.name, e.value, (e.closest('[class*=cart-item]') || e.closest('tr') || e.parentElement.parentElement).innerText])")
+                want = {it["vendor_code"]: it["qty"] for it in order["items"]}
+                for name, val, txt in rows:
+                    vc = cart_row_vendor_code(txt, want)
+                    if vc in want and int(val or 0) != want[vc]:
+                        page.locator("input[name='%s']" % name).first.fill(str(want[vc]))
+                        page.locator("input[name='%s']" % name).first.press("Tab")
+                        page.wait_for_timeout(2200)
+                page.goto(CART_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                page.wait_for_timeout(1800)
+                got = {}
+                for name, val, txt in page.eval_on_selector_all("input[name^='quantity[']", "els => els.map(e => [e.name, e.value, (e.closest('[class*=cart-item]') || e.closest('tr') || e.parentElement.parentElement).innerText])"):
+                    got[cart_row_vendor_code(txt, want) or name] = int(val or 0)
+                if got != want:
+                    raise OrderError(f"кошик не збігається з замовленням: у кошику {got}, потрібно {want}")
+                cart_text = page.inner_text("body")
+                res["cart_total"] = total_after_label(cart_text)
+                expected = sum(it["cost"] * it["qty"] for it in order["items"])
+                if res["cart_total"] is None:
+                    raise OrderError("не вдалося прочитати суму кошика — зупинка")
+                verdict = cart_total_verdict(expected, res["cart_total"])
+                if verdict in ("invalid", "above"):
+                    raise OrderError(f"сума кошика {res['cart_total']} {'некоректна' if verdict == 'invalid' else 'ДОРОЖЧА за очікувану'} (очікувана за оптом {expected:.2f}) — зупинка")
+                # 3) оформлення «Нова пошта» (ТТН створює RT)
+                page.goto(ONESTEP_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                page.wait_for_timeout(3500)
+                page.locator("input[name='shipping_id'][value='%s']" % SHIPPING_NP).first.evaluate("e => e.click()")
+                page.wait_for_timeout(3000)
+                city_sel = "select[name='shipping_%s[1]']" % SHIPPING_NP
+                wh_sel = "select[name='np2_wh_select%s']" % SHIPPING_NP
+                set_js = "(a) => { const s = document.querySelector(a[0]); if (!s) throw new Error('no select'); if (![...s.options].some(o => o.value === a[1])) throw new Error('no option'); s.value = a[1]; if (window.jQuery) { window.jQuery(s).trigger('change'); } else { s.dispatchEvent(new Event('change', {bubbles: true})); } }"
+                city_opts = page.eval_on_selector(city_sel, "s => [...s.options].map(o => o.value)")
+                city_val = match_city_option(city_opts, city_name, area)
+                if not city_val:
+                    raise OrderError(f"місто «{city_name}» ({area}) у списку кабінету RT не знайдено однозначно — зупинка (оформити вручну)")
+                page.evaluate(set_js, [city_sel, city_val])
+                wh_before = page.eval_on_selector(wh_sel, "s => [...s.options].map(o => o.value)")
+                wh_opts = []
+                for _ in range(15):                      # відділення підвантажуються після вибору міста; чекаємо НОВИЙ список (не лишки попереднього міста)
+                    page.wait_for_timeout(1000)
+                    wh_opts = page.eval_on_selector(wh_sel, "s => [...s.options].map(o => o.value)")
+                    if len(wh_opts) > 1 and (len(wh_before) <= 1 or wh_opts != wh_before):
+                        break
+                else:
+                    raise OrderError("список відділень після вибору міста не оновився — зупинка")
+                wh_val = match_warehouse_option(wh_opts, wh_number, wh_desc)
+                if not wh_val:
+                    raise OrderError(f"відділення №{wh_number} у місті «{city_name}» у списку кабінету RT не знайдено однозначно (варіантів {len(wh_opts)}) — зупинка")
+                page.evaluate(set_js, [wh_sel, wh_val])
+                page.wait_for_timeout(1500)
+                chosen = page.evaluate("(a) => [document.querySelector(a[0]).value, document.querySelector(a[1]).value]", [city_sel, wh_sel])
+                if chosen != [city_val, wh_val]:
+                    raise OrderError("місто/відділення у формі не збереглось після вибору — зупинка")
+                res["np_choice"] = {"city": city_val, "warehouse": wh_val[:60]}
+                pre = "customer_%s[address.shipping]" % SHIPPING_NP
+
+                def setf(name, val):
+                    page.locator("[name='%s']" % name).first.fill(val, timeout=8000)
+                setf(pre + "[fio-poluchately]", order["recipient_name"])
+                enter_phone(page.locator("[name='%s[telefon-polucha]']" % pre).first, order["recipient_phone"], page.wait_for_timeout)
+                sel = page.locator("[name='%s[variant-oplaty]']" % pre).first
+                sel.evaluate("(e, v) => { const o = [...e.options].find(x => x.value === v); if (!o) throw new Error('no option'); e.value = v; e.dispatchEvent(new Event('change', {bubbles:true})); }", PAYMENT_PREPAID)
+                if order["comment"]:
+                    page.locator("textarea[name='comment']").first.evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input', {bubbles:true})); e.dispatchEvent(new Event('change', {bubbles:true})); }", order["comment"])
+                page.wait_for_timeout(1500)
+                form_text = re.sub(r"\s+", " ", page.eval_on_selector("form.checkout-form", "f => f.innerText"))
+                res["total_on_checkout"] = _money(form_text.split("Всього", 1)[-1][:40]) if "Всього" in form_text else None
+                _cv = checkout_total_verdict(expected, res["cart_total"], res["total_on_checkout"])
+                if _cv in ("above_expected", "cart_mismatch"):
+                    raise OrderError(f"сума на оформленні {res['total_on_checkout']} не збігається (очікувана {expected:.2f}, кошик {res['cart_total']}) — зупинка")
+                res["checkout_warnings"] = [w for w in page.eval_on_selector_all("[class*=error], [class*=warning], .alert", "els => els.filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0,160))") if w][:5]
+                res["balance"] = _balance(form_text) if _balance(form_text) is not None else res.get("balance")
+                if not res["problems"] and not res["checkout_warnings"] and res["total_on_checkout"] is not None:
+                    res["ready"] = True
+                if submit:
+                    res["not_submitted_certain"] = True
+                    if not res["ready"]:
+                        raise OrderError(f"фінал не виконано: {res['problems'] or res['checkout_warnings'] or 'сума на оформленні не прочитана'}")
+                    if res["balance"] is None or res["balance"] < res["total_on_checkout"]:
+                        raise OrderError(f"недостатньо балансу (доступно {res['balance']}, сума {res['total_on_checkout']}) — поповніть баланс RT")
+
+                    def orders_text():
+                        p2 = ctx.new_page()
+                        try:
+                            p2.goto("https://royaltoys.com.ua/ua/my/orders/", wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                            p2.wait_for_timeout(1500)
+                            return p2.inner_text("body")
+                        finally:
+                            p2.close()
+                    before_text = orders_text()
+                    refs_before = set(re.findall(r"RT\d{6,}", before_text))
+                    if blocked["final"]:
+                        raise OrderError("під час заповнення форми сторінка вже пробувала відправити фінальний POST — зупинка")
+                    btn = page.locator("form.checkout-form button.glavs.otp")
+                    if btn.count() != 1 or "балансу" not in (btn.first.inner_text() or ""):
+                        raise OrderError(f"кнопка «З балансу» не знайдена або неоднозначна ({btn.count()}) — верстка змінилась, зупинка")
+                    if not btn.first.evaluate("e => e.classList.contains('active')"):
+                        btn.first.evaluate("e => e.click()")
+                        page.wait_for_timeout(800)
+                    if blocked["final"]:
+                        raise OrderError("клік «З балансу» спробував відправити фінальний POST — зупинка")
+                    st = page.evaluate("() => ({otp: !!document.querySelector('form.checkout-form button.glavs.otp.active'), no: !!document.querySelector('form.checkout-form button.glavs.no.active'), n: document.querySelectorAll('button.glavs.active').length})")
+                    if not st["otp"] or st["no"] or st["n"] != 1:
+                        raise OrderError(f"перемикач «З балансу» не став єдиним активним ({st}) — зупинка")
+                    sub = page.locator("form.checkout-form #checkout-btn")
+                    if sub.count() != 1 or not sub.first.is_visible() or not sub.first.is_enabled():
+                        raise OrderError("кнопка відправки #checkout-btn не знайдена/недоступна — зупинка")
+                    if not phone_still_ok(page.locator("[name='%s[telefon-polucha]']" % pre).first, order["recipient_phone"]):
+                        raise OrderError("телефон отримувача зник із форми до кліку — зупинка до озброєння")
+                    _now_sel = page.evaluate("(a) => [document.querySelector(a[0]).value, document.querySelector(a[1]).value]", [city_sel, wh_sel])
+                    if _now_sel != [city_val, wh_val]:
+                        raise OrderError("місто/відділення змінились у формі перед відправкою (перерендер) — зупинка до озброєння")
+                    res["not_submitted_certain"] = False
+                    armed["on"] = True
+                    try:
+                        sub.first.evaluate("e => e.click()")
+                        page.wait_for_timeout(6000)
+                    finally:
+                        armed["on"] = False
+                    after = orders_text()
+                    new_ref, new_block = (None, "")
+                    if armed["passed"] > 0:
+                        new_ref, new_block = confirm_new_reserve(after, refs_before, res.get("total_on_checkout"), sum(it["qty"] for it in order["items"]))
+                    if new_ref is None:
+                        if armed["passed"] == 0:
+                            res["not_submitted_certain"] = True      # лок не пропустив жодного фінального POST — замовлення точно нема
+                            raise OrderError("клік відправки не дав фінального POST (лок не пропустив) — замовлення не створено")
+                        raise OrderError("після кліку нове замовлення RT однозначно не підтверджено — результат невідомий, звірте кабінет вручну")
+                    res["rt_order_ref"] = new_ref
+                    res["submitted"] = True
+                    res["confirmed_by"] = "new_rt_number_and_sum"
+                    # ОПЛАТА «З балансу» підтверджується падінням «Доступно» на суму замовлення (не лише появою номера: замовлення могло лишитись «Очікує оплати»; аудит #2970 Б3)
+                    _after_bal = _balance(after)
+                    res["balance_after"] = _after_bal
+                    res["paid_verified"] = bool(_after_bal is not None and res.get("balance") is not None and res["balance"] - _after_bal >= res["total_on_checkout"] - 0.5)
+            finally:
+                try:
+                    clear_cart()
+                except Exception:  # noqa: BLE001
+                    res["problems"].append("кошик не очищено")
+        except OrderError as e:
+            res["problems"].append(str(e))
+        except Exception as e:  # noqa: BLE001
+            res["problems"].append(f"збій {type(e).__name__}")
+        finally:
+            browser.close()
+    res["final_post_blocked"] = blocked["final"]
+    res["ready"] = bool(res["ready"] and not res["problems"] and not blocked["final"])
+    return res
+
+
 def balance_lock_decision(method: str, host_ok: bool, path: str, query: str, armed: bool, num: str) -> str:
     """Замок підтвердження «З балансу». continue | final_pass | abort. POST/інші методи — abort. Усі GET на /1sbuttons — abort, КРІМ одного: озброєний, рівно dop1=fromBalance&dop2=<номер нашого замовлення> (ніколи cancelOrder чи чуже замовлення).
     GET на посилання з logout/exit/delete/remove/clear/cancel — abort."""
@@ -1052,7 +1345,33 @@ def parse_order_statuses(text: str, refs) -> dict:
     return out
 
 
-def read_order_statuses(refs) -> dict:
+def parse_order_ttns(text: str, refs) -> dict:
+    """{RT…: 14-значна ТТН НП | None} зі списку «Мої замовлення»: блок замовлення (як у parse_order_statuses); ТТН = РІВНО ОДНЕ 14-значне число в блоці (кілька різних/жодного → None).
+    УВАГА (23.12.2026): формат показу ТТН RT у кабінеті ще не підтверджено живим зразком — читач консервативний і не гадає."""
+    t = re.sub(r"\s+", " ", text or "")
+    out = {}
+    for ref in refs:
+        m = re.fullmatch(r"RT0*(\d{3,})", ref or "")
+        mm = re.search(r"RT0*%s\b" % m.group(1), t) if m else None
+        if not mm:
+            out[ref] = None
+            continue
+        end = mm.end() + 600
+        for nm in re.finditer(r"RT0*(\d{3,})\b", t[mm.end():]):
+            if nm.group(1) != m.group(1):
+                end = mm.end() + nm.start()
+                break
+        block = t[mm.start():end]
+        for stop in ("Кіл-сть замовлень", "Фільтр замовлень"):
+            j = block.find(stop)
+            if j >= 0:
+                block = block[:j]
+        nums = sorted(set(re.findall(r"(?<!\d)(?:20|59)\d{12}(?!\d)(?!\s*грн)", block)))      # ТТН НП починаються з 20/59; «Сума 10000000000000 грн»/штрихкоди не підходять (аудит #2970)
+        out[ref] = nums[0] if len(nums) == 1 else None
+    return out
+
+
+def read_order_statuses(refs, parser=None) -> dict:
     """Статуси замовлень RoyalToys зі списку кабінету (ЛИШЕ ЧИТАННЯ: одна явна адреса /ua/my/orders/, мережевий лок readonly_lock_decision). Перша сторінка списку (найновіші) — нові замовлення завжди там. {ref: підпис|None}. Виняток OrderError — сесія не прийнята."""
     from playwright.sync_api import sync_playwright
     refs = [r for r in (refs or []) if r]
@@ -1080,7 +1399,7 @@ def read_order_statuses(refs) -> dict:
             page.wait_for_timeout(2000)
             if not _logged_in(page):
                 raise OrderError("сесія не діє — автовхід лише в операціях із замовленнями (поллер статусів сам не логіниться)")
-            return parse_order_statuses(page.inner_text("body"), refs)
+            return (parser or parse_order_statuses)(page.inner_text("body"), refs)
         finally:
             browser.close()
 

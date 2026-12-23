@@ -218,6 +218,25 @@ def warehouse_by_ref(warehouse_ref: str) -> dict | None:
     return None
 
 
+def city_by_ref(city_ref: str) -> dict | None:
+    """Місто НП за CityRef: {name, area} (Description, AreaDescription) або None. Потрібне, щоб знайти це місто в списку кабінету RoyalToys (оформлення по ТТН RT, 23.12.2026)."""
+    ref = (city_ref or "").strip()
+    if not ref:
+        return None
+    for attempt in range(3):
+        try:
+            data = _call("Address", "getCities", {"Ref": ref})
+        except NovaPoshtaAPIError:
+            data = None
+        if data:
+            c = data[0]
+            if c.get("Description"):
+                return {"name": c.get("Description"), "area": c.get("AreaDescription") or ""}
+        if attempt < 2:
+            time.sleep(1.5)
+    return None
+
+
 def search_cities(query: str, limit: int = 8) -> list:
     """Список міст для АВТОКОМПЛІТУ на checkout (на відміну від find_city, що вертає один
     найкращий збіг для резолву). Кожен елемент — {ref, name, area}. Порожній запит → [].

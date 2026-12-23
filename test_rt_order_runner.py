@@ -1223,6 +1223,28 @@ rr._alert = _orig_alert
 for k in ("RT_RUNNER_APPLY", "NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_RUNNER_SINCE", "RT_REMOTE_AUTO", "RT_AUTO_CONFIRM"):
     os.environ.pop(k, None)
 
+# 23.12.2026: віддалений склад — оплата підтверджується статусом кабінету «Очікує відправки (Віддалений склад)» (paid_verified за балансом бував False)
+rr._alert = lambda oid, key, text, cooldown=0: None
+rp1 = new_order("RP1", platform="eva")
+rp2 = new_order("RP2", platform="eva")
+with orders_db.get_connection() as c:
+    for _o in (rp1, rp2):
+        orders_db.set_rt_state(c, _o, "rt_ordered", rt_order_ref="RT0009000" + ("11" if _o == rp1 else "12"), rt_error="оплата «З балансу» не підтверджена (баланс не впав на суму) — звірте статус у кабінеті RT")
+    orders_db.set_rt_state(c, rp2, None, toysi_ttn="20450000000099")
+    c.commit()
+_cf = CabFake({"RT000900011": "Очікує відправки (Віддалений склад)", "RT000900012": "Очікує відправки (Віддалений склад)"})
+with orders_db.get_connection() as c:
+    rr.refresh_cabinet_statuses(c, _cf, [o for o in orders_db.get_rt_orders_pending(c) if o["internal_order_id"] in (rp1, rp2)])
+chk("рефреш статусів: без нашої ТТН + «Очікує відправки…» → rt_confirmed_at і очищений rt_error «не підтверджена»; з нашою ТТН (звичайний потік) — НЕ чіпається", get(rp1)["rt_confirmed_at"] and get(rp1)["rt_error"] is None and not get(rp2)["rt_confirmed_at"])
+rp3 = new_order("RP3", platform="eva")
+with orders_db.get_connection() as c:
+    orders_db.set_rt_state(c, rp3, "rt_ordered", rt_order_ref="RT000900013")
+    c.commit()
+with orders_db.get_connection() as c:
+    rr.refresh_cabinet_statuses(c, CabFake({"RT000900013": "Новий"}), [o for o in orders_db.get_rt_orders_pending(c) if o["internal_order_id"] == rp3])
+chk("статус «Новий» без ТТН — оплату НЕ вважаємо підтвердженою", not get(rp3)["rt_confirmed_at"])
+rr._alert = _orig_alert
+
 chk("тест пише алерти у ТИМЧАСОВИЙ журнал, а не в бойовий reports/ (28.11: тричі засмітив health_check)", _tn.ALERTS_LOG_FILE.parent == _alert_tmp and _tn.ALERTS_LOG_FILE.exists() and _tn.ALERT_THROTTLE_FILE.parent == _alert_tmp)
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")

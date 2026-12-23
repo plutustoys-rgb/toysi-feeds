@@ -4266,7 +4266,7 @@ def _collection_links(p):
     budget_l, age_l, brand_l, sel_l = [], [], [], []
     if not p.get("rt") and _gift_ok(p):
         price = p["price"]
-        age = gift_min_age(p.get("desc"))
+        age = gift_card_age(p)
         if age is None or age <= GIFT_MAX_AGE:   # бюджетні сторінки відсікають відомий вік > GIFT_MAX_AGE («14+», «18+») — картка з таким віком у них не за правилом (аудит #1741)
             for lo, hi, slug, h1 in COLLECTION_RULES["budget"]:
                 if lo <= price <= hi:
@@ -5037,6 +5037,17 @@ def gift_min_age(desc):
     return n / 12.0 if unit.lower() in ("міс", "мес") else float(n)
 
 
+def gift_card_age(p):
+    """Мінімальний вік картки для добірок: gift_min_age(опис постачальника); якщо в описі віку нема, а наш текст картки (product_texts.json) каже вік > GIFT_MAX_AGE («від 14 років», 314131) — беремо його.
+    Лише для відсікання: вік ≤ 12 з нашого тексту добірки не розширює (SEO 23.12: пул читав лише p["desc"], тож «підліткові від 14 років» із тексту картки лишало квадрокоптер на «на 12 років»)."""
+    a = gift_min_age(p.get("desc"))
+    if a is None:
+        t = gift_min_age(_PRODUCT_TEXTS.get(str(p.get("id"))) or "")
+        if t is not None and t > GIFT_MAX_AGE:
+            return t
+    return a
+
+
 def gift_explicit_age_max(desc):
     """Найбільший ЯВНИЙ вік у РОКАХ із полів «Вік: N років/міс» усього опису (None — немає). gift_min_age бере лише ПЕРШУ позначку за позицією, тож картка з «від 3 років» у тексті
     і «Вік: 16 років» у характеристиках (248950 Funko POP) потрапляла на вікову сторінку «на 4 роки»; SEO 15.12: така картка на сторінку не береться."""
@@ -5194,7 +5205,7 @@ GIFT_MAX_AGE = 12   # на сторінках без вікового прави
 
 def gift_pool(prods):
     """[(товар, мінімальний вік у роках | None)] придатних для сторінок подарунків (спільні виключення, ціна > 0, не RT) — рахується ОДИН раз на збірку."""
-    return [(p, gift_min_age(p.get("desc"))) for p in prods if not p.get("rt") and (p.get("price") or 0) > 0 and _gift_ok(p)]
+    return [(p, gift_card_age(p)) for p in prods if not p.get("rt") and (p.get("price") or 0) > 0 and _gift_ok(p)]
 
 
 def _gift_spread(items, n):

@@ -45,6 +45,17 @@ prods = [P(i, f"Настільна гра {chr(65 + i)}{i}", "Настільні
 pool = bs.gift_pool(prods)
 pick = bs.gift_pick(prods, {"teen": True}, pool)
 chk("gift_pick teen: лише категорії зі списку (м'які іграшки не беруться), ≤ 2 з категорії", pick and all(bs._cat_key(p["category"]) == bs._cat_key("Настільні ігри") for p in pick) and len(pick) <= bs.GIFT_PER_CAT)
+
+# SEO 23.12: вік > 12 з НАШОГО тексту картки (product_texts.json), коли в описі постачальника віку нема (314131 «підліткові від 14 років») — картка не потрапляє на «на 11/12 років»
+_old_pt = dict(bs._PRODUCT_TEXTS)
+bs._PRODUCT_TEXTS.update({"900": "Квадрокоптер. Підійде як подарунок підліткові від 14 років, якого цікавить техніка.", "901": "Гра. Підійде від 8 років.", "902": "Гра. Підійде від 14 років."})
+chk("gift_card_age: вік >12 з тексту картки береться, якщо в описі віку нема; ≤12 з тексту ігнорується; вік в описі має пріоритет",
+    bs.gift_card_age({"id": "900", "desc": "Дрон"}) == 14.0 and bs.gift_card_age({"id": "901", "desc": "Гра"}) is None and bs.gift_card_age({"id": "902", "desc": "Гра від 6 років"}) == 6.0 and bs.gift_card_age({"id": "903", "desc": ""}) is None)
+tprods = [P(900, "Квадрокоптер", "Настільні ігри", 300, contrib=999, desc="Дрон")] + [P(i, f"Настільна гра {chr(65 + i)}{i}", "Настільні ігри", 200 + i, contrib=300 - i) for i in range(6)]
+tpick = bs.gift_pick(tprods, {"teen": True}, bs.gift_pool(tprods))
+chk("gift_pick teen: картка з віком 14 лише в тексті картки не береться", tpick and "900" not in {str(p["id"]) for p in tpick})
+bs._PRODUCT_TEXTS.clear()
+bs._PRODUCT_TEXTS.update(_old_pt)
 print()
 if F:
     print(f"FAILED ({len(F)}):")

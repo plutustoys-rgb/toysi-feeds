@@ -984,6 +984,57 @@ with orders_db.get_connection() as c:
 chk("не знайдено у списку (None) → без алерту", not _alerts)
 rr._alert = _orig_alert
 
+# 23.12.2026: товар віддаленого складу (Одеса) — RT приймає лише по СВОЇЙ ТТН; конвеєр НЕ створює ТТН/замовлення «По своей ТТН», ставить manual + негайний алерт
+class RemoteWh(Fake):
+    def rt_dry_run(self, items, recipient=None):
+        self.calls.append("rt_dry")
+        return {"ready": True, "cart_total": 310.0, "remote_items": ["200513"]}
+
+
+os.environ.update({"RT_RUNNER_APPLY": "1", "NP_TTN_APPLY": "1", "RT_ORDER_SUBMIT": "1", "RT_RUNNER_SINCE": "2026-01-01"})
+_rw = []
+rr._alert = lambda oid, key, text, cooldown=0: _rw.append((oid, key, cooldown, text))
+rw1 = new_order("RW1")
+fk = RemoteWh()
+with orders_db.get_connection() as c:
+    rwr = rr.process_order(c, get(rw1), SUP, apply=True, deps=fk)
+chk("віддалений склад: ТТН НЕ створюється, замовлення в RT НЕ оформлюється, чек уже видано; стан manual з причиною",
+    "create_ttn" not in fk.calls and "rt_order" not in fk.calls and "marking" not in fk.calls and "receipt" in fk.calls and get(rw1)["rt_state"] == "manual" and "Одес" in (get(rw1).get("rt_error") or ""))
+chk("віддалений склад: негайний алерт rt_remote_warehouse (повтор раз на 12 год), текст «збій…» (health_check класифікує як помилку), problems порожні (немає другого алерту «конвеєр зупинено»)",
+    [(o, k, cd) for o, k, cd, _t in _rw] == [(rw1, "rt_remote_warehouse", 12 * 60 * 60)] and _rw[0][3].startswith("збій") and not rwr["problems"])
+import telegram_digest as _tdg  # noqa: E402
+chk("віддалений склад: текст алерту → клас «error»", _tdg._classify(_rw[0][3]) == "error")
+# наступний цикл: manual не береться в обробку (немає повторів кожні 15 хв)
+with orders_db.get_connection() as c:
+    _pend = [o for o in orders_db.get_rt_orders_pending(c) if o["internal_order_id"] == rw1]
+chk("manual-замовлення поза діями конвеєра: rt_state manual не входить у ACTION_STATES (повтору кожні 15 хв нема)", get(rw1)["rt_state"] == "manual" and "manual" not in rr.ACTION_STATES and all(o.get("rt_state") not in rr.ACTION_STATES for o in _pend))
+# dry-run (apply=False): нічого не пишемо в БД
+_rw.clear()
+rw2 = new_order("RW2")
+fk = RemoteWh()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(rw2), SUP, apply=False, deps=fk)
+chk("dry-run: стан не змінюється, алерту rt_remote_warehouse нема", get(rw2)["rt_state"] is None and not any(k == "rt_remote_warehouse" for _o, k, _c, _t in _rw))
+# Prom: чек після цього кроку → текст алерту НЕ каже «чек уже видано»; EVA: виставляється 11 (авто-скасування за 24 год)
+_rw.clear()
+_tp = rr.remote_warehouse_text({"platform": "prom"}, ["A", "A"])
+_ts = rr.remote_warehouse_text({"platform": "eva"}, ["A"])
+chk("віддалений склад, текст алерту: Prom — «чек НЕ видано», решта — «чек уже видано»; артикули без дублів",
+    "чек НЕ видано" in _tp and "чек уже видано" not in _tp and "чек уже видано" in _ts and _tp.count("A") == _tp.replace("A", "", 1).count("A") + 1 and _tp.startswith("збій"))
+class RemoteEva(RemoteWh):
+    def eva_accept(self, order):
+        self.calls.append("eva_accept")
+_rw.clear()
+rw4 = new_order("RW4", platform="eva")
+fk = RemoteEva()
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(rw4), SUP, apply=True, deps=fk)
+chk("віддалений склад, EVA: eva_accept (11) виставлено, ТТН/замовлення RT нема, текст «чек уже видано»",
+    "eva_accept" in fk.calls and "create_ttn" not in fk.calls and "rt_order" not in fk.calls and _rw and "чек уже видано" in _rw[0][3])
+rr._alert = _orig_alert
+for k in ("RT_RUNNER_APPLY", "NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_RUNNER_SINCE"):
+    os.environ.pop(k, None)
+
 chk("тест пише алерти у ТИМЧАСОВИЙ журнал, а не в бойовий reports/ (28.11: тричі засмітив health_check)", _tn.ALERTS_LOG_FILE.parent == _alert_tmp and _tn.ALERTS_LOG_FILE.exists() and _tn.ALERT_THROTTLE_FILE.parent == _alert_tmp)
 
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")

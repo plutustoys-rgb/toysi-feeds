@@ -513,6 +513,15 @@ def row_has_vendor_code(txt: str, vc: str) -> bool:
     return cart_row_vendor_code(txt, [vc]) == vc
 
 
+REMOTE_WH_RE = re.compile(r"Наличие на складах\s*:\s*[^\n]{0,40}Віддалений склад|Відправка з Одеси", re.I)
+
+
+def is_remote_warehouse(page_text: str) -> bool:
+    """Картка товару в кабінеті RoyalToys позначає віддалений склад (Одеса) рядком «Наличие на складах: Віддалений склад: N» і «Відправка з Одеси протягом 1-3 робочих днів …» (виміряно 23.12.2026 на M 5853E-5; склади Києва — «Пожарського»/«Алматинська»).
+    Такі товари RT відправляє ЛИШЕ по власній ТТН (вт/ср/чт/сб, окремим замовленням); замовлення «По своей ТТН» RT скасовує (випадок 23.12.2026)."""
+    return bool(REMOTE_WH_RE.search(page_text or ""))
+
+
 def _squash(t: str) -> str:
     """Текст без пробілів/переносів/nbsp — для звірки 14-значного № ТТН незалежно від групування в кабінеті."""
     return re.sub(r"\s", "", t or "")
@@ -684,7 +693,10 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
                     for href in links:
                         page.goto("https://royaltoys.com.ua" + href, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                         page.wait_for_timeout(1200)
-                        if re.search(r"Арт\.?\s*:?\s*" + re.escape(it["vendor_code"]) + r"(?!\w)", page.inner_text("body")):
+                        _body = page.inner_text("body")
+                        if re.search(r"Арт\.?\s*:?\s*" + re.escape(it["vendor_code"]) + r"(?!\w)", _body):
+                            if is_remote_warehouse(_body):
+                                res.setdefault("remote_items", []).append(it["vendor_code"])      # 23.12.2026: віддалений склад — РЕЗЕРВ/«По своей ТТН» неможливі, лише ТТН RT
                             variant_rows = page.locator("label.product__skus-label")
                             if variant_rows.count() > 0:
                                 # сторінка з ВАРІАНТАМИ (колір/розмір): кожен має свій рядок «Арт.: …» і СВОЮ кнопку «В кошик»; клікаємо кнопку саме в рядку з потрібним артикулом
@@ -739,6 +751,8 @@ def order_flow(order: dict, submit: bool = False, mode: str = "reserve") -> dict
                     # (позиції й кількості вже звірено вище: got == want); фіксуємо різницю для звіту, оформлення йде далі.
                     res["cart_below_expected"] = round(expected - res["cart_total"], 2)
                 res["min_order_note"] = [l.strip() for l in cart_text.splitlines() if "Мінімальн" in l][:2]
+                if submit and res.get("remote_items"):
+                    raise OrderError(f"товар віддаленого складу RoyalToys (Одеса): {', '.join(res['remote_items'])} — оформлення «По своей ТТН» неможливе (RT скасовує; Одеса лише по ТТН RT) — зупинка до будь-якого кліку")
                 # 3) оформлення «по своїй ТТН»
                 page.goto(ONESTEP_URL, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                 page.wait_for_timeout(3500)

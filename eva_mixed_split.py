@@ -582,6 +582,9 @@ def _ttn_apply_gates(deps, r, mapped, recipient) -> bool:
     except Exception as e:  # noqa: BLE001
         r["problems"].append(f"кабінет RoyalToys недоступний ({type(e).__name__}) — ТТН не створюємо")
         return False
+    if rt.get("remote_items"):
+        r["problems"].append(f"товар віддаленого складу RoyalToys (Одеса): {', '.join(sorted(set(rt['remote_items'])))} — лише по ТТН RT, «По своїй ТТН» неможливе — ТТН не створюємо")
+        return False
     if not rt.get("ready"):
         r["problems"].append(f"кабінет RoyalToys не готовий до оформлення: {rt.get('problems')} — ТТН не створюємо")
         return False
@@ -772,6 +775,9 @@ def step_rt_order(conn, order, args, deps, ledger) -> dict:
     if args.cabinet_check:
         rt = deps.rt_dry_run(mapped, recipient)
         r["preview"]["cabinet"] = {"ready": rt.get("ready"), "cart_total": rt.get("cart_total"), "problems": rt.get("problems")}
+        if rt.get("remote_items"):
+            r["problems"].append(f"товар віддаленого складу RoyalToys (Одеса): {', '.join(sorted(set(rt['remote_items'])))} — лише по ТТН RT; «По своїй ТТН» неможливе")
+            return r
         if not rt.get("ready"):
             r["problems"].append(f"кабінет RoyalToys не готовий: {rt.get('problems')}")
             return r

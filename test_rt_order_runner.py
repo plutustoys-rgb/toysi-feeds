@@ -657,6 +657,40 @@ w7, o7 = _wait_case("WT107", "REF 2 шт. Сума замовлення: 169,02 
 chk("«Новий» 24,1 год: очікування закінчилось — problems", bool(w7["problems"]))
 w8, o8 = _wait_case("WT108", "REF 2 шт. Сума замовлення: 169,02 грн Новий", -5)
 chk("created_at у майбутньому (битий запис): не чекаємо вічно — problems як раніше", bool(w8["problems"]))
+# 23.12.2026: ескалація «застрягло в Новий» (RT000798813: товар віддаленого складу, резерв неможливий, 3 год мовчання). Поріг RT_WAIT_ESCALATE_MIN (90 хв від оформлення в RT) — не підтверджує і не дає problems, лише 🟠 rt_stuck_new.
+_esc = []
+_orig_alert_w = rr._alert
+rr._alert = lambda oid, key, text, cooldown=0: _esc.append((oid, key, cooldown))
+def _esc_case(tag, block, wait_min):
+    iid = new_order(tag)
+    with orders_db.get_connection() as c:
+        orders_db.set_rt_state(c, iid, "rt_ordered", rt_order_ref="RT000800" + tag[-3:], toysi_ttn="20451500000" + tag[-3:])
+        c.execute("UPDATE orders SET rt_updated_at=? WHERE internal_order_id=?", ((__import__("datetime").datetime.now() - __import__("datetime").timedelta(minutes=wait_min)).isoformat(timespec="seconds"), iid))
+        c.commit()
+    f = AC([{"confirmed": False, "unknown_status": True, "status_block": block.replace("REF", "RT000800" + tag[-3:]), "problems": ["невідомий"]}])
+    with orders_db.get_connection() as c:
+        r = rr.process_order(c, get(iid), SUP, apply=True, deps=f)
+    return iid, r, get(iid)
+_esc.clear()
+e1, er1, eo1 = _esc_case("WT109", "REF 1 шт. Сума замовлення: 1602,00 грн Новий", 60)
+chk("«Новий» 60 хв: ще очікування, rt_stuck_new НЕ шлемо", not any(k == "rt_stuck_new" for _, k, _c in _esc) and not er1["problems"])
+_esc.clear()
+e2, er2, eo2 = _esc_case("WT110", "REF 1 шт. Сума замовлення: 1602,00 грн Новий", 89)
+chk("«Новий» 89 хв: межа не досягнута — алерту нема", not any(k == "rt_stuck_new" for _, k, _c in _esc))
+_esc.clear()
+e3, er3, eo3 = _esc_case("WT111", "REF 1 шт. Сума замовлення: 1602,00 грн Новий", 95)
+chk("«Новий» 95 хв: 🟠 rt_stuck_new для цього замовлення з повтором раз на 6 год, НЕ підтверджено, problems порожні, є запис в actions",
+    [(o, k, c) for o, k, c in _esc if k == "rt_stuck_new"] == [(e3, "rt_stuck_new", rr.RT_WAIT_ESCALATE_COOLDOWN)] and eo3["rt_confirmed_at"] is None and not er3["problems"] and any("rt_stuck_new" in a for a in er3["actions"]))
+_esc.clear()
+e4, er4, eo4 = _esc_case("WT112", "REF 1 шт. Сума замовлення: 1602,00 грн В обробці", 130)
+chk("«В обробці» 130 хв: теж ескалація", any(k == "rt_stuck_new" for _, k, _c in _esc))
+_esc.clear()
+chk("_rt_wait_minutes: rt_updated_at має перевагу над created_at; бите/майбутнє значення → None",
+    abs(rr._rt_wait_minutes({"rt_updated_at": "2026-12-23T11:40:46", "created_at": "2026-12-23T10:54:34"}, now=__import__("datetime").datetime(2026, 12, 23, 14, 40, 46)) - 180) < 0.01
+    and rr._rt_wait_minutes({"rt_updated_at": "", "created_at": "2026-12-23T10:54:34"}, now=__import__("datetime").datetime(2026, 12, 23, 11, 54, 34)) == 60
+    and rr._rt_wait_minutes({"rt_updated_at": "2026-12-23T15:00:00"}, now=__import__("datetime").datetime(2026, 12, 23, 14, 0, 0)) is None
+    and rr._rt_wait_minutes({}) is None)
+rr._alert = _orig_alert_w
 ac8 = new_order("AC8")
 with orders_db.get_connection() as c:
     orders_db.set_rt_state(c, ac8, "rt_ordered", rt_order_ref="ttn-20451500000008", toysi_ttn="20451500000008")

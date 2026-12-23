@@ -5164,7 +5164,7 @@ def _gift_teen_ok(p, a):
     """Картка придатна для добірки «на 11/12 років» (a — мінімальний вік з опису або None). Категорію перевіряє виклик (GIFT_TEEN_CATS)."""
     name = p.get("name") or ""
     desc = re.sub(r"<[^>]+>", " ", html.unescape(p.get("desc") or ""))
-    if a is not None and a <= 3:
+    if a is not None and (a <= 3 or a > 12):   # SEO 23.12: мін. вік понад 12 (коробка «14+», «від 14 років») — не на сторінку «на 11/12 років»
         return False
     txt = name + " " + desc
     if _GIFT_TEEN_BABY_RX.search(txt):

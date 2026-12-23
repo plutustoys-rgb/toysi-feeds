@@ -140,7 +140,14 @@ def send_rt_notice(text: str) -> bool:
     if not text or not text.strip():
         raise UserbotError("порожній текст повідомлення")
     target = os.environ.get(RT_TARGET_ENV, "").strip()
-    return _send_via_userbot(False, lambda client, tgt: client.send_message(tgt, text), target_override=target, label="чат RoyalToys")
+    return _send_via_userbot(False, lambda client, tgt: _send_warm(client, tgt, text), target_override=target, label="чат RoyalToys")
+
+
+def _send_warm(client, tgt, text):
+    """StringSession не зберігає кеш сутностей: числовий id (чат «Открытая линия» RT = користувач-бот) без попереднього прогріву диалогів дає «Could not find the input entity». Для int-цілі спершу get_dialogs (23.12.2026)."""
+    if isinstance(tgt, int):
+        client.get_dialogs(limit=200)
+    return client.send_message(tgt, text)
 
 
 def send_marking_file(file_bytes: bytes, filename: str, caption: str = "",

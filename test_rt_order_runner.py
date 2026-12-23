@@ -519,6 +519,22 @@ try:
     ub_ok = False
 except _ub.UserbotError:
     ub_ok = True
+class _WarmFake:
+    def __init__(self):
+        self.calls = []
+
+    def get_dialogs(self, limit=0):
+        self.calls.append("dialogs")
+
+    def send_message(self, tgt, text):
+        self.calls.append(("send", tgt))
+
+
+_wf = _WarmFake()
+_ub._send_warm(_wf, 793520924, "т")
+_wf2 = _WarmFake()
+_ub._send_warm(_wf2, "@someone", "т")
+chk("send_rt_notice: числовий id → спершу get_dialogs (прогрів кешу сутностей), потім відправка; @username — без прогріву", _wf.calls == ["dialogs", ("send", 793520924)] and _wf2.calls == [("send", "@someone")])
 chk("send_rt_notice без TELEGRAM_USERBOT_RT_TARGET -> UserbotError, нічого не йде", ub_ok)
 # аудит #927: notify_returns викликається з run() навіть коли інших замовлень «у роботі» немає
 rt2 = new_order("RET2")

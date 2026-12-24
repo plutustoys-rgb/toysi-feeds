@@ -495,12 +495,12 @@ def create_return_order(ttn: str, note: str = "", reason_ref: str = "",
     при API-помилці — викликач мусить логувати повний текст + ескалювати (self-
     diagnosing), НЕ ковтати мовчки."""
     props = {
-        "IntDocumentNumber": str(ttn),
+        "IntDocNumber": str(ttn),      # 24.12.2026: НП відповіла «IntDocNumber is incorrect» на IntDocumentNumber — назва параметра саме IntDocNumber
         "PaymentMethod": payment_method or RETURN_PAYMENT,
         "Reason": reason_ref or RETURN_REASON_REF,
         "SubtypeReason": subtype_ref or RETURN_SUBTYPE_REF,
         "OrderType": "orderCargoReturn",
-        "Note": note or "Автоповернення: покупець скасував замовлення",
+        "Note": (note or "Скасування покупцем")[:50],      # 24.12.2026: довга примітка з «#», «—», дужками дала «Note is incorrect» — коротка проста
     }
     addr = return_address_ref or RETURN_ADDRESS_REF
     if addr:

@@ -54,7 +54,9 @@ chk("ключ не потрапляє в текст помилки", "OTHER-KEY"
 np_.NP_FOP_API_KEY = "FOP-KEY"
 r1 = np_.check_return_possibility("20451588716656")
 chk("з NP_FOP_API_KEY перевірка повернення йде ключем ФОП → можливе", sent[-1]["apiKey"] == "FOP-KEY" and r1["possible"] is True)
-res = np_.create_return_order("20451588716656", note="тест")
+res = np_.create_return_order("20451588716656", note="тест", return_address_ref="ADDR-1")
+mp = sent[-1].get("methodProperties") or {}
+chk("create_return_order шле IntDocNumber (не IntDocumentNumber) і ReturnAddressRef, коли переданий", mp.get("IntDocNumber") == "20451588716656" and "IntDocumentNumber" not in mp and mp.get("ReturnAddressRef") == "ADDR-1" and len(mp.get("Note", "")) <= 50)
 chk("create_return_order теж ключем ФОП; повертає номер зворотної ТТН", sent[-1]["apiKey"] == "FOP-KEY" and sent[-1]["calledMethod"] == "save" and res == {"number": "N1", "ref": "R1"})
 np_._call("Address", "getCities", {"FindByString": "Київ"})
 chk("довідники/трекінг (інші виклики) лишаються на NP_API_KEY", sent[-1]["apiKey"] == "OTHER-KEY" and sent[-1]["modelName"] == "Address")

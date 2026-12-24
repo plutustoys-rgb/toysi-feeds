@@ -727,6 +727,61 @@ def site_market_price(item: dict, floor_price: int, benchmarks: dict | None = No
     return int(max(floor_price, target))
 
 
+# РУЧНІ ЦІНИ САЙТУ НА ЧАС РЕКЛАМНОЇ КАМПАНІЇ (24.12.2026; механізм — для цін, схвалених власником: «Знизити 7», кампанія PT Shopping NY до 29.12). Файл
+# site_price_overrides.json: {"<offerId>": {"price": 1368, "until": "YYYY-MM-DD", "note": "..."}}; діє по `until` ВКЛЮЧНО (після — товар сам повертається до
+# формули/ринкового правила). Підлога СВЯЩЕННА: ціна = max(override, real_toysi_cost × 1,03) — нижче собівартості+3 % не опускає (правило власника 06.10).
+# Невідома собівартість → override ігнорується (підлогу не перевірити). Биті/неповні записи, нечислова або ≤0 ціна, битий/відсутній файл → мовчки формула.
+# Діє на сайт і фіди Google/Meta/Bing (build_site і generate_google_feed беруть site_retail_price); маркетплейси (Prom/Rozetka/EVA) не чіпає.
+SITE_PRICE_OVERRIDES_FILE = Path(__file__).parent / "site_price_overrides.json"
+
+
+_OVR_CACHE = {"mtime": None, "data": {}}
+
+
+def _site_price_overrides() -> dict:
+    """Читає файл лише коли змінився mtime (site_retail_price кличеться ~32 000 разів на прогін — аудит #2994 R3)."""
+    try:
+        mt = SITE_PRICE_OVERRIDES_FILE.stat().st_mtime_ns
+    except OSError:
+        _OVR_CACHE.update(mtime=None, data={})
+        return {}
+    if _OVR_CACHE["mtime"] != (str(SITE_PRICE_OVERRIDES_FILE), mt):
+        try:
+            d = json.loads(SITE_PRICE_OVERRIDES_FILE.read_text(encoding="utf-8"))
+            _OVR_CACHE["data"] = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            _OVR_CACHE["data"] = {}
+        _OVR_CACHE["mtime"] = (str(SITE_PRICE_OVERRIDES_FILE), mt)
+    return _OVR_CACHE["data"]
+
+
+def site_price_override(item: dict, floor_price: int, today=None, formula_price: int | None = None):
+    """Активна ручна ціна для товару або None. Повертає max(ціна, floor_price) (ціле). Захист від друкарської помилки (13680 замість 1368):
+    ціна > формула × SITE_MARKET_MAX_UP (+20 %) → None (формула), як у ринкового правила (аудит #2994 R2)."""
+    import math as _math
+    from datetime import date as _date
+    ov = _site_price_overrides().get(market_offer_id(item))
+    if not isinstance(ov, dict):
+        return None
+    price = ov.get("price")
+    if not isinstance(price, (int, float)) or isinstance(price, bool):
+        return None
+    try:
+        if not _math.isfinite(float(price)) or price <= 0:
+            return None
+    except OverflowError:
+        return None
+    if formula_price is not None and formula_price > 0 and price > formula_price * SITE_MARKET_MAX_UP:
+        return None
+    try:
+        until = _date.fromisoformat(str(ov.get("until")))
+    except ValueError:
+        return None
+    if (today or _date.today()) > until:
+        return None
+    return int(max(_math.ceil(price), floor_price))
+
+
 def site_retail_price(item: dict) -> int:
     """Ціна сайту, грн (ціле, вгору): max(знижена ціна Toysi × 1.5, real_toysi_cost × 1.03).
     real_toysi_cost = знижена ціна + фіксована «Збірка» Toysi (пакування). Невизначена собівартість → лише ×1.5.
@@ -741,6 +796,9 @@ def site_retail_price(item: dict) -> int:
         return int(base)
     floor_price = _math.ceil(cost * (1 + SITE_MIN_MARGIN))
     formula_price = int(max(base, floor_price))
+    ovr = site_price_override(item, int(floor_price), formula_price=formula_price)
+    if ovr is not None:
+        return ovr
     mk = site_market_price(item, int(floor_price), formula_price=formula_price)
     if mk is not None:
         return mk

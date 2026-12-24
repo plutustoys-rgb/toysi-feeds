@@ -818,6 +818,12 @@ def build_report() -> str:
             kodv_cancel_events.append_events(conn)
         except Exception as e:  # noqa: BLE001
             print(f"[daily_report] kodv_cancel_events: не записано ({type(e).__name__}: {str(e)[:120]})", file=sys.stderr)
+        # 24.12.2026 (слово власника): повернена посилка дійшла (зворотна ТТН НП отримана) → подія для Аудитора кабінетів (повернути гроші покупцю). Best-effort.
+        try:
+            import np_return_events
+            np_return_events.append_events(conn)
+        except Exception as e:  # noqa: BLE001
+            print(f"[daily_report] np_return_events: не записано ({type(e).__name__}: {str(e)[:120]})", file=sys.stderr)
 
     counts_by_platform = {}
     revenue_by_platform = {}

@@ -134,7 +134,23 @@ E5 = mk("113", "20450000000014")
 with orders_db.get_connection() as c:
     c.execute("UPDATE orders SET np_return_ttn='AUTO-REF-1' WHERE internal_order_id=?", (E5,)); c.commit()
 run(Net({"20450000000014": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000014"}, "59000000000014": {"status": "Прибув", "status_code": "7"}}))
-chk("5e: наявний np_return_ttn не перезаписано", row(E5)["np_return_ttn"] == "AUTO-REF-1")
+chk("5e: номер заявки автоповернення (не цифри) замінено справжньою ТТН", row(E5)["np_return_ttn"] == "59000000000014")
+E5b = mk("113b", "20450000000114")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_return_ttn='59000000000114' WHERE internal_order_id=?", (E5b,)); c.commit()
+run(Net({"20450000000114": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000999"}, "59000000000114": {"status": "Прибув", "status_code": "7"}}))
+chk("5e2: збережена справжня ТТН (цифри) не перезаписується", row(E5b)["np_return_ttn"] == "59000000000114")
+
+# 5f. 24.12.2026: СКАСОВАНЕ покупцем замовлення з автоповерненням (np_return_created_at) теж доводимо до «отримано»; без автоповернення — не чіпаємо
+E6 = mk("114", "20450000000015", status="cancelled")
+E7 = mk("115", "20450000000016", status="cancelled")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_return_created_at='2026-12-12T10:00:00', np_return_ttn='104-75105861' WHERE internal_order_id=?", (E6,)); c.commit()
+n6 = Net({"20450000000015": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000015"}, "59000000000015": {"status": "Відправлення отримано", "status_code": "9"},
+          "20450000000016": {"status": "Відмова", "status_code": "102", "return_ttn": "59000000000016"}, "59000000000016": {"status": "Відправлення отримано", "status_code": "9"}})
+run(n6)
+chk("5f: cancelled + автоповернення → ТТН збережено, received_at виставлено", row(E6)["np_return_ttn"] == "59000000000015" and row(E6)["np_return_received_at"] is not None)
+chk("5f2: cancelled БЕЗ автоповернення не відстежується", row(E7)["np_return_received_at"] is None and "20450000000016" not in sum(n6.calls, []))
 
 # 6. збій НП не валить цикл
 F1 = mk("105", "20450000000006")

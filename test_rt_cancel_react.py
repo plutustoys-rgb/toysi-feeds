@@ -77,6 +77,18 @@ class D:
             self.deleted.append(ref)
         return bool(self.delete_ok)
 
+    msg_ok = True
+    msgs = None
+
+    def notify_rt_return(self, text):
+        self.calls.append("notify_rt")
+        if self.msgs is None:
+            self.msgs = []
+        if not self.msg_ok:
+            return False
+        self.msgs.append(text)
+        return True
+
     def eva_cancelled_live(self, o):
         return self.cancelled
 
@@ -201,6 +213,20 @@ e11 = mk("R11", ttn="20450000000021", ref="ref-r11")
 d = D()
 run(e11, d, apply=False)
 chk("(11) apply=False: ТТН НЕ видаляється", d.deleted == [] and "delete_ttn" not in d.calls)
+
+# 24.12.2026: прохання менеджеру RoyalToys скасувати й повернути суму шлеться АВТОМАТИЧНО (раз), без ПІБ/телефонів
+e12 = mk("R12", ttn="20450000000031", ref="ref-r12")
+d = D()
+run(e12, d)
+chk("(12) успіх: менеджеру RT надіслано рівно одне прохання (№ RT, ТТН; без телефону); алерту збою нема", d.msgs is not None and len(d.msgs) == 1 and "20450000000031" in d.msgs[0] and "380" not in d.msgs[0] and "buyer_cancel_msg_failed" not in keys())
+d2 = D()
+run(e12, d2)
+chk("(12б) повторний цикл: ще одного прохання нема (claim)", not d2.msgs)
+e13 = mk("R13", ttn="20450000000032", ref="ref-r13")
+d = D()
+d.msg_ok = False
+run(e13, d)
+chk("(13) юзербот недоступний: ТТН видалено, 🟠 buyer_cancel_msg_failed, стан manual", d.deleted == ["ref-r13"] and "buyer_cancel_msg_failed" in keys() and get(e13)["rt_state"] == "manual")
 
 print()
 print("ALL OK" if not F else f"FAIL: {len(F)}")

@@ -715,6 +715,9 @@ _NP_CATCHUP_PLATFORMS = ("eva", "prom", "rozetka")
 _NP_CATCHUP_CODES = {"4", "5", "6", "7", "8", "101", "111", "112"}
 
 
+orders_db_mark_created = mark_np_return_created
+
+
 def _catchup_np_returns(conn, now=None) -> dict:
     """Дозбір автоповернення (див. коментар вище). Повертає лічильники для журналу. Best-effort:
     помилка по одному замовленню не зупиняє решту; помилка НП-трекінгу → пропуск до наступного циклу."""
@@ -737,9 +740,24 @@ def _catchup_np_returns(conn, now=None) -> dict:
         order = _row_to_dict(r)
         ttn = str(order.get("toysi_ttn") or "").strip()
         iid = order.get("internal_order_id")
+        if order.get("np_return_alert_kind") == "catchup_create_failed":
+            out["skipped_failed_before"] = out.get("skipped_failed_before", 0) + 1
+            continue
         out["candidates"] += 1
         try:
             info = nova_poshta.get_tracking_status(ttn)
+            # Захист від ДУБЛЯ реального повернення (аудит #2984): якщо НП вже має документ повернення
+            # на підставі цієї ТТН (оформлено вручну або create пройшов, а мітка в БД ні) — не створюємо
+            # другий, а лише фіксуємо номер у БД. Будь-який інший документ «на підставі» (переадресація
+            # тощо) — теж пропуск: гроші важливіші за автоматику, далі вирішує людина.
+            if (info or {}).get("return_ttn"):
+                orders_db_mark_created(conn, iid, info["return_ttn"])
+                conn.commit()
+                out["already_has_return"] = out.get("already_has_return", 0) + 1
+                continue
+            if (info or {}).get("based_ttn"):
+                out["skipped_based_doc"] = out.get("skipped_based_doc", 0) + 1
+                continue
             code = str((info or {}).get("status_code") or "")
             if code not in _NP_CATCHUP_CODES:
                 out["skipped_status"] += 1
@@ -759,6 +777,12 @@ def _catchup_np_returns(conn, now=None) -> dict:
             created = conn.execute("SELECT np_return_created_at FROM orders WHERE internal_order_id = ?", (iid,)).fetchone()
             if created and created[0]:
                 out["created"] += 1
+            else:
+                # _create_np_return уже алертив «НЕ створено…Оформи вручну» — далі автоматично не ретраїмо
+                # (без цього алерт і спроба повторювались би щоцикл усі 4 доби; гроші — рішення за людиною).
+                conn.execute("UPDATE orders SET np_return_alert_kind = 'catchup_create_failed' WHERE internal_order_id = ?", (iid,))
+                conn.commit()
+                out["create_failed"] = out.get("create_failed", 0) + 1
         except Exception as e:  # noqa: BLE001 — не валимо решту; ретрай наступним циклом
             out["errors"] += 1
             print(f"[order_status_tracker] дозбір автоповернення {iid}: {type(e).__name__}: {e}", file=sys.stderr)

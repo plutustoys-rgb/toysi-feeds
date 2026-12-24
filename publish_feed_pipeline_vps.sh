@@ -127,6 +127,11 @@ for f in google_merchant_feed.xml google_merchant_feed_ru.xml meta_feed.xml bing
     fi
 done
 
+# ВИРІВНЮВАННЯ З САЙТОМ (24.12.2026, завдання власника «фіди FB/IG/Pinterest/Google = сайту»): прогін триває ~3 год, сайт
+# перебудовується щодві години — ціна у щойно згенерованому фіді вже відстає. Перед комітом переписуємо ціну/наявність
+# у КОПІЯХ у WORKDIR (локальні feeds/ не чіпаємо) за поточним site/index.json. Best-effort: збій не блокує публікацію.
+/opt/plutustoys/venv/bin/python3 /opt/plutustoys/feed_price_sync.py --feeds-dir "$WORKDIR/feeds" --index /opt/plutustoys/site/index.json --log /opt/plutustoys/feed_price_sync_log.jsonl || echo "[PublishFeedPipeline] feed_price_sync.py: запобіжник/збій (best-effort) — публікую фіди як згенеровано." >&2
+
 # Мітка ГЕНЕРАЦІЇ кожного фіду (feeds/feed_meta.json): час коміту гілки брехливий (eva-feed.timer комітить щогодини); тут — час вихідного файлу й кількість позицій.
 /opt/plutustoys/venv/bin/python3 /opt/plutustoys/feed_meta.py "$WORKDIR" /opt/plutustoys/feeds $PUBLISHED_FEEDS || echo "[PublishFeedPipeline] feed_meta.py впав (best-effort, попередній feed_meta.json лишається)" >&2
 [ -f feeds/feed_meta.json ] && git add -f feeds/feed_meta.json

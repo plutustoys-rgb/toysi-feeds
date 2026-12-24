@@ -1,0 +1,12 @@
+[Unit]
+Description=PlutusToys: feed price sync every 2h (after site-rebuild at :20)
+
+[Timer]
+# site-rebuild.timer ганяє в :20 парних годин і ~3 хв будує index.json (замір 24.12: старт 08:20, файл 08:23);
+# :35 — гарантовано після нього.
+OnCalendar=*-*-* 00/2:35:00
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

@@ -151,6 +151,14 @@ n6 = Net({"20450000000015": {"status": "Відмова", "status_code": "102", "
 run(n6)
 chk("5f: cancelled + автоповернення → ТТН збережено, received_at виставлено", row(E6)["np_return_ttn"] == "59000000000015" and row(E6)["np_return_received_at"] is not None)
 chk("5f2: cancelled БЕЗ автоповернення не відстежується", row(E7)["np_return_received_at"] is None and "20450000000016" not in sum(n6.calls, []))
+# 5g. автоповернення створено (номер заявки є), а НП ще не виписала зворотну ТТН: через 3 доби хибного «Відмова без зворотного документа» НЕМАЄ (аудит #2993)
+E8 = mk("116", "20450000000017", status="cancelled")
+with orders_db.get_connection() as c:
+    c.execute("UPDATE orders SET np_return_created_at='2026-12-10T10:00:00', np_return_ttn='104-75105862' WHERE internal_order_id=?", (E8,)); c.commit()
+n8 = Net({"20450000000017": {"status": "Відмова", "status_code": "102"}})
+run(n8, now=NOW)
+s8, sent8 = run(n8, now=NOW + timedelta(days=3))
+chk("5g: заявка є, ТТН ще нема, +3 доби → жодного алерту", s8["alerts"] == 0 and not sent8 and row(E8)["np_return_alert_kind"] is None)
 
 # 6. збій НП не валить цикл
 F1 = mk("105", "20450000000006")

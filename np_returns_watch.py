@@ -105,7 +105,7 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
                     conn.execute("UPDATE orders SET np_return_alert_kind = 'return_not_received' WHERE internal_order_id = ?", (iid,))
                     stat["alerts"] += 1
                     conn.commit()
-        elif age >= NO_RETURN_DOC_ALERT_DAYS and r["np_return_alert_kind"] != "no_return_doc":
+        elif not r["np_return_ttn"] and age >= NO_RETURN_DOC_ALERT_DAYS and r["np_return_alert_kind"] != "no_return_doc":     # 24.12.2026: непорожній нецифровий np_return_ttn = номер заявки автоповернення (повернення СТВОРЕНО, ТТН НП ще виписує) — це не «відмова без документа» (аудит #2993)
             text = (f"⚠️ Відмова без зворотного документа: {iid} ({r['platform']}), ТТН {r['toysi_ttn']} — {int(age)} діб після відмови "
                     f"зворотної ТТН НП нема. Створіть повернення на постачальника (або перевірте заявку в кабінеті НП).")
             conn.commit()

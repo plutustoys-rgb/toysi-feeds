@@ -1,0 +1,13 @@
+[Unit]
+# PlutusToys — вирівнювання ціни/наявності у фідах Google/Meta/Pinterest з site/index.json (завдання власника 24.12.2026).
+# Деплой: копія в /etc/systemd/system/ (рукою власника), `systemctl daemon-reload && systemctl enable --now feed-price-sync.timer`.
+Description=PlutusToys: sync feed prices/availability with site index.json
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/plutustoys
+ExecStart=/bin/bash /opt/plutustoys/publish_feed_sync_vps.sh
+TimeoutStartSec=900

@@ -62,6 +62,11 @@ chk("запобіжник: змінилась би ціна майже всюд�
 _, ste = fp.sync_text(feed(), IDX)
 chk("порожній фід → відмова", bool(fp.guard_reason(ste)))
 
+# 4b. усе s=0 в індексі (баг у s) → запобіжник
+idx0 = {k: {"pr": v["pr"], "s": 0} for k, v in IDX.items()}
+_, st0 = fp.sync_text(feed(*[item(str(20000 + k), "%.2f UAH" % IDX[str(20000 + k)]["pr"], "in_stock") for k in range(40)]), idx0)
+chk("запобіжник: масове s=0 в індексі → відмова", bool(fp.guard_reason(st0)))
+
 # 5. файл: запис, без змін, запобіжник не пише
 with tempfile.TemporaryDirectory() as d:
     p = os.path.join(d, "meta_feed.xml")
@@ -77,6 +82,10 @@ with tempfile.TemporaryDirectory() as d:
     before = open(bad, encoding="utf-8").read()
     rb = fp.sync_file(bad, IDX)
     chk("sync_file: запобіжник → guard і файл НЕ змінений", rb["status"] == "guard" and open(bad, encoding="utf-8").read() == before)
+    brk = os.path.join(d, "broken.xml")
+    open(brk, "w", encoding="utf-8").write(good.replace("</channel></rss>", "") )
+    rbk = fp.sync_file(brk, {**IDX, "20000": {"pr": 1.0, "s": 1}})
+    chk("невалідний XML не перезаписується (guard) і tmp не лишається", rbk["status"] in ("guard",) and not os.path.exists(brk + ".sync_tmp"))
     dr = os.path.join(d, "dry.xml")
     open(dr, "w", encoding="utf-8").write(good)
     chk("dry-run: would_write і файл не змінений", fp.sync_file(dr, IDX, dry_run=True)["status"] == "would_write" and open(dr, encoding="utf-8").read() == good)

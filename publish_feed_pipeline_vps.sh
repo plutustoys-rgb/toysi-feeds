@@ -134,6 +134,8 @@ done
 
 # Мітка ГЕНЕРАЦІЇ кожного фіду (feeds/feed_meta.json): час коміту гілки брехливий (eva-feed.timer комітить щогодини); тут — час вихідного файлу й кількість позицій.
 /opt/plutustoys/venv/bin/python3 /opt/plutustoys/feed_meta.py "$WORKDIR" /opt/plutustoys/feeds $PUBLISHED_FEEDS || echo "[PublishFeedPipeline] feed_meta.py впав (best-effort, попередній feed_meta.json лишається)" >&2
+# патч змінив файли ПІСЛЯ `git add` вище — без повторного add коміт узяв би старий проіндексований вміст (знахідка аудиту #2975)
+for f in google_merchant_feed.xml google_merchant_feed_ru.xml meta_feed.xml pinterest_feed.xml; do [ -f "feeds/$f" ] && git add -f "feeds/$f"; done
 [ -f feeds/feed_meta.json ] && git add -f feeds/feed_meta.json
 
 git commit -q -m "Feed pipeline update (VPS) $(date -u +'%Y-%m-%d %H:%M UTC')"

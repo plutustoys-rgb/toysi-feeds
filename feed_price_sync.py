@@ -33,6 +33,7 @@ import os
 import re
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 DEFAULT_FILES = ("google_merchant_feed.xml", "google_merchant_feed_ru.xml", "meta_feed.xml", "pinterest_feed.xml")
 MIN_INDEX_ITEMS = 10000
@@ -87,7 +88,7 @@ def _avail_variant(old: str, in_stock: bool) -> str:
 
 def sync_text(text: str, index: dict) -> tuple:
     """Чиста функція: текст фіду → (новий текст, статистика). Статистика рахується ДО змін."""
-    st = {"items": 0, "matched": 0, "missing": 0, "price_diff": 0, "price_diff_gt2pct": 0, "avail_diff": 0, "patched_items": 0}
+    st = {"items": 0, "matched": 0, "missing": 0, "site_oos": 0, "price_diff": 0, "price_diff_gt2pct": 0, "avail_diff": 0, "patched_items": 0}
 
     def fix(m):
         block = m.group(0)
@@ -106,6 +107,8 @@ def sync_text(text: str, index: dict) -> tuple:
         else:
             st["matched"] += 1
             site = index[key]
+            if not site["s"]:
+                st["site_oos"] += 1
             mp = _PRICE_RE.search(new)
             if mp:
                 try:
@@ -133,8 +136,9 @@ def guard_reason(st: dict) -> str:
     n = st["items"]
     if n == 0:
         return "у фіді нема <item>"
-    if st["missing"] / n > MAX_MISSING_SHARE:
-        return f"{st['missing']} з {n} товарів фіду відсутні в index.json (> {MAX_MISSING_SHARE:.0%}) — індекс підозрілий"
+    if (st["missing"] + st["site_oos"]) / n > MAX_MISSING_SHARE:
+        return (f"{st['missing']} відсутні в index.json і {st['site_oos']} із s=0 з {n} товарів фіду "
+                f"(> {MAX_MISSING_SHARE:.0%}) — індекс підозрілий")
     if st["price_diff"] / n > MAX_CHANGED_SHARE:
         return f"змінилась би ціна у {st['price_diff']} з {n} товарів (> {MAX_CHANGED_SHARE:.0%}) — індекс підозрілий"
     return ""
@@ -156,10 +160,23 @@ def sync_file(path: str, index: dict, dry_run: bool = False) -> dict:
     if dry_run:
         st["status"] = "would_write"
         return st
+    try:                                             # страховка валідності: битий XML не пишемо
+        ET.fromstring(new.encode("utf-8"))
+    except ET.ParseError as e:
+        st["status"] = "guard"
+        st["reason"] = f"після патчу XML невалідний ({e}) — файл не змінено"
+        return st
     tmp = path + ".sync_tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        f.write(new)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):                      # збій запису не лишає .sync_tmp у feeds/ (його підхопив би `git add feeds/`)
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     st["status"] = "written"
     return st
 

@@ -52,6 +52,23 @@ chk("site_retail_price бере override (вище підлоги, нижче ф
 chk("інший товар (offerId нема у файлі) не зачеплений", cp.site_retail_price(item(2, 200, "VC2")) == formula)
 chk("ціна дробова → вгору до цілого, не нижче підлоги", (cp.SITE_PRICE_OVERRIDES_FILE.write_text(json.dumps({"VC1": {"price": good + 0.2, "until": "2999-01-01"}}), encoding="utf-8") or True) and cp.site_retail_price(A) == good + 1)
 
+# друкарська помилка (×10) і гігантські числа → формула, без винятку (аудит #2994 R1/R2)
+for label, price in [("×10 від потрібного", formula * 10), ("рівно формула×1,2+1", int(formula * 1.2) + 1), ("ціле на 400 цифр", 10 ** 400)]:
+    cp.SITE_PRICE_OVERRIDES_FILE.write_text('{"VC1": {"price": %s, "until": "2999-01-01"}}' % price, encoding="utf-8")
+    chk(f"{label} → формула (стеля +20 %), без винятку", cp.site_retail_price(A) == formula)
+cp.SITE_PRICE_OVERRIDES_FILE.write_text(json.dumps({"VC1": {"price": int(formula * 1.2), "until": "2999-01-01"}}), encoding="utf-8")
+chk("рівно формула×1,2 → ще діє", cp.site_retail_price(A) == int(formula * 1.2))
+# кеш за mtime: зміна файлу підхоплюється
+cp.SITE_PRICE_OVERRIDES_FILE.write_text(json.dumps({"VC1": {"price": good, "until": "2999-01-01"}}), encoding="utf-8")
+p1 = cp.site_retail_price(A)
+import time
+time.sleep(0.02)
+cp.SITE_PRICE_OVERRIDES_FILE.write_text(json.dumps({"VC1": {"price": good + 5, "until": "2999-01-01"}}), encoding="utf-8")
+chk("кеш за mtime: після зміни файлу нова ціна підхоплена", p1 == good and cp.site_retail_price(A) == good + 5)
+cp.SITE_PRICE_OVERRIDES_FILE.unlink()
+chk("файл видалено → формула", cp.site_retail_price(A) == formula)
+cp.SITE_PRICE_OVERRIDES_FILE.write_text(json.dumps({"VC1": {"price": good, "until": "2999-01-01"}}), encoding="utf-8")
+
 # ринкове правило не перебиває override
 os.environ["SITE_MARKET_PRICE"] = "1"
 cp._MARKET_BENCH_CACHE = {"VC1": float(formula + 3)}

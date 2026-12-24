@@ -105,5 +105,10 @@ a11 = mk("B11", ledger=dict(BASE, rt_ttn="20400000000011", rt_ttn_ref="ref-11", 
 m11 = [m for m in d.msgs if "RT000000011" in m]
 chk("B11: резерв не оплачений → текст без прохання повернути кошти", len(m11) == 1 and "поверніть" not in m11[0] and "резерв" in m11[0])
 
+a12 = mk("B12", ledger=dict(BASE, rt_ttn="20400000000012", rt_ttn_ref="ref-12", rt_order_ref="RT000000012")); d = D(); d.np["20400000000012"] = ""; run(d)
+chk("B12: порожній НП-код → не блокуємо назавжди, спроба пораховано, нічого не видалено", not led(a12).get("cancel_react_blocked") and led(a12).get("cancel_react_tries") == 1 and "ref-12" not in d.deleted)
+a13 = mk("B13", ledger=dict(BASE, rt_ttn="20400000000013", rt_ttn_ref="ref-13", rt_order_ref="RT000000013")); ems.Ledger(a13, LD).path.write_text("{битий json", encoding="utf-8")
+a14 = mk("B14", ledger=dict(BASE, rt_ttn="20400000000014", rt_ttn_ref="ref-14", rt_order_ref="RT000000014")); d = D(); ALERTS.clear(); run(d)
+chk("B13: зіпсований журнал → алерт mixed_ledger, решта (B14) оброблена", any(k == "mixed_ledger" for _, k, _ in ALERTS) and "ref-14" in d.deleted)
 print("\nFAILED:", F if F else "none")
 sys.exit(1 if F else 0)

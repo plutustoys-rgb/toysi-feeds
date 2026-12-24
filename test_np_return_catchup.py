@@ -23,6 +23,7 @@ SENT, CREATED = [], []
 TRACK = {}
 EXTRA = {}
 POSS = {}
+KW = {}
 FAIL_CREATE = set()
 
 
@@ -37,13 +38,14 @@ class NP:
 
     @staticmethod
     def check_return_possibility(ttn):
-        return POSS.get(ttn, {"possible": True, "error": None, "data": []})
+        return POSS.get(ttn, {"possible": True, "error": None, "data": [{"Ref": "ADDR-REF", "Address": "x"}]})
 
     @staticmethod
     def create_return_order(ttn, note="", **kw):
         if ttn in FAIL_CREATE:
             raise RuntimeError("НП відхилила")
         CREATED.append(ttn)
+        KW[ttn] = (note, kw)
         return {"number": "2045" + ttn[-10:], "ref": "r"}
 
 
@@ -93,6 +95,7 @@ chk("APPLY=0 → нічого не робить", r.get("skipped") and not CREAT
 os.environ["NP_RETURN_APPLY"] = "1"
 r = run()
 chk("створено рівно одне повернення (ТТН A1)", CREATED == ["20400000000001"])
+chk("A1: ReturnAddressRef береться з відповіді перевірки (Ref), примітка коротка", KW["20400000000001"][1].get("return_address_ref") == "ADDR-REF" and len(KW["20400000000001"][0]) <= 50)
 chk("A1: мітка np_return_created_at + зворотна ТТН записані", bool(row(ok)["np_return_created_at"]) and bool(row(ok)["np_return_ttn"]))
 chk("A2 (вручено, код 9) пропущено", row(deliv)["np_return_created_at"] is None)
 chk("A3 (скасовано 6 діб тому) поза вікном", row(old)["np_return_created_at"] is None)

@@ -665,8 +665,12 @@ def _create_np_return(conn, order: dict, ttn: str, reason: str) -> None:
         return
 
     try:
+        # 24.12.2026 (живий збій EVA 8-087390867): без адреси повернення НП вимагала нову адресу (RecipientSettlement/Street/BuildingNumber) —
+        # беремо Ref адреси відправника з відповіді CheckPossibilityCreateReturn (поле Ref першого елемента) і шлемо як ReturnAddressRef.
+        _d = poss.get("data")
+        _addr = str(((_d[0] if isinstance(_d, list) and _d else _d) or {}).get("Ref") or "") if isinstance(_d, (list, dict)) else ""
         res = nova_poshta.create_return_order(
-            ttn, note=f"Автоповернення ({reason}): {internal_id}")
+            ttn, note="Скасування покупцем", return_address_ref=_addr)
     except Exception as e:  # noqa: BLE001 — self-diagnosing: ескалюємо, не мовчимо; ретрай наступним циклом
         msg = f"🚨 Автоповернення НП {label} НЕ створено: {e}. Оформи вручну."
         print(f"[order_status_tracker] {msg}", file=sys.stderr)
@@ -740,7 +744,7 @@ def _catchup_np_returns(conn, now=None) -> dict:
         order = _row_to_dict(r)
         ttn = str(order.get("toysi_ttn") or "").strip()
         iid = order.get("internal_order_id")
-        if order.get("np_return_alert_kind") == "catchup_create_failed":
+        if order.get("np_return_alert_kind") == "catchup_create_failed2":      # «2»: збої до 24.12.2026 15:30 (кривi параметри НП, мітка catchup_create_failed) ретраїмо після виправлення
             out["skipped_failed_before"] = out.get("skipped_failed_before", 0) + 1
             continue
         out["candidates"] += 1
@@ -780,7 +784,7 @@ def _catchup_np_returns(conn, now=None) -> dict:
             else:
                 # _create_np_return уже алертив «НЕ створено…Оформи вручну» — далі автоматично не ретраїмо
                 # (без цього алерт і спроба повторювались би щоцикл усі 4 доби; гроші — рішення за людиною).
-                conn.execute("UPDATE orders SET np_return_alert_kind = 'catchup_create_failed' WHERE internal_order_id = ?", (iid,))
+                conn.execute("UPDATE orders SET np_return_alert_kind = 'catchup_create_failed2' WHERE internal_order_id = ?", (iid,))
                 conn.commit()
                 out["create_failed"] = out.get("create_failed", 0) + 1
         except Exception as e:  # noqa: BLE001 — не валимо решту; ретрай наступним циклом

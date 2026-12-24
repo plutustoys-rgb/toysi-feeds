@@ -697,6 +697,98 @@ def _maybe_create_np_return(conn, order: dict, delivery_status: str, ttn: str) -
                       reason=f"Toysi-статус «скасовано» — {order.get('internal_order_id')}")
 
 
+# ── Дозбір автоповернення НП (24.12.2026) ─────────────────────────────────────
+# Чому: get_active_toysi_orders виключає delivery_status 'cancelled' — після скасування покупцем
+# замовлення більше не опитується. Тригер _create_np_return спрацьовує ЛИШЕ в тому циклі, коли
+# скасування вперше помічене. Якщо в цей момент повернення не створилось (NP_RETURN_APPLY був 0,
+# збій НП, ключ не того акаунта) — ретраю не було: посилка їхала до покупця (живий кейс
+# EVA 8-087390867: dry-run «не належить користувачу», далі замовлення вже не опитувалось).
+# Дозбір щоцикл добирає скасовані відправлені замовлення БЕЗ створеного повернення — лише за
+# вікно NP_RETURN_CATCHUP_DAYS і лише поки посилка ще в дорозі/у відділенні (НП-код у дозволеному
+# наборі; вручена/відмова/повернення/«ще не передано» — ні). Працює ЛИШЕ при NP_RETURN_APPLY=1
+# (у dry-run нічого не робить — FYI там уже було). Реальне створення — той самий
+# _create_np_return (перевірка можливості + ідемпотентність np_return_created_at).
+NP_RETURN_CATCHUP_DAYS = 4
+_NP_CATCHUP_PLATFORMS = ("eva", "prom", "rozetka")
+# 4 передано в відділення міста відправлення, 5 прямує, 6 у місті отримувача, 7/8 у відділенні/поштоматі,
+# 101 на шляху до одержувача, 111 невдала доставка, 112 дата доставки перенесена.
+_NP_CATCHUP_CODES = {"4", "5", "6", "7", "8", "101", "111", "112"}
+
+
+orders_db_mark_created = mark_np_return_created
+
+
+def _catchup_np_returns(conn, now=None) -> dict:
+    """Дозбір автоповернення (див. коментар вище). Повертає лічильники для журналу. Best-effort:
+    помилка по одному замовленню не зупиняє решту; помилка НП-трекінгу → пропуск до наступного циклу."""
+    out = {"candidates": 0, "created": 0, "skipped_status": 0, "not_possible": 0, "errors": 0}
+    if os.environ.get("NP_RETURN_APPLY", "0").strip() != "1":
+        out["skipped"] = "NP_RETURN_APPLY!=1"
+        return out
+    since = ((now or datetime.now()) - timedelta(days=NP_RETURN_CATCHUP_DAYS)).isoformat(timespec="seconds")
+    marks = ",".join("?" for _ in _NP_CATCHUP_PLATFORMS)
+    rows = conn.execute(
+        f"""SELECT * FROM orders
+            WHERE platform IN ({marks})
+              AND toysi_ttn IS NOT NULL AND toysi_ttn != ''
+              AND (delivery_status = 'cancelled' OR status = 'cancelled')
+              AND np_return_created_at IS NULL
+              AND cancelled_at IS NOT NULL AND cancelled_at >= ?""",
+        (*_NP_CATCHUP_PLATFORMS, since),
+    ).fetchall()
+    for r in rows:
+        order = _row_to_dict(r)
+        ttn = str(order.get("toysi_ttn") or "").strip()
+        iid = order.get("internal_order_id")
+        if order.get("np_return_alert_kind") == "catchup_create_failed":
+            out["skipped_failed_before"] = out.get("skipped_failed_before", 0) + 1
+            continue
+        out["candidates"] += 1
+        try:
+            info = nova_poshta.get_tracking_status(ttn)
+            # Захист від ДУБЛЯ реального повернення (аудит #2984): якщо НП вже має документ повернення
+            # на підставі цієї ТТН (оформлено вручну або create пройшов, а мітка в БД ні) — не створюємо
+            # другий, а лише фіксуємо номер у БД. Будь-який інший документ «на підставі» (переадресація
+            # тощо) — теж пропуск: гроші важливіші за автоматику, далі вирішує людина.
+            if (info or {}).get("return_ttn"):
+                orders_db_mark_created(conn, iid, info["return_ttn"])
+                conn.commit()
+                out["already_has_return"] = out.get("already_has_return", 0) + 1
+                continue
+            if (info or {}).get("based_ttn"):
+                out["skipped_based_doc"] = out.get("skipped_based_doc", 0) + 1
+                continue
+            code = str((info or {}).get("status_code") or "")
+            if code not in _NP_CATCHUP_CODES:
+                out["skipped_status"] += 1
+                continue
+            poss = nova_poshta.check_return_possibility(ttn)
+            if not poss.get("possible"):
+                out["not_possible"] += 1
+                if order.get("np_return_alert_kind") != "catchup_not_possible":   # алерт РАЗ на замовлення
+                    send_telegram_message(
+                        f"🚨 Автоповернення НП {iid} (ТТН {ttn}): скасовано покупцем, посилка ще в дорозі, "
+                        f"але повернення неможливе — {poss.get('error')}. Оформи вручну.")
+                    conn.execute("UPDATE orders SET np_return_alert_kind = 'catchup_not_possible' WHERE internal_order_id = ?", (iid,))
+                    conn.commit()
+                continue
+            _create_np_return(conn, order, ttn,
+                              reason=f"{str(order.get('platform')).upper()} #{order.get('order_id')} — скасовано покупцем, дозбір")
+            created = conn.execute("SELECT np_return_created_at FROM orders WHERE internal_order_id = ?", (iid,)).fetchone()
+            if created and created[0]:
+                out["created"] += 1
+            else:
+                # _create_np_return уже алертив «НЕ створено…Оформи вручну» — далі автоматично не ретраїмо
+                # (без цього алерт і спроба повторювались би щоцикл усі 4 доби; гроші — рішення за людиною).
+                conn.execute("UPDATE orders SET np_return_alert_kind = 'catchup_create_failed' WHERE internal_order_id = ?", (iid,))
+                conn.commit()
+                out["create_failed"] = out.get("create_failed", 0) + 1
+        except Exception as e:  # noqa: BLE001 — не валимо решту; ретрай наступним циклом
+            out["errors"] += 1
+            print(f"[order_status_tracker] дозбір автоповернення {iid}: {type(e).__name__}: {e}", file=sys.stderr)
+    return out
+
+
 _PROM_CANCELLED_STATUSES = {"canceled"}   # дзеркало order_router._PROM_CANCELLED_STATUSES
 _EVA_CANCELLED_STATUSES = {9, 10}         # 9=скасовано покупцем, 10=продавцем (order_router/eva_orders_client)
 
@@ -1019,6 +1111,12 @@ if __name__ == "__main__":
     from orders_db import init_db
     init_db()
     track_orders()
+    # Дозбір автоповернення НП для скасованих відправлених замовлень (24.12.2026): трекер їх більше не опитує.
+    try:
+        with get_connection() as _cc:
+            print(f"[order_status_tracker] дозбір автоповернення НП: {_catchup_np_returns(_cc)}")
+    except Exception as _e:  # noqa: BLE001
+        print(f"[order_status_tracker] дозбір автоповернення НП пропущено: {type(_e).__name__}: {_e}", file=sys.stderr)
     # Контроль зворотних посилок після відмови (13.12.2026): зворотна ТТН існує і доїхала до постачальника.
     # Best-effort: збій не ламає трекер.
     try:

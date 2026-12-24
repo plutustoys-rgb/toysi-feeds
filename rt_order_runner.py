@@ -1277,6 +1277,13 @@ def _run_pipeline(apply: bool, deps=None, db_path=None, mixed_deps=None) -> list
                 reports.append({"order": "eva_mixed_auto", "problems": [f"збій {type(e).__name__}"], "actions": []})
         elif apply and eva_mixed_auto.gate_since() == "INVALID":
             _alert("eva_mixed_gate", "mixed_gate_invalid", f"{eva_mixed_auto.GATE_ENV} задано некоректно (потрібна ISO-дата без часової зони, напр. 2026-12-15T08:00) — автоматика змішаних EVA-замовлень вимкнена")
+        if apply and cancel_react_enabled():      # 24.12.2026: покупець скасував ЗМІШАНЕ EVA-замовлення після оформлення RT-частини → видалити непередану ТТН + попросити менеджера RT скасувати/повернути суму (eva_mixed_cancel_react)
+            try:
+                import eva_mixed_cancel_react
+                for _rep in eva_mixed_cancel_react.run_all(conn, deps or _Deps(), alert=_alert):
+                    print("[rt_runner] mixed_cancel", json.dumps(_rep, ensure_ascii=False, default=str))
+            except Exception as e:  # noqa: BLE001 — збій реакції не має гасити решту конвеєра
+                print(f"[rt_runner] eva_mixed_cancel_react збій: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
         prom_on = orders_db.rt_prom_auto_enabled()          # брама RT_PROM_ORDERS_AUTO (за замовчуванням ВИМКНЕНО → Prom у конвеєр не потрапляє, виклики нижче бітово як раніше)
         pending = orders_db.get_rt_orders_pending(conn, include_prom=True) if prom_on else orders_db.get_rt_orders_pending(conn)
         _cod = orders_db.get_rt_cod_orders(conn, include_prom=True) if prom_on else orders_db.get_rt_cod_orders(conn)

@@ -43,7 +43,9 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
     rows = conn.execute(
         """SELECT internal_order_id, platform, toysi_ttn, np_return_ttn, np_return_first_seen_at, np_return_alert_kind
            FROM orders
-           WHERE delivery_status = 'returned' AND toysi_ttn IS NOT NULL AND toysi_ttn != ''
+           WHERE (delivery_status = 'returned'
+                  OR (delivery_status = 'cancelled' AND np_return_created_at IS NOT NULL))     -- 24.12.2026: скасоване покупцем з автоповерненням НП (EVA 8-087390867) теж доводимо до «отримано»
+             AND toysi_ttn IS NOT NULL AND toysi_ttn != ''
              AND np_return_received_at IS NULL
              AND COALESCE(carrier, 'nova_poshta') = 'nova_poshta'
              AND created_at >= ?""", (cutoff,)).fetchall()
@@ -65,8 +67,10 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
         if not r["np_return_first_seen_at"]:
             r["np_return_first_seen_at"] = now.isoformat(timespec="seconds")
             conn.execute("UPDATE orders SET np_return_first_seen_at = ? WHERE internal_order_id = ?", (r["np_return_first_seen_at"], r["internal_order_id"]))
-        rt = x.get("return_ttn") or r["np_return_ttn"]
-        if x.get("return_ttn") and not r["np_return_ttn"]:      # вже збережений номер (автоповернення) мовчки не перезаписуємо
+        stored = str(r["np_return_ttn"] or "")
+        stored_ttn = stored if stored.isdigit() else ""        # автоповернення зберігає НОМЕР ЗАЯВКИ (напр. «104-…», з дефісом) — це не ТТН і за ним трекінг порожній (24.12.2026)
+        rt = x.get("return_ttn") or stored_ttn
+        if x.get("return_ttn") and not stored_ttn:      # справжню ТТН-цифри мовчки не перезаписуємо; номер заявки (не цифри) замінюємо на ТТН
             conn.execute("UPDATE orders SET np_return_ttn = ? WHERE internal_order_id = ?", (x["return_ttn"], r["internal_order_id"]))
             stat["doc_saved"] += 1
         ret_of[r["internal_order_id"]] = rt
@@ -101,7 +105,7 @@ def run(conn, notify, now: datetime = None, tracking=None) -> dict:
                     conn.execute("UPDATE orders SET np_return_alert_kind = 'return_not_received' WHERE internal_order_id = ?", (iid,))
                     stat["alerts"] += 1
                     conn.commit()
-        elif age >= NO_RETURN_DOC_ALERT_DAYS and r["np_return_alert_kind"] != "no_return_doc":
+        elif not r["np_return_ttn"] and age >= NO_RETURN_DOC_ALERT_DAYS and r["np_return_alert_kind"] != "no_return_doc":     # 24.12.2026: непорожній нецифровий np_return_ttn = номер заявки автоповернення (повернення СТВОРЕНО, ТТН НП ще виписує) — це не «відмова без документа» (аудит #2993)
             text = (f"⚠️ Відмова без зворотного документа: {iid} ({r['platform']}), ТТН {r['toysi_ttn']} — {int(age)} діб після відмови "
                     f"зворотної ТТН НП нема. Створіть повернення на постачальника (або перевірте заявку в кабінеті НП).")
             conn.commit()

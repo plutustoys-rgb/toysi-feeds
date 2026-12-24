@@ -155,6 +155,11 @@ if ($LASTEXITCODE -ne 0) { $failedSteps += "akty_zvirka.py" }
 & $py kodv_cancel_events_to_channel.py
 if ($LASTEXITCODE -ne 0) { $failedSteps += "kodv_cancel_events_to_channel.py" }
 
+# 3d-5. Returned parcel ARRIVED (owner 2026-12-24): VPS daily_report writes np_return_events.jsonl -> private ledger repo; this step appends
+#       `[Автомат → Аудитор]` to EXECUTOR_CHANNEL.md so the cabinet Auditor refunds the buyer. READ-ONLY: refunds nothing itself.
+& $py np_return_events_to_channel.py
+if ($LASTEXITCODE -ne 0) { $failedSteps += "np_return_events_to_channel.py" }
+
 # 3e. ALLO cabinet: REMOVED 2026-11-02 (owner decision; ALLO abandoned since 12.10, session dead, step only produced alerts).
 
 # 4. Weekly balance trend digest (rewrites today's - cheap to run daily).

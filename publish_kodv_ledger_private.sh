@@ -53,6 +53,11 @@ if [ -f /opt/plutustoys/kodv_cancel_events.jsonl ]; then
     cp /opt/plutustoys/kodv_cancel_events.jsonl .
     git add kodv_cancel_events.jsonl
 fi
+# Повернена посилка дійшла (np_return_events.py, слово власника 24.12.2026): подія для Аудитора кабінетів у EXECUTOR_CHANNEL (лаптоп-крок np_return_events_to_channel.py)
+if [ -f /opt/plutustoys/np_return_events.jsonl ]; then
+    cp /opt/plutustoys/np_return_events.jsonl .
+    git add np_return_events.jsonl
+fi
 if git diff --cached --quiet; then
     echo "[publish_kodv_ledger_private] Без змін — немає нових записів."
     exit 0

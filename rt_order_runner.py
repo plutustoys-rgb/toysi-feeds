@@ -503,10 +503,21 @@ def react_buyer_cancelled(conn, d, order: dict, rep: dict, label: str) -> bool:
             rep["actions"].append(f"{label}: скасоване покупцем, автовидалення ТТН не вдалось — повтор")
             return _cancel_react_failed(conn, order, rep, "buyer_cancel_delete_failed", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення (RT {rt_ref}, ТТН {ttn}), автовидалення ТТН НЕ вдалось — видаліть ТТН у кабінеті НП і скасуйте замовлення в RoyalToys; повторю наступного циклу")
         rep["actions"].append(f"{label}: скасоване покупцем — ТТН {ttn} видалено в НП")
+    msg_sent = None
     if orders_db.claim_rt_state(conn, oid, "rt_ordered", "manual"):
         orders_db.set_rt_state(conn, oid, rt_error=CANCEL_REACT_NOTE)
         conn.commit()
-    _alert(oid, "buyer_cancel_reacted", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення — ТТН {ttn} видалена в НП, посилка не піде. Замовлення RoyalToys {rt_ref} ({sum_txt}) треба скасувати у менеджера і повернути суму на баланс. Текст менеджеру: «Добрий день! Замовлення {rt_ref} (ТТН {ttn}) скасував покупець. Будь ласка, скасуйте замовлення, не відправляйте посилку і поверніть {sum_txt} на наш баланс. Підтвердьте, будь ласка.» (звіт, дій від власника не потрібно: далі веде Код; менеджеру RoyalToys текст надсилається лише після показу власнику)")
+        # 24.12.2026 (слово власника: усе автоматично): раніше текст менеджеру RoyalToys лише лежав в алерті «після показу власнику» — прохання скасувати RT-замовлення й повернути суму
+        # лишалось ручним. Тепер його шле переможець claim (раз): лише № замовлення RT, ТТН і сума, без ПІБ/телефонів (як у eva_mixed_cancel_react).
+        try:
+            import eva_mixed_cancel_react as _mc
+            msg_sent = bool(d.notify_rt_return(_mc.cancel_text(rt_ref, ttn, order.get("rt_total"), bool(order.get("rt_confirmed_at")))))
+        except Exception as e:  # noqa: BLE001
+            msg_sent = False
+            print(f"[rt_runner] {oid}: прохання менеджеру RoyalToys не надіслано: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+        if not msg_sent:
+            _alert(oid, "buyer_cancel_msg_failed", f"ТТН {ttn} видалена, але автоматичне прохання менеджеру RoyalToys скасувати {rt_ref} НЕ надіслано (юзербот недоступний?) — потрібне ручне повідомлення")
+    _alert(oid, "buyer_cancel_reacted", f"покупець скасував замовлення на {label} ПІСЛЯ оформлення — ТТН {ttn} видалена в НП, посилка не піде. Замовлення RoyalToys {rt_ref} ({sum_txt}) треба скасувати у менеджера і повернути суму на баланс. Текст менеджеру: «Добрий день! Замовлення {rt_ref} (ТТН {ttn}) скасував покупець. Будь ласка, скасуйте замовлення, не відправляйте посилку і поверніть {sum_txt} на наш баланс. Підтвердьте, будь ласка.» (звіт; прохання менеджеру RoyalToys скасувати й повернути суму надсилається автоматично, дій від власника не потрібно)")
     return True
 
 

@@ -19,6 +19,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SRC = os.path.join(HERE, "epicentr_market", "epicentr_market_price.json")
 BRANCH = "epicentr-market-data"
+PUBLISH_MARK = os.path.join(HERE, "epicentr_market", "last_publish.json")
 ALLOWED_FIELDS = ("min_price", "own_epicentr_price", "cards", "sellers", "confidence", "updated")
 MIN_ENTRIES = 100          # менше — збій збирання, а не реальний стан (на 20.12.2026 було 5 242)
 
@@ -69,6 +70,11 @@ def main(argv=None) -> int:
         if r.returncode != 0:
             print(r.stderr[-500:], file=sys.stderr)
             return 4
+    try:                                          # мітка успішної публікації для health_check (Publish окремою задачею; mtime файла Match про це не каже)
+        with open(PUBLISH_MARK, "w", encoding="utf-8") as f:
+            json.dump({"published_at": __import__("datetime").datetime.now().isoformat(timespec="seconds"), "entries": len(data)}, f)
+    except OSError as e:
+        print(f"мітку публікації не записано: {e}", file=sys.stderr)
     print("опубліковано")
     return 0
 

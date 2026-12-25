@@ -539,8 +539,8 @@ EPICENTR_MARKET_CRIT_DAYS = 18   # генератор фіду вважає ри
 
 
 def read_epicentr_market_mtime():
-    """mtime epicentr_market/epicentr_market_price.json (пише тижневе зіставлення), UTC; None — файла нема."""
-    p = Path(__file__).resolve().parent / "epicentr_market" / "epicentr_market_price.json"
+    """mtime epicentr_market/last_publish.json (мітка УСПІШНОЇ публікації в гілку epicentr-market-data; пише epicentr_market_publish.py), UTC; None — нема."""
+    p = Path(__file__).resolve().parent / "epicentr_market" / "last_publish.json"
     try:
         return datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
     except OSError:
@@ -548,11 +548,11 @@ def read_epicentr_market_mtime():
 
 
 def check_epicentr_market(ctx):
-    """Свіжість ринкових цін Епіцентру на ноутбуці (ланка Crawl→Match→Publish PlutusToys_EpicentrMarket*). Лише читає."""
+    """Свіжість ОПУБЛІКОВАНИХ ринкових цін Епіцентру (мітка last_publish.json; ланка Crawl→Match→Publish PlutusToys_EpicentrMarket*). Лише читає."""
     fn = getattr(ctx, "epicentr_market_mtime", None) or read_epicentr_market_mtime
     m = fn()
     if m is None:
-        return [issue("epicentr:market_missing", "warn", "Ринкові ціни Епіцентру: epicentr_market_price.json не знайдено", "", "перевірити PlutusToys_EpicentrMarketMatch (нд 08:00)")]
+        return [issue("epicentr:market_missing", "warn", "Ринкові ціни Епіцентру: мітки успішної публікації (epicentr_market/last_publish.json) нема", "задача PlutusToys_EpicentrMarketPublish ще не зареєстрована/не запускалась (публікує ціни конкурентів для фіду на VPS)", "зареєструвати deploy/register_epicentr_market_publish_task.ps1; перевірити Crawl/Match/Publish")]
     days = (ctx.now - m).total_seconds() / 86400
     if days > EPICENTR_MARKET_CRIT_DAYS:
         return [issue("epicentr:market_stale", "crit", f"Ринкові ціни Епіцентру застаріли: {days:.0f} діб (ліміт {EPICENTR_MARKET_CRIT_DAYS})",

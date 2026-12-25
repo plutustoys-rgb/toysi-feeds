@@ -70,7 +70,7 @@ class TestClassify(unittest.TestCase):
             (dict(category_id="11"), "category_low_confidence"),
             (dict(id="200", pictures=[]), "no_picture"),
             (dict(id="200", pictures=["http://x/1.jpg"]), "no_picture"),
-                        (dict(country="Росія", description=DESC_UA.replace("Китай", "Росія")), "banned_country"),
+            (dict(country="Росія", description=DESC_UA.replace("Китай", "Росія")), "banned_country"),
             (dict(country="Білорусь", description="x"), "banned_country"),
             (dict(country="Марс", description="x"), "country_not_in_epicentr"),
             (dict(id="a b"), "bad_offer_id"),

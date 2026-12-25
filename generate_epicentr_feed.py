@@ -777,7 +777,8 @@ def main(argv=None) -> int:
     if not ua:
         print("Каталог Toysi порожній — фід не оновлюю", file=sys.stderr)
         return 3
-    xml, upd, rep = build_feed_ex(ua, ru, d, real_toysi_cost, limit=args.limit or None, hold=not args.live,
+    hold = (not args.live) or os.environ.get("EPICENTR_FEED_HOLD") == "1"     # аварійний hold: змінна в .env VPS (parser вище вже довантажив .env у середовище процесу)
+    xml, upd, rep = build_feed_ex(ua, ru, d, real_toysi_cost, limit=args.limit or None, hold=hold,
                                   photo_checker=None if args.no_photo_check else make_photo_checker())
     if rep["offers"] == 0:
         print("0 товарів у фіді — файл не пишу; причини:", rep["reasons"], file=sys.stderr)

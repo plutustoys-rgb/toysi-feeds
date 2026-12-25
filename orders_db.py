@@ -22,7 +22,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
     internal_order_id     TEXT PRIMARY KEY,   -- "{platform}_{order_id}", захист від дублів між Rozetka/Prom
     order_id              TEXT NOT NULL,
-    platform              TEXT NOT NULL CHECK (platform IN ('rozetka', 'prom', 'eva', 'site')),
+    platform              TEXT NOT NULL CHECK (platform IN ('rozetka', 'prom', 'eva', 'site', 'epicentr')),
     status                TEXT NOT NULL DEFAULT 'new',
     payment_method        TEXT NOT NULL CHECK (payment_method IN ('cod', 'prepaid')),
     payment_confirmed     INTEGER NOT NULL DEFAULT 0,
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS orders (
     rozetka_delivery_ttn  TEXT,               -- RZ-Delivery-ТТН, яку МИ створили (create_delivery_ttn) —
                                                -- захист від ДУБЛЯ реального відправлення: якщо вже є, не
                                                -- створюємо повторно (аналог ukrposhta_ttn)
-    carrier               TEXT NOT NULL DEFAULT 'nova_poshta' CHECK (carrier IN ('nova_poshta', 'ukrposhta', 'rozetka_delivery')),
+    carrier               TEXT NOT NULL DEFAULT 'nova_poshta' CHECK (carrier IN ('nova_poshta', 'ukrposhta', 'rozetka_delivery', 'other')),
     ukrposhta_ttn         TEXT,               -- ТТН, яку МИ створили через ukrposhta_client.py (до внесення в Toysi)
     ukrposhta_sticker_path TEXT,              -- локальний шлях до PDF-етикетки Укрпошти
     checkbox_ettn_registered_at TEXT,         -- коли зареєстровано ЕТТН у Checkbox (order_status_tracker.py) —
@@ -295,12 +295,59 @@ def _migrate_carrier_allow_rozetka_delivery(conn: sqlite3.Connection) -> None:
     conn.execute("RELEASE carrier_migrate")
 
 
+def _migrate_epicentr_checks(conn: sqlite3.Connection) -> None:
+    """Епіцентр (25.12.2026): додає 'epicentr' до CHECK(platform) і 'other' до CHECK(carrier) на ІСНУЮЧІЙ orders.db
+    ('other' = перевізник, якого конвеєр не веде: Meest, поштомат, самовивіз, курʼєр — такі замовлення лише облікуються й сповіщають власника, у Toysi НЕ йдуть).
+    Той самий безпечний rebuild-підхід, що _migrate_platform_allow_site/_migrate_carrier_allow_rozetka_delivery (SQLite не ALTER-ить CHECK): живий DDL із sqlite_master,
+    змінюємо ЛИШЕ потрібні списки, дані копіюємо за явним списком колонок, SAVEPOINT (money-БД). Викликається ПІСЛЯ них і ПІСЛЯ усіх _ensure_column (щоб колонки скопіювались).
+    Ідемпотентна: обидва значення вже дозволені → нічого не робить."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='orders'").fetchone()
+    if not row or not row[0]:
+        return
+    old_sql = row[0]
+    _plat = re.search(r"platform\s+IN\s*\(([^)]*)\)", old_sql)
+    _carr = re.search(r"carrier\s+IN\s*\(([^)]*)\)", old_sql)
+    need_plat = not (_plat and "'epicentr'" in _plat.group(1))
+    need_carr = not (_carr and "'other'" in _carr.group(1))
+    if not need_plat and not need_carr:
+        return
+    new_sql = old_sql
+    if need_plat:
+        new_sql = re.sub(r"platform\s+IN\s*\(\s*'rozetka'\s*,\s*'prom'\s*,\s*'eva'\s*,\s*'site'\s*\)",
+                         "platform IN ('rozetka', 'prom', 'eva', 'site', 'epicentr')", new_sql, count=1)
+        _chk = re.search(r"platform\s+IN\s*\(([^)]*)\)", new_sql)
+        if not (_chk and "'epicentr'" in _chk.group(1)):
+            raise RuntimeError("orders_db міграція EPICENTR: у DDL orders не знайдено CHECK(platform IN ('rozetka','prom','eva','site')) — перевір схему вручну.")
+    if need_carr:
+        new_sql = re.sub(r"carrier\s+IN\s*\(\s*'nova_poshta'\s*,\s*'ukrposhta'\s*,\s*'rozetka_delivery'\s*\)",
+                         "carrier IN ('nova_poshta', 'ukrposhta', 'rozetka_delivery', 'other')", new_sql, count=1)
+        _chk = re.search(r"carrier\s+IN\s*\(([^)]*)\)", new_sql)
+        if not (_chk and "'other'" in _chk.group(1)):
+            raise RuntimeError("orders_db міграція EPICENTR: у DDL orders не знайдено CHECK(carrier IN ('nova_poshta','ukrposhta','rozetka_delivery')) — перевір схему вручну.")
+    new_table_sql = re.sub(r"\borders\b", "orders_epicentr_migration_tmp", new_sql, count=1)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(orders)")]
+    col_list = ", ".join(f'"{c}"' for c in cols)
+    conn.execute("SAVEPOINT epicentr_checks_migrate")
+    try:
+        conn.execute(new_table_sql)
+        conn.execute(f"INSERT INTO orders_epicentr_migration_tmp ({col_list}) SELECT {col_list} FROM orders")
+        conn.execute("DROP TABLE orders")
+        conn.execute("ALTER TABLE orders_epicentr_migration_tmp RENAME TO orders")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_payment_confirmed ON orders (payment_confirmed)")
+    except Exception:
+        conn.execute("ROLLBACK TO epicentr_checks_migrate")
+        conn.execute("RELEASE epicentr_checks_migrate")
+        raise
+    conn.execute("RELEASE epicentr_checks_migrate")
+
+
 def init_db(db_path: str = DB_PATH) -> None:
     with get_connection(db_path) as conn:
         conn.executescript(SCHEMA)
         _ensure_column(
             conn, "orders", "carrier",
-            "carrier TEXT NOT NULL DEFAULT 'nova_poshta' CHECK (carrier IN ('nova_poshta', 'ukrposhta', 'rozetka_delivery'))",
+            "carrier TEXT NOT NULL DEFAULT 'nova_poshta' CHECK (carrier IN ('nova_poshta', 'ukrposhta', 'rozetka_delivery', 'other'))",
         )
         _ensure_column(conn, "orders", "ukrposhta_ttn", "ukrposhta_ttn TEXT")
         _ensure_column(conn, "orders", "site_group_id", "site_group_id TEXT")      # ЗМІШАНИЙ кошик сайту (23.10.2026): батьківський номер платежу LiqPay, спільний для двох дочірніх замовлень (Toysi + RT); NULL для всіх інших
@@ -421,6 +468,12 @@ def init_db(db_path: str = DB_PATH) -> None:
         # Ідемпотентність — той самий підхід, що й prom_ttn_pushed_at/kodv_logged_at: фіксуємо
         # РІВНО раз на замовлення, не на кожен цикл опитування трекера.
         _ensure_column(conn, "orders", "discount_recorded_at", "discount_recorded_at TEXT")
+        # Епіцентр (25.12.2026, epicentr_orders.py): людський номер замовлення площадки (order_id = uuid API; number показуємо людині), стан нашого циклу
+        # (EPICENTR_STATES), сирий останній статус/платіжний статус Епіцентру, момент підтвердження наявності, ТТН-крок (лічильник спроб, час, остання помилка).
+        _ensure_column(conn, "orders", "platform_order_number", "platform_order_number TEXT")
+        for _ep_col in ("epicentr_state", "epicentr_status", "epicentr_pay_status", "epicentr_confirmed_at", "epicentr_ttn_pushed_at", "epicentr_error", "epicentr_updated_at"):
+            _ensure_column(conn, "orders", _ep_col, f"{_ep_col} TEXT")
+        _ensure_column(conn, "orders", "epicentr_ttn_tries", "epicentr_ttn_tries INTEGER NOT NULL DEFAULT 0")
         # EVA як платформа (2026-07-31): додати 'eva' у CHECK(platform) на існуючих БД
         # (SQLite не ALTER-ить CHECK — перебудова таблиці). Викликається ПІСЛЯ
         # _ensure_column, щоб перебудова зберегла всі щойно додані колонки.
@@ -429,6 +482,7 @@ def init_db(db_path: str = DB_PATH) -> None:
         # бо очікує на вході CHECK(platform IN ('rozetka','prom','eva')) і додає до нього 'site'.
         _migrate_platform_allow_site(conn)
         _migrate_carrier_allow_rozetka_delivery(conn)
+        _migrate_epicentr_checks(conn)      # ПІСЛЯ попередніх (очікує їхній вихід) і ПІСЛЯ усіх _ensure_column
         # ПІСЛЯ rebuild-міграцій: вони роблять DROP TABLE orders і відновлюють лише старі індекси — індекс короткого номера, створений раніше, пропав би до наступного init_db (аудит #955 A1)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_public_number ON orders (public_number) WHERE public_number IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_site_group_id ON orders (site_group_id)")      # теж ПІСЛЯ rebuild-міграцій (вони DROP TABLE і відновлюють лише старі індекси)
@@ -492,6 +546,10 @@ def insert_order(conn: sqlite3.Connection, order: dict) -> bool:
     _rfio = str(order.get("recipient_fio") or "").strip()
     if _pon or _pps or _rfio:        # лише Prom (orders_watcher._convert_prom_order); окремим UPDATE — щоб INSERT решти платформ лишився бітово тим самим
         conn.execute("UPDATE orders SET payment_option_name = ?, prom_payment_status = ?, recipient_fio = ? WHERE internal_order_id = ?", (_pon[:200] or None, _pps[:50] or None, _rfio[:200] or None, internal_order_id))
+    _pon_num = str(order.get("platform_order_number") or "").strip()
+    _ep_state = str(order.get("epicentr_state") or "").strip()
+    if _pon_num or _ep_state:        # лише Епіцентр (epicentr_orders.py): окремим UPDATE — INSERT решти платформ лишається бітово тим самим
+        conn.execute("UPDATE orders SET platform_order_number = ?, epicentr_state = ? WHERE internal_order_id = ?", (_pon_num[:40] or None, _ep_state[:40] or None, internal_order_id))
     return True
 
 
@@ -579,7 +637,7 @@ def get_orders_awaiting_payment(conn: sqlite3.Connection) -> list:
     одна з причин «database is locked» у order-pipeline (20–21.10)."""
     rows = conn.execute(
         "SELECT * FROM orders WHERE payment_method = 'prepaid' AND payment_confirmed = 0 "
-        "AND status != 'cancelled'"
+        "AND status != 'cancelled' AND platform != 'epicentr'"      # Епіцентр: гроші йдуть через еквайринг площадки (EasyPay/Monobank на IBAN), НЕ через наш банк — bank_check їх не знайде; оплату підтверджує epicentr_orders за paymentStatus=hold_set
     ).fetchall()
     return [_row_to_dict(row) for row in rows]
 
@@ -606,7 +664,9 @@ def get_orders_ready_to_forward(conn: sqlite3.Connection) -> list:
         """
         SELECT * FROM orders
         WHERE forwarded_to_toysi_at IS NULL
-          AND (status IS NULL OR status NOT IN ('toysi_error', 'prom_cancelled_before_forward', 'eva_cancelled_before_forward', 'rozetka_cancelled_before_forward', 'sandbox_test', 'cancelled', 'held_review'))
+          AND (status IS NULL OR status NOT IN ('toysi_error', 'prom_cancelled_before_forward', 'eva_cancelled_before_forward', 'rozetka_cancelled_before_forward', 'epicentr_cancelled_before_forward', 'sandbox_test', 'cancelled', 'held_review'))
+          AND (platform != 'epicentr' OR epicentr_state IN ('confirmed_by_merchant', 'confirmed', 'ttn_set'))      -- Епіцентр (25.12.2026): у Toysi лише ПІСЛЯ підтвердження наявності площадці (epicentr_orders.py); dry-run/manual/new — не форвардимо
+          AND carrier != 'other'        -- перевізник поза конвеєром (Meest/поштомат/самовивіз/курʼєр): лише вручну
           AND cancelled_at IS NULL      -- 09.12.2026: скасоване з панелі власника (mark_cancelled/orders_admin) не передавати; 'held_review' = підозріле замовлення сайту (site_order_guard.py), чекає рішення власника
           AND (
               payment_method = 'cod'
@@ -1221,6 +1281,39 @@ def mark_np_return_dryrun_notified(conn: sqlite3.Connection, internal_order_id: 
 def set_site_tg_state(conn: sqlite3.Connection, internal_order_id: str, state: str) -> None:
     """Запам'ятати останній сповіщений у Telegram стан замовлення сайту (site_order_status_notify). Тільки platform='site'."""
     conn.execute("UPDATE orders SET site_tg_state = ? WHERE internal_order_id = ? AND platform = 'site'", (state, internal_order_id))
+
+
+EPICENTR_STATES = ("new", "manual", "confirmed_by_merchant", "confirmed", "ttn_set", "cancelled", "closed")
+# new — прийнято, наявність площадці ще НЕ підтверджено; manual — потрібна людина (непідтримуваний перевізник/оплата/адреса/rt-kv позиції), автоматика не чіпає;
+# confirmed_by_merchant — наявність підтверджено на Епіцентрі (можна форвардити в Toysi: cod одразу, prepaid — після payment_confirmed); confirmed — переведено в «Підтверджено» (крок перед ТТН);
+# ttn_set — ТТН Toysi/Укрпошти записано на Епіцентр; cancelled/closed — кінцеві.
+EPICENTR_FORWARDABLE_STATES = ("confirmed_by_merchant", "confirmed", "ttn_set")
+
+
+def set_epicentr_state(conn: sqlite3.Connection, internal_order_id: str, state: str | None = None, **fields) -> None:
+    """Оновлює стан циклу Епіцентру й службові поля (лише колонки epicentr_*/platform_order_number). Ім'я колонки — whitelist (не з вхідних даних)."""
+    allowed = {"epicentr_status", "epicentr_pay_status", "epicentr_confirmed_at", "epicentr_ttn_pushed_at", "epicentr_error", "epicentr_ttn_tries", "platform_order_number"}
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"set_epicentr_state: невідомі поля {sorted(unknown)}")
+    if state is not None and state not in EPICENTR_STATES:
+        raise ValueError(f"set_epicentr_state: невідомий стан {state!r}")
+    sets, params = ["epicentr_updated_at = ?"], [datetime.now().isoformat(timespec="seconds")]
+    if state is not None:
+        sets.append("epicentr_state = ?")
+        params.append(state)
+    for k, v in fields.items():
+        sets.append(f"{k} = ?")
+        params.append(v)
+    params.append(internal_order_id)
+    conn.execute(f"UPDATE orders SET {', '.join(sets)} WHERE internal_order_id = ?", params)
+
+
+def get_epicentr_orders(conn: sqlite3.Connection, states: tuple) -> list:
+    """Замовлення Епіцентру у вказаних станах циклу, від старіших до новіших."""
+    marks = ",".join("?" for _ in states)
+    rows = conn.execute(f"SELECT * FROM orders WHERE platform = 'epicentr' AND epicentr_state IN ({marks}) ORDER BY created_at, rowid", tuple(states)).fetchall()
+    return [_row_to_dict(r) for r in rows]
 
 
 def mark_cancelled(conn: sqlite3.Connection, internal_order_id: str, reason: str) -> None:

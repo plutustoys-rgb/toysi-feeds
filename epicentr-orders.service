@@ -1,0 +1,13 @@
+[Unit]
+Description=PlutusToys: замовлення Епіцентру (epicentr_orders.py — прийом нових замовлень, підтвердження наявності ≤30 хв, ТТН Toysi → Епіцентр, сторож). За замовчуванням DRY-RUN: у кабінет Епіцентру нічого не пишеться, поки у /opt/plutustoys/.env власник не виставить EPICENTR_ORDERS_AUTO=<ISO-дата/час>
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/plutustoys
+# КРИТИЧНО (CLAUDE.md): venv-python. Токен EPICENTR_API_TOKEN береться з .env (load_dotenv у epicentr_client). Код виходу 1 = були збої в прогоні (див. journalctl -u epicentr-orders).
+ExecStart=/opt/plutustoys/venv/bin/python3 /opt/plutustoys/epicentr_orders.py
+TimeoutStartSec=600
+Nice=10

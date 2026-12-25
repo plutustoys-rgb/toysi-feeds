@@ -21,6 +21,7 @@ from telegram_notify import send_telegram_message, send_throttled_alert
 from cod_amount import collected_cod_amount
 import rozetka_client
 import eva_orders_client
+import epicentr_client
 from orders_watcher import update_prom_order_status, check_prom_order_status, PromAPIError
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -154,7 +155,7 @@ def _split_name(customer_name: str) -> tuple:
 # порядком, отримувач Rozetka/EVA їде в CRM Toysi з переставленими Прізвище↔Ім'я, а по-батькові
 # застрягає у прізвищі (реальний інцидент: замовлення Toysi 100449125 — «Олександр Юрійович» у
 # полі «Фамилия», «Чечетенко» у полі «Имя»).
-_SURNAME_FIRST_PLATFORMS = {"rozetka", "eva"}
+_SURNAME_FIRST_PLATFORMS = {"rozetka", "eva", "epicentr"}      # Епіцентр: epicentr_client._person_name склеює «Прізвище Ім'я По-батькові» (як EVA/Rozetka)
 _PATRONYMIC_RE = re.compile(r"(?:ович|евич|йович|ьович|івна|ївна|ична|ич|ілліч)$", re.IGNORECASE)
 
 
@@ -545,6 +546,8 @@ def _update_marketplace_status(order: dict) -> None:
             rozetka_client.update_order_status(order["order_id"], status=rozetka_client.ORDER_STATUS_MANAGER_PROCESSING)
         elif order["platform"] == "prom":
             update_prom_order_status(order["order_id"])
+        elif order["platform"] == "epicentr":
+            pass   # Епіцентр: наявність підтверджується ДО форварду (epicentr_orders.py, ліміт площадки 30/120 хв), тож тут статус не чіпаємо
         elif order["platform"] == "eva":
             # EVA-потік: 1 (Нове) -> 11 (Підтверджене продавцем). ТТН
             # прикріпиться пізніше окремо (order_status_tracker._maybe_push_ttn_to_eva,
@@ -697,6 +700,44 @@ def _check_eva_not_cancelled(conn, order: dict) -> bool:
     send_telegram_message(message)
     update_delivery_status(conn, order["internal_order_id"], status="eva_cancelled_before_forward")
     return False
+
+
+def _check_epicentr_not_cancelled(conn, order: dict) -> bool:
+    """Живий запит до Merchant API Епіцентру ПЕРЕД форвардом у Toysi (25.12.2026) — дзеркало _check_eva_not_cancelled, АЛЕ fail-CLOSED: недоступність API / невідомий
+    статус = форвард ВІДКЛАДАЄТЬСЯ до наступного циклу (відправка в Toysi — реальні гроші, а скасоване на Епіцентрі замовлення форвардити не можна; затримка на цикл дешевша).
+    Блокує (і позначає 'epicentr_cancelled_before_forward', щоб get_orders_ready_to_forward не повертав його щоцикл), коли statusCode — скасований/закритий/повернений або cancel != null.
+    Лише platform='epicentr'."""
+    if order.get("platform") != "epicentr":
+        return True
+    try:
+        live = epicentr_client.get_order(order["order_id"])
+    except epicentr_client.EpicentrAPIError as e:
+        print(f"[order_router] Епіцентр-статус {order['internal_order_id']} перевірити не вдалось (fail-closed, форвард відкладено): {type(e).__name__}", file=sys.stderr)
+        try:
+            send_throttled_alert(f"epicentr_status_check:{order['internal_order_id']}",
+                                 f"🟠 Епіцентр {order['internal_order_id']}: не вдалось перевірити статус перед передачею в Toysi ({type(e).__name__}) — форвард відкладено до наступного циклу.",
+                                 cooldown_sec=3 * 60 * 60)
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+    code = str((live or {}).get("statusCode") or "").strip()
+    if code in _EPICENTR_DEAD_STATUSES or (live or {}).get("cancel") is not None:
+        message = (
+            f"🛑 {order['internal_order_id']} (Епіцентр №{order.get('platform_order_number') or order['order_id']}): замовлення СКАСОВАНО/ЗАКРИТО на Епіцентрі "
+            f"(statusCode={code or '?'}), поки воно чекало передачі в Toysi.\nФорвард у Toysi ЗУПИНЕНО автоматично."
+        )
+        print(f"[order_router] {message}", file=sys.stderr)
+        send_telegram_message(message)
+        update_delivery_status(conn, order["internal_order_id"], status="epicentr_cancelled_before_forward")
+        return False
+    if not code:
+        print(f"[order_router] Епіцентр {order['internal_order_id']}: у відповіді немає statusCode (fail-closed, форвард відкладено)", file=sys.stderr)
+        return False
+    return True
+
+
+# Статуси Епіцентру, за яких замовлення НЕ можна передавати в Toysi (OrderStatusCodeEnum swagger; довідка statusyzamovlen): скасовано / закрито / завершено / повернено.
+_EPICENTR_DEAD_STATUSES = {"canceled", "canceled_by_merchant", "closed_merchant_rejection", "completed_merchant_rejection", "returned", "return_requested"}
 
 
 def _check_rozetka_not_cancelled(conn, order: dict) -> bool:
@@ -1025,6 +1066,8 @@ def route_order(conn, order: dict, test_mode: bool = False, toysi_catalog: dict 
     if not _check_eva_not_cancelled(conn, order):
         return
     if not _check_rozetka_not_cancelled(conn, order):
+        return
+    if not _check_epicentr_not_cancelled(conn, order):
         return
 
     # P0-6: якщо викликач не передав каталог (напр. service_watchdog.py's

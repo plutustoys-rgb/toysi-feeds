@@ -477,10 +477,18 @@ class TestTextPhotoWeapon(unittest.TestCase):
         self.assertEqual(g._image_size(png), (800, 600))
         jpg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", 500, 700) + b"\x03" + b"\x00" * 12
         self.assertEqual(g._image_size(jpg), (700, 500))
-        self.assertTrue(g.photo_size_ok_dims(600, 500))
-        self.assertTrue(g.photo_size_ok_dims(500, 600))
-        self.assertFalse(g.photo_size_ok_dims(594, 500))
+        self.assertTrue(g.photo_size_ok_dims(500, 500))                       # провізорний дефолт 500×500 (чисті фото Prom ≤500 px)
+        self.assertFalse(g.photo_size_ok_dims(499, 800))
         self.assertFalse(g.photo_size_ok_dims(1000, 400))
+        saved = (g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT)
+        try:
+            g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT = g._parse_min("600x500")     # суворий режим за xmlfayl
+            self.assertTrue(g.photo_size_ok_dims(600, 500))
+            self.assertTrue(g.photo_size_ok_dims(500, 600))
+            self.assertFalse(g.photo_size_ok_dims(500, 500))
+            self.assertFalse(g.photo_size_ok_dims(594, 500))
+        finally:
+            g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT = saved
 
     def test_photo_checker_filters_small_keeps_unknown(self):
         d = mk_dicts()
@@ -505,6 +513,28 @@ class TestTextPhotoWeapon(unittest.TestCase):
         self.assertEqual(g.is_weapon_hold(mk_item(category_id="51", name="Меч лицаря"), d.category_map["51"]), True)    # за назвою в 766
         self.assertEqual(g.is_weapon_hold(mk_item(category_id="51", name="Бластер на поролонових патронах"), d.category_map["51"]), False)
         self.assertEqual(g.is_weapon_hold(mk_item(category_id="10", name="Меч"), {"code": "782", "weapon": False}), False)
+
+    def test_audit_fixes_names_and_descriptions(self):
+        import epicentr_text as et
+        # бренд не вставляється між словом-уточнювачем і числом
+        self.assertEqual(et.normalize_name("Водний пістолет розмір 22 см", "MIC", "1"), "Водний пістолет MIC розмір 22 см (1)")
+        self.assertEqual(et.normalize_name("Гірлянда обʼємна з 6 персонажами", "MIC", "2"), "Гірлянда обʼємна з 6 персонажами MIC (2)")
+        # бренд уже є в іншому написанні — не дублюємо
+        self.assertEqual(et.normalize_name("Біговел Best Trike", "BestTrike", "3"), "Біговел Best Trike (3)")
+        # опис іграшкового телефона не втрачає речення, службові — так
+        out = et.clean_description_text("Набір включає каску, лом і пластиковий телефон. Оплата при отриманні. Зверніть увагу на контакт з водою.", "x")
+        joined = " ".join(out)
+        self.assertIn("пластиковий телефон", joined)
+        self.assertIn("контакт з водою", joined)
+        self.assertNotIn("Оплата при отриманні", joined)
+        # артикули не вважаються телефонами
+        self.assertIn("K25-1180", " ".join(et.clean_description_text("Рюкзак Kite K25-1180 900 мл для школи.", "x")))
+
+    def test_cold_weapon_regex_edges(self):
+        cat = {"code": "766", "weapon": False}
+        self.assertFalse(g.is_weapon_hold({"category_id": "1", "name": "Бластер дальність більше ніж 20 м"}, cat))
+        self.assertTrue(g.is_weapon_hold({"category_id": "1", "name": "Набір ножів іграшкових"}, cat))
+        self.assertFalse(g.is_weapon_hold({"category_id": "1", "name": "Список персонажів"}, cat))
 
     def test_new_stop_brands(self):
         for b in ("Krups", "La Pavoni", "Smeg", "Ventolux", "LOL", "JVTOY", "Lepin"):

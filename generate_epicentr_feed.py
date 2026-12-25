@@ -147,7 +147,7 @@ CATEGORY_NAME_RULES = (
 # «Мечі/ножі/шаблі», «Набори зі зброєю», «Арбалети і луки», «Зброя» (категорії Toysi з прапором weapon=true у epicentr_category_map.json) +
 # за назвою всередині 766. «Автомати і пістолети», «Водна зброя» (бластери, водяні) лишаються; репліки вогнепальної відсікає is_weapon_replica.
 WEAPON_HOLD_TOYSI_IDS = frozenset({"99147", "99149", "99146", "98961"})
-_COLD_WEAPON_RE = re.compile(r"(?<![0-9A-Za-zА-Яа-яІіЇїЄєҐґ'])(?:меч(?:і|ів|а|ем|у)?|ніж(?:ки|ків|ик|ика)?|шабл(?:я|і|ь|ю|ею)|кинджал\w*|арбалет\w*|"
+_COLD_WEAPON_RE = re.compile(r"(?<![0-9A-Za-zА-Яа-яІіЇїЄєҐґ'])(?:меч(?:і|ів|а|ем|у)?|ніж(?:ки|ків|ик|ика)?|нож(?:а|і|ів|ем|ам)|шабл(?:я|і|ь|ю|ею)|кинджал\w*|арбалет\w*|"
                              r"лук(?:и|ів|а|ом|у)?|сокир\w*|алебард\w*|булав\w*|кастет\w*|нунчак\w*|катан\w*|спис(?:и|ів|а|ом)?|мачете|тесак\w*)"
                              r"(?![0-9A-Za-zА-Яа-яІіЇїЄєҐґ'])", re.I)
 
@@ -155,7 +155,8 @@ _COLD_WEAPON_RE = re.compile(r"(?<![0-9A-Za-zА-Яа-яІіЇїЄєҐґ'])(?:м�
 def is_weapon_hold(item: dict, cat: dict) -> bool:
     if cat.get("weapon") and str(item.get("category_id")) in WEAPON_HOLD_TOYSI_IDS:
         return True
-    return str(cat.get("code")) == "766" and bool(_COLD_WEAPON_RE.search(item.get("name") or ""))
+    name = re.sub(r"\w+ше\s+ніж\b", " ", item.get("name") or "", flags=re.I)         # «більше ніж 20 м» — сполучник, не ніж
+    return str(cat.get("code")) == "766" and bool(_COLD_WEAPON_RE.search(name))
 
 
 def category_for(item: dict, d: "Dicts"):
@@ -309,19 +310,21 @@ def _cdata(s: str) -> str:
 
 
 # Мін. розширення фото Епіцентру: xmlfayl — 600×500, сторінка «вимоги до візуального контенту» — 500×500 (рекомендовано 1280×1280); джерела
-# суперечать. За замовчуванням — суворіше (600×500); EPICENTR_PHOTO_MIN=500x500 пом'якшує. Орієнтація не важлива (довша сторона / коротша).
+# суперечать. Чисті фото Prom (єдине джерело без вотермарки) переважно рівно 500×500 (виміряно 25.12.2026: 107 з 139 кандидатів 500×500, жодного
+# ≥600×500), тому за замовчуванням 500×500 (ПРОВІЗОРНО, до слова менеджера/власника); EPICENTR_PHOTO_MIN=600x500 вмикає суворий режим
+# (тоді фід порожній). Орієнтація не важлива (довша сторона / коротша).
 def _parse_min(v: str):
     m = re.fullmatch(r"\s*(\d+)\s*[xх×]\s*(\d+)\s*", v or "")
-    a, b = (int(m.group(1)), int(m.group(2))) if m else (600, 500)
+    a, b = (int(m.group(1)), int(m.group(2))) if m else (500, 500)
     return max(a, b), min(a, b)
 
 
-MIN_PHOTO_LONG, MIN_PHOTO_SHORT = _parse_min(os.environ.get("EPICENTR_PHOTO_MIN", "600x500"))
+MIN_PHOTO_LONG, MIN_PHOTO_SHORT = _parse_min(os.environ.get("EPICENTR_PHOTO_MIN", "500x500"))
 
 
 def picture_urls(item: dict) -> list[str]:
     """Фото для Епіцентру: ГОЛОВНЕ — без вотермарок (вимога Епіцентру 25.12.2026). Беремо ЛИШЕ чисте головне фото images.prom.ua
-    (денний знімок Prom, апскейл 1024; `clean_photos`). Сирі фото Toysi (з вотермаркою постачальника) НЕ подаємо взагалі: товар без чистого
+    (денний знімок Prom; `clean_photos`; розмір ≤ оригіналу Prom, переважно 500 px — апскейл URL його не збільшує). Сирі фото Toysi (з вотермаркою постачальника) НЕ подаємо взагалі: товар без чистого
     фото в фід не йде (причина `no_clean_photo` — окрема черга «потребує чистого фото»)."""
     import clean_photos
     sku = str(item.get("vendor_code") or item.get("id") or "")
@@ -391,6 +394,11 @@ def make_photo_checker(cache_file: Path = PHOTO_CACHE_FILE, workers: int = 12, t
             r.close()
         except Exception:
             return None
+        finally:
+            try:
+                r.close()
+            except Exception:
+                pass
         sz = _image_size(data)
         return None if not sz else [int(sz[0]), int(sz[1])]
 
@@ -779,7 +787,7 @@ def main(argv=None) -> int:
     _write_atomic(upd_path, upd)
     if args.report:
         Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps(rep, ensure_ascii=False))
+    print(json.dumps({k: v for k, v in rep.items() if k != "need_clean_photo_ids"} | {"need_clean_photo": len(rep["need_clean_photo_ids"])}, ensure_ascii=False))
     return 0
 
 

@@ -43,6 +43,11 @@ def _is_color_word(w: str, lang: str) -> bool:
     return all(px.match(x) for x in parts[:-1]) and bool(rx.match(parts[-1]))
 
 
+_SPEC_WORDS = frozenset({"розмір", "размер", "довжина", "длина", "висота", "высота", "ширина", "глибина", "діаметр", "диаметр", "вид", "під", "з", "d", "ø",
+                         "об'єм", "обʼєм", "объем", "вага", "вес", "шт", "см", "мм", "мл", "л", "кг", "г", "м", "ел", "елементів", "елемент", "деталей",
+                         "деталі", "штук", "предметів", "предмет", "цифра", "в", "на", "для", "із", "x", "х"})
+
+
 def _cap(w: str) -> str:
     return w[:1].upper() + w[1:].lower() if w else w
 
@@ -91,6 +96,7 @@ def normalize_name(name: str, brand: str = "", article: str = "", lang: str = "u
             s = s[:m.start()]
     s = s.replace("(", " ").replace(")", " ")
     s = _dims(s)
+    s = re.sub(r"[`#@\[\]\\*\u00ad\u200b]", " ", s)
     # розділові знаки: « - » -> пробіл; коми/;/: -> пробіл (десяткову кому між цифрами лишаємо); крапка перед пробілом/кінцем -> прибрати
     s = re.sub(r"\s+-\s+", " ", s)
     s = re.sub(r"(?<!\d)[,;:]+|[,;:]+(?!\d)", " ", s)
@@ -128,13 +134,20 @@ def normalize_name(name: str, brand: str = "", article: str = "", lang: str = "u
     b = (brand or "").strip()
     if b and b.lower() not in {"інше", "other", "без бренду", "no brand", "іншe"}:
         rb = re.compile(r"(?<![0-9A-Za-zА-Яа-яІіЇїЄєҐґ])" + re.escape(b) + r"(?![0-9A-Za-zА-Яа-яІіЇїЄєҐґ])", re.I)
+        squash = lambda x: re.sub(r"[\W_]+", "", x.lower())
         if rb.search(s):
             s = rb.sub(lambda _m: b, s, count=1)
+        elif squash(b) and squash(b) in squash(s.replace("\u2063", "")):
+            pass                                        # бренд уже є в іншому написанні («Best Trike»/«BestTrike») — не дублюємо
         else:
             toks = s.split(" ")
-            pos = next((i for i, t in enumerate(toks) if "\u2063" in t), None)
+            pos = next((i for i, t in enumerate(toks) if "\u2063" in t), None)      # перед моделлю в лапках
             if pos is None:
-                pos = next((i for i, t in enumerate(toks) if re.search(r"\d", t)), len(toks))
+                # інакше — перед завершальним блоком «розмір/кількість» (цифри, одиниці, слова-уточнювачі), а без нього — в кінець тіла назви
+                k = len(toks)
+                while k > 1 and (re.search(r"\d", toks[k - 1]) or toks[k - 1].lower().strip("./") in _SPEC_WORDS):
+                    k -= 1
+                pos = k
             pos = max(pos, 1)
             toks.insert(pos, b)
             s = " ".join(toks)
@@ -148,19 +161,24 @@ def normalize_name(name: str, brand: str = "", article: str = "", lang: str = "u
 
 # ───────────────────────────── опис ─────────────────────────────
 
-_CONTACT_RE = re.compile(r"https?://\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s()\-]{8,}\d|\b[\w-]+\.(?:ua|com|net|org|ru|shop|store)\b", re.I)
-_SERVICE_SENTENCE = re.compile(r"оплат|доставк|нова\s+пошта|новою\s+поштою|післяплат|телефон|viber|вайбер|telegram|телеграм|whatsapp|instagram|звертайтесь|"
-                               r"замовляйт|інтернет-магазин|\bсайт\w*|контакт|менеджер|оплата|доставка|заказ|звоните|звоните", re.I)
+_CONTACT_RE = re.compile(r"https?://\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|(?<!\d)(?:\+?38)?[\s-]?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)|"
+                         r"\+\d[\d\s()\-]{9,}\d|\b[\w-]+\.(?:ua|com|net|org|ru|shop|store)\b", re.I)
+# Службові речення (оплата/доставка/контакти) — вузькі шаблони, щоб не різати опис іграшкового телефона, «контакт з водою» тощо.
+_SERVICE_SENTENCE = re.compile(r"оплат[аиуі]\s+(?:замовлення|товару|при\s+отриман|на\s+карт|карт|готівк|частинами)|доставк\w*\s+(?:по\s+україн|кур[’'ʼ]єр|нов|укрпошт|у\s+будь|в\s+будь|безкошт|від\s+\d)|"
+                               r"кур[’'ʼ]єрськ\w+\s+доставк|нов\w+\s+пошт|післяплат|телефон\w*\s*[:+(]|\bтел\.|viber|вайбер|telegram|телеграм|whatsapp|instagram|"
+                               r"звертайтесь|дзвоніть|замовляйте|інтернет-магазин|наш\w*\s+(?:сайт|магазин)|на\s+сайті|контакт\w*\s+(?:з\s+нами|менеджер)|заказ\w*\s+по\s+телефон|звоните",
+                               re.I)
 _SENT_SPLIT = re.compile(r"(?<=[.!?…])\s+")
 
 
 def clean_description_text(txt: str, name: str = "", limit: int = DESC_TEXT_MAX) -> list[str]:
     """Абзаци (звичайний текст) для <p>: без «!», контактів/посилань/оплати/доставки, назва ≤1 раз; сумарно ≤ limit символів, обрізка по реченню/слову."""
     paras_in = [p.strip() for p in (txt or "").split("\n") if p.strip()]
-    name_l = re.sub(r"\s+", " ", (name or "").lower()).strip()
+    name_l = re.sub(r"\s+", " ", _QUOTES_RE.sub("", name or "").lower()).strip()
     seen_name = False
     out: list[str] = []
     total = 0
+    full = False
     for p in paras_in:
         p = re.sub(r"!+", ".", p)
         p = re.sub(r"\.{2,}|…", ".", p)
@@ -173,7 +191,7 @@ def clean_description_text(txt: str, name: str = "", limit: int = DESC_TEXT_MAX)
             sn = _CONTACT_RE.sub("", sn).strip()
             if not sn or not re.search(r"\w", sn):
                 continue
-            if len(name_l) >= 8 and name_l in re.sub(r"\s+", " ", sn.lower()):
+            if len(name_l) >= 8 and name_l in re.sub(r"\s+", " ", _QUOTES_RE.sub("", sn).lower()):
                 if seen_name:
                     continue
                 seen_name = True
@@ -181,11 +199,12 @@ def clean_description_text(txt: str, name: str = "", limit: int = DESC_TEXT_MAX)
                 if not out and not keep:
                     keep.append(_cut_words(sn, limit).rstrip(" ,;:-") + ("" if sn.endswith(".") else "."))
                     total = len(keep[0])
+                full = True
                 break
             keep.append(sn)
             total += len(sn) + (1 if len(keep) > 1 else 0)
         if keep:
             out.append(" ".join(keep))
-        if total >= limit - 20 or (sents and len(keep) < len(sents)):
+        if full or total >= limit - 20:
             break
     return out

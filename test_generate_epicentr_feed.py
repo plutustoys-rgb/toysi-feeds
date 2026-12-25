@@ -309,6 +309,12 @@ class TestExpertFills(unittest.TestCase):
         g.fill_required_attrs("782", self.item, {}, self.d, missing_out=miss)
         self.assertEqual([a["code"] for a in miss], ["2289", "2271", "4845"])
 
+    def test_age_ti_form_and_big_number_format(self):
+        self.assertEqual(g._age_years({"name": "Гра"}, {}, "Для дітей віком від 5-ти років"), 5)
+        self.assertEqual(g._age_years({"name": "Гра"}, {}, "Для дітей віком від 5-х років"), 5)
+        out, _ = self.call({"2289": "a3", "2271": 1234567, "4845": "p1"})
+        self.assertEqual(out[1][3], "1234567")
+
     def test_numeric_param_rendered_without_valuecode(self):
         rec = {"item": {"id": "1", "name": "Гра", "barcode": ""}, "ru_item": None, "cat": {"code": "782", "name": "Моделі"}, "pics": ["https://x/1.jpg"], "cost": 50.0,
                "brand": ("b1", "Kinsmart"), "country": ("chn", "Китай"), "dims": (100.0, 100.0, 100.0), "weight": 100.0,

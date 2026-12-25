@@ -488,7 +488,7 @@ def _age_years(item: dict, specs: dict, free: str = ""):
     if m:
         cands.append(m.group(1))
     low = (free or "").lower()
-    for m in re.finditer(r"(?:від|старш\w*(?:\s+за)?|віком\s+від)\s+(\d{1,2})(?:\s*-?\s*х)?\s*(?:рок|рік|р\b)", low):
+    for m in re.finditer(r"(?:від|старш\w*(?:\s+за)?|віком\s+від)\s+(\d{1,2})(?:\s*-?\s*(?:х|ти))?\s*(?:рок|рік|р\b)", low):
         if re.search(r"діт|малюк|вік|рекоменд|користувач|гравц|юних", low[max(0, m.start() - 60):m.start() + 12]):
             cands.append(m.group(1))
             break
@@ -525,7 +525,7 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             except ValueError:
                 num = None
             if num is not None and 0 < num < 1e7 and math.isfinite(num):
-                out.append((ac, title, None, f"{int(num) if typ == 'int' or num == int(num) else num:g}"))
+                out.append((ac, title, None, f"{int(num) if typ == 'int' or num == int(num) else num:.10g}"))
                 continue
         if not opts or typ not in ("select", "multiselect"):
             if missing_out is not None:

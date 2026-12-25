@@ -270,6 +270,59 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(g.picture_urls(many)[0], "https://toysi.ua/p/0.jpg")  # головне — перше
 
 
+class TestExpertFills(unittest.TestCase):
+    """Експертні значення обов'язкових атрибутів (epicentr_attr_fill.json): лише коли явного значення нема; кожен код — з довідника категорії."""
+    def setUp(self):
+        self.d = mk_dicts()
+        self.d.attr_sets = {"782": {"title": "Моделі", "attrs": [
+            {"code": "2289", "title": "Вік дитини", "type": "multiselect", "sys": False, "req": True},
+            {"code": "2271", "title": "Кількість деталей", "type": "float", "sys": False, "req": True},
+            {"code": "4845", "title": "Кількість гравців", "type": "select", "sys": False, "req": True}]}}
+        self.d.attr_opts = {("782", "2289"): [["a3", "від 3 років", "x"], ["a5", "від 5 років", "x"]],
+                            ("782", "4845"): [["p1", "для одного", "x"], ["p2", "для двох", "x"]]}
+        self.item = {"id": "1", "name": "Гра", "description": ""}
+
+    def call(self, fills):
+        return g.fill_required_attrs("782", self.item, {}, self.d, fills=fills)
+
+    def test_no_fills_missing(self):
+        self.assertEqual(self.call(None)[1], "missing_attr:2289")
+
+    def test_expert_fills_all(self):
+        out, miss = self.call({"2289": "a5", "2271": 500, "4845": "p2", "src": "expert"})
+        self.assertIsNone(miss)
+        self.assertEqual(out, [("2289", "Вік дитини", "a5", "від 5 років"), ("2271", "Кількість деталей", None, "500"), ("4845", "Кількість гравців", "p2", "для двох")])
+
+    def test_unknown_code_or_bad_number_ignored(self):
+        self.assertEqual(self.call({"2289": "zzz", "2271": 5, "4845": "p1"})[1], "missing_attr:2289")
+        self.assertEqual(self.call({"2289": "a3", "2271": "abc", "4845": "p1"})[1], "missing_attr:2271")
+        self.assertEqual(self.call({"2289": "a3", "2271": -4, "4845": "p1"})[1], "missing_attr:2271")
+        self.assertEqual(self.call({"2289": "a3", "2271": float("nan"), "4845": "p1"})[1], "missing_attr:2271")
+
+    def test_select_takes_single_value(self):
+        self.assertEqual(self.call({"2289": "a3", "2271": 5, "4845": ["p1", "p2"]})[1], "missing_attr:4845")
+
+    def test_multiselect_list_and_collect_mode(self):
+        out, _ = self.call({"2289": ["a3", "a5"], "2271": 5, "4845": "p1"})
+        self.assertEqual(out[0][2:], ("a3,a5", "від 3 років, від 5 років"))
+        miss = []
+        g.fill_required_attrs("782", self.item, {}, self.d, missing_out=miss)
+        self.assertEqual([a["code"] for a in miss], ["2289", "2271", "4845"])
+
+    def test_age_ti_form_and_big_number_format(self):
+        self.assertEqual(g._age_years({"name": "Гра"}, {}, "Для дітей віком від 5-ти років"), 5)
+        self.assertEqual(g._age_years({"name": "Гра"}, {}, "Для дітей віком від 5-х років"), 5)
+        out, _ = self.call({"2289": "a3", "2271": 1234567, "4845": "p1"})
+        self.assertEqual(out[1][3], "1234567")
+
+    def test_numeric_param_rendered_without_valuecode(self):
+        rec = {"item": {"id": "1", "name": "Гра", "barcode": ""}, "ru_item": None, "cat": {"code": "782", "name": "Моделі"}, "pics": ["https://x/1.jpg"], "cost": 50.0,
+               "brand": ("b1", "Kinsmart"), "country": ("chn", "Китай"), "dims": (100.0, 100.0, 100.0), "weight": 100.0,
+               "price": {"price": 120.0, "category": "no_competitor"}, "attrs": [("2271", "Кількість деталей", None, "500")], "ua_specs": {}, "ru_specs": {}}
+        x = g.render_offer(rec, self.d)
+        self.assertIn('<param paramcode="2271" name="Кількість деталей"><![CDATA[500]]></param>', x)
+
+
 class TestCategoryRulesAndGates(unittest.TestCase):
     def setUp(self):
         self.d = mk_dicts()

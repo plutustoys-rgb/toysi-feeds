@@ -410,7 +410,7 @@ def season_strip_html():
 
 
 def header_season_html():
-    """Посилання в шапці: «Подарунки на Миколая» до 4.12, потім «Новорічні подарунки» до 31.12 (SEO 25.11). Лише на широких екранах (див. CSS .hseason)."""
+    """Посилання в шапці: «Подарунки на Миколая» до 4.12, потім «Новорічні подарунки» до 31.12 (SEO 25.11), з 1.01 до 31.10 — «Подарунок на день народження» (SEO 25.12). Лише на широких екранах (див. CSS .hseason)."""
     t = _today()
     md = (t.month, t.day)
     gifts = {s for s, _h, _lb in GIFT_BUILT}
@@ -419,6 +419,8 @@ def header_season_html():
     if SEASON_HEADER_MYKOLAI_TO < md <= SEASON_HEADER_NY_TO and "novorichnyi-podarunok-dytyni" in gifts:
         return ('<a class="hseason" href="novorichnyi-podarunok-dytyni.html">Новорічні подарунки</a>'
                 + ('<a class="hseason" href="podarunok-na-rizdvo.html">Подарунок на Різдво</a>' if "podarunok-na-rizdvo" in gifts else ""))
+    if md < (11, 1) and "podarunok-na-den-narodzhennia" in gifts:   # SEO 25.12 (слово власника): з 1.01 до 31.10 без кінцевої дати — вічнозелена добірка; лише збудована сторінка
+        return '<a class="hseason" href="podarunok-na-den-narodzhennia.html">Подарунок на день народження</a>'
     return ""
 
 

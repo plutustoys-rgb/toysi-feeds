@@ -542,7 +542,7 @@ def _meta(slug):
 _t3, _d3 = _meta("podarunok-na-3-roky")
 chk(f"ручні поля: <title> і meta description з gift_pages.json ({_t3!r})", _t3 == "Подарунок на 3 роки: ідеї та добірка | PlutusToys" and _d3 == "Що подарувати дитині на 3 роки: добірка іграшок у наявності.")
 _t5, _d5 = _meta("podarunok-na-5-rokiv")
-chk(f"занадто довгий description обрізається до DESC_MAX ({len(_d5)})", len(_d5) <= bs.DESC_MAX + 1 and _d5 != "Д" * 400)
+chk(f"занадто довгий description обрізається до DESC_MAX ({len(_d5)})", len(_d5) <= bs.DESC_MAX + 1 and _d5.startswith("Д") and _d5 != "Д" * 400)
 _t1, _d1 = _meta("podarunok-do-100-hrn")
 chk("некоректні поля (число / пробіли) ігноруються: title і description як раніше", _t1 == "Подарунок дитині до 100 грн — ідеї та добірка | PlutusToys" and _d1.startswith("Вступ для podarunok-do-100-hrn."))
 _t0, _d0 = _meta("podarunok-na-1-rik")

@@ -5423,7 +5423,7 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
 
 
 def _load_gift_texts(path=None):
-    """site/gift_pages.json → {slug: {"intro": str, "faq": [(q, a), …]}}. Кривий запис пропускаємо ГОЛОСНО (сторінка без тексту не будується)."""
+    """site/gift_pages.json → {slug: {"intro": str, "faq": [(q, a), …][, "title": str][, "description": str]}} (title/description — необов'язкові ручні <title>/meta description сторінки добірки; хаб podarunky їх ігнорує). Кривий запис пропускаємо ГОЛОСНО (сторінка без тексту не будується)."""
     path = path or GIFT_TEXTS_FILE
     if not os.path.isfile(path):
         return {}

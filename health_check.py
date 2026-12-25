@@ -539,12 +539,17 @@ EPICENTR_MARKET_CRIT_DAYS = 18   # генератор фіду вважає ри
 
 
 def read_epicentr_market_mtime():
-    """mtime epicentr_market/last_publish.json (мітка УСПІШНОЇ публікації в гілку epicentr-market-data; пише epicentr_market_publish.py), UTC; None — нема."""
-    p = Path(__file__).resolve().parent / "epicentr_market" / "last_publish.json"
+    """Найстаріший із mtime: epicentr_market/last_publish.json (мітка успішної публікації, пише epicentr_market_publish.py) і epicentr_market_price.json
+    (пише зіставлення Match). Свіжа мітка при старому price.json = Publish перепублікував старе (Crawl/Match зламались) — теж має бути видно. UTC; None — мітки нема."""
+    d = Path(__file__).resolve().parent / "epicentr_market"
     try:
-        return datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
+        mark = datetime.fromtimestamp((d / "last_publish.json").stat().st_mtime, timezone.utc)
     except OSError:
         return None
+    try:
+        return min(mark, datetime.fromtimestamp((d / "epicentr_market_price.json").stat().st_mtime, timezone.utc))
+    except OSError:
+        return mark
 
 
 def check_epicentr_market(ctx):
@@ -579,7 +584,7 @@ def _run_one(ctx, name, fn):
 
 
 def run_checks(ctx):
-    """Вісім перевірок паралельно (мережа/PowerShell/git незалежні): загальний час = найповільніша, а не сума — хук SessionStart має бюджет 15 с."""
+    """Дев'ять перевірок паралельно (мережа/PowerShell/git незалежні): загальний час = найповільніша, а не сума — хук SessionStart має бюджет 15 с."""
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=len(CHECKS)) as ex:
         futs = [ex.submit(_run_one, ctx, name, fn) for name, fn in CHECKS]

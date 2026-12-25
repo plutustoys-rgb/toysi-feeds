@@ -132,6 +132,9 @@ def decide(cases: list, state: dict, baseline: bool, now: datetime = None) -> li
             continue
         if c["stage"] not in _NOTIFY_STAGES:
             continue
+        # refused/seller_refused/expired УЖЕ сповістили (з нагадуванням про кошти): наступне «скасовано» (16) — не друге сповіщення
+        if c["stage"] == "cancelled" and prev_stage in ("refused", "seller_refused", "expired"):
+            continue
         if baseline and c["stage"] != "collect":
             continue
         if prev_stage is None and c["stage"] == "returned":
@@ -141,7 +144,7 @@ def decide(cases: list, state: dict, baseline: bool, now: datetime = None) -> li
 
 
 _TEXT = {
-    "cancelled": "СКАСОВАНО в Rozetka після відправки (статус 16) — посилка їде назад; покупцю треба повернути кошти",
+    "cancelled": "СКАСОВАНО в Rozetka після відправки (статус 16) — посилка їде назад",
     "refused": "покупець відмовився від отримання",
     "seller_refused": "запит на повернення (відмова ВІДПРАВНИКА) — перевірити в кабінеті Rozetka Delivery",
     "expired": "вийшов термін зберігання в точці — посилка поїде назад",

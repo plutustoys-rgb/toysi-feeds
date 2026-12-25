@@ -79,6 +79,11 @@ _mc = dict(case("1", "cancelled"), prepaid=True)
 _tx = m.build_message([(_mc, "cancelled")])
 chk("текст cancelled: статус 16 + повернути кошти (передплата)", "статус 16" in _tx and "ПЕРЕДОПЛАТА: повернути кошти" in _tx)
 chk("текст cancelled БЕЗ блоку 'Як забрати'", "Як забрати" not in _tx)
+_tc = m.build_message([(dict(case("1", "cancelled"), prepaid=False), "cancelled")])
+chk("текст cancelled для НЕ передоплати: без вимоги повернути кошти", "повернути кошти" not in _tc and "статус 16" in _tc)
+for _ps in ("refused", "seller_refused", "expired"):
+    chk(f"{_ps}→cancelled НЕ дублює сповіщення", m.decide([case("1", "cancelled")], {"1": {"stage": _ps, "notified_at": fresh}}, False, now) == [])
+chk("cancelled→returned→cancelled: returning (не notify) state не пише, лишається стара 'cancelled' → тиша", m.decide([case("1", "cancelled")], {"1": {"stage": "cancelled", "notified_at": fresh}}, False, now) == [])
 
 # run(): збій Telegram НЕ губить сповіщення; 'other' не затирає state; успіх — оновлює
 tmp = Path(tempfile.mkdtemp()) / "state.json"

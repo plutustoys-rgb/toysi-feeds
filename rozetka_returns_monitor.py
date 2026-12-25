@@ -37,7 +37,7 @@ STATE_FILE = BASE_DIR / ".local_secrets" / "rozetka_returns_state.json"
 TRACK_URL = "https://rz-delivery-octopus.rozetka.ua/api/track/status-group"
 LOOKBACK_DAYS = 60
 POST_SHIP_STATUSES = {11, 12, 16, 19}   # не забрано / відмова / скасовано після відправки / повернення (ROZETKA_CANCELLED_STATUSES їх свідомо не має)
-# 16 — живий кейс 914732068 (25.12.2026): GET /orders/{id} status=16, status_group=3, ТТН RMP-…, кабінет «Скасовано» + банер
+# 16 — живий кейс (25.12.2026, передоплачене замовлення): GET /orders/{id} status=16, status_group=3, ТТН RMP-…, кабінет «Скасовано» + банер
 # «повернути кошти», RZ-трекінг 50011 «Повернення помістили в контейнер». До цього 16 не було ніде → жодного сповіщення.
 CANCELLED_AFTER_SHIP = 16
 PICKUP_ADDRESS = "м. Київ, вул. Алматинська, 4"

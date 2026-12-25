@@ -57,7 +57,7 @@ chk("вперше побачений 'expired' → сповіщає", [s2 for _,
 
 # статус 16 (скасовано після відправки, живий кейс 25.12.2026): collect_cases/decide/текст
 _orig_fetch, _orig_last = m.rozetka_client.fetch_orders_by_date_range, m.fetch_last_status
-def _mk(oid, st, ttn=None): return {"id": oid, "status": st, "ttn": ttn or f"RMP-{oid}", "amount": "254.00", "created": "2026-12-07 21:29:06"}
+def _mk(oid, st, ttn=None): return {"id": oid, "status": st, "ttn": ttn or f"RMP-{oid}", "amount": "100.00", "created": "2026-12-07 21:29:06"}
 m.rozetka_client.fetch_orders_by_date_range = lambda a, b: [_mk(1, 16), _mk(2, 16), _mk(3, 16), _mk(4, 16), _mk(5, 16, "ABC-5"), _mk(6, 7)]
 _lasts = {"RMP-1": (50011, "returning"), "RMP-2": (40040, "waiting"), "RMP-3": (50020, "collect"), "RMP-4": None}
 m.fetch_last_status = lambda t: _lasts.get(t)

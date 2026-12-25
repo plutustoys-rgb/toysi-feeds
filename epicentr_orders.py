@@ -466,8 +466,6 @@ def step_ttn(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         set_epicentr_state(conn, iid, epicentr_error=f"ТТН {ttn[:30]!r} має неочікуваний формат — не передаю")
         conn.commit()
         return
-    if int(order.get("epicentr_ttn_tries") or 0) >= TTN_MAX_TRIES:
-        return
     if not live_for(order):
         print(f"[epicentr_orders] {iid}: DRY-RUN — поставив би ТТН {ttn} (confirmed → shipment-number)")
         return
@@ -492,6 +490,13 @@ def step_ttn(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         set_epicentr_state(conn, iid, "manual", epicentr_error=f"на Епіцентрі вже інша ТТН ({cur[:20]}); потрібне DELETE — вручну")
         conn.commit()
         _alert(f"epicentr_ttn_conflict:{iid}", f"🟠 Епіцентр №{_num(order)}: на замовленні вже інша ТТН ({cur[:20]}), у нас {ttn} — автоматично не міняю (потрібно видалити стару в кабінеті).")
+        return
+    if int(order.get("epicentr_ttn_tries") or 0) >= TTN_MAX_TRIES:
+        # ліміт спроб вичерпано, а номер так і не застосовано (перевірку cur == ttn вище вже пройдено) — не мовчимо
+        set_epicentr_state(conn, iid, "manual", epicentr_error=f"ТТН не застосована після {TTN_MAX_TRIES} спроб")
+        conn.commit()
+        _alert(f"epicentr_ttn_exhausted:{iid}", f"🟠 Епіцентр №{_num(order)}: ТТН {ttn} не застосувалась після {TTN_MAX_TRIES} спроб (запити приймаються, номера на замовленні нема) — внесіть вручну в кабінеті. "
+               "Часта причина — телефон отримувача в ТТН ≠ телефон замовлення.", cooldown_sec=24 * 3600)
         return
     tries = int(order.get("epicentr_ttn_tries") or 0) + 1
     try:

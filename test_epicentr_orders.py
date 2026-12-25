@@ -532,6 +532,19 @@ def test_ttn_async():
     go()
     FAKE.calls.clear(); go(NOW + timedelta(minutes=20))
     chk("9a: номер так і не з'явився за 15 хв → повторний PATCH", len([c for c in FAKE.calls if c[0] == "set_shipment_number"]) == 1)
+    # ліміт спроб: 5 «прийнято, не застосовано» → алерт «внесіть вручну», не тиша
+    for i in range(2, 8):
+        FAKE.calls.clear(); go(NOW + timedelta(minutes=20 * i))
+    chk("9a: після ліміту спроб — стан manual + алерт exhausted (не тиха зупинка)", row("tb")["epicentr_state"] == "manual" and any("не застосувалась після" in t for _k, t in ALERTS) and len([c for c in FAKE.calls if c[0] == "set_shipment_number"]) == 0)
+    reset(); live()
+    FAKE.orders["td"] = detail("td"); go(); forwarded("td", toysi_ttn="20400000000024")
+    FAKE.set_shipment_number = lambda oid, ttn: FAKE.calls.append(("set_shipment_number", oid, ttn))
+    ec.set_shipment_number = FAKE.set_shipment_number
+    for i in range(1, 7):
+        go(NOW + timedelta(minutes=20 * i))
+    FAKE.orders["td"]["address"]["shipment"]["number"] = "20400000000024"
+    ALERTS.clear(); go(NOW + timedelta(minutes=20 * 8))
+    chk("9a: запізніле застосування після вичерпання спроб — без хибного алерта (стан manual або ttn_set)", row("td")["epicentr_state"] in ("ttn_set", "manual") and not any("не застосувалась" in t for _k, t in ALERTS))
     FAKE.set_shipment_number = orig; ec.set_shipment_number = orig
     reset(); live()
     FAKE.set_shipment_number = orig

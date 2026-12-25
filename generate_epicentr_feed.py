@@ -38,6 +38,7 @@ from xml.sax.saxutils import escape, quoteattr
 import epicentr_attrs as ea
 import epicentr_desc_parse as dp
 import epicentr_pricing as ep
+import epicentr_text as et
 
 HERE = Path(__file__).resolve().parent
 # Словники PIM (бренди/країни/набори атрибутів/шляхи категорій) лежать у git стиснутими (epicentr_dict/*.gz — потрібні VPS);
@@ -76,6 +77,8 @@ EPICENTR_STOP_BRANDS = frozenset(b.lower() for b in (
     "Asics", "Espanza", "Logitech", "MPM", "Pro Gaming", "Siemens", "Astor", "Esperanza", "LOL", "Mystery",
     "PROFI systems", "Atlantic", "LZ", "M4 Mi", "PROFI therm", "Sony", "Aula", "PROFI therm/Eko", "AURORA",
     "PROFI therm Slims", "Puma", "PYRAMIDA",
+    # живий список 25.12.2026 (zvirka): нові стоп-бренди Епіцентру
+    "Krups", "La Pavoni", "Smeg", "Ventolux",
 ))
 
 # Заборонена країна походження (правила публікації Епіцентру: РФ, Білорусь, Іран, окуповані території). Перевірка лише
@@ -138,6 +141,22 @@ CATEGORY_NAME_RULES = (
     (re.compile(r"^(м'яка іграшка|іграшка м'яка|іграшка м'яконабивна|плюшев\w*)"), "775", "М'які іграшки"),
     (re.compile(r"пустушк|ніблер|\bсоск[аиу]\b"), None, ""),
 )
+
+
+# Дитяча зброя (код 766): до ПИСЬМОВОГО підтвердження менеджера з асортименту НЕ подаємо холодну зброю (в т.ч. сувенірну — у стопі Епіцентру):
+# «Мечі/ножі/шаблі», «Набори зі зброєю», «Арбалети і луки», «Зброя» (категорії Toysi з прапором weapon=true у epicentr_category_map.json) +
+# за назвою всередині 766. «Автомати і пістолети», «Водна зброя» (бластери, водяні) лишаються; репліки вогнепальної відсікає is_weapon_replica.
+WEAPON_HOLD_TOYSI_IDS = frozenset({"99147", "99149", "99146", "98961"})
+_COLD_WEAPON_RE = re.compile(r"(?<![0-9A-Za-zА-Яа-яІіЇїЄєҐґ'])(?:меч(?:і|ів|а|ем|у)?|ніж(?:ки|ків|ик|ика)?|нож(?:а|і|ів|ем|ам)|шабл(?:я|і|ь|ю|ею)|кинджал\w*|арбалет\w*|"
+                             r"лук(?:и|ів|а|ом|у)?|сокир\w*|алебард\w*|булав\w*|кастет\w*|нунчак\w*|катан\w*|спис(?:и|ів|а|ом)?|мачете|тесак\w*)"
+                             r"(?![0-9A-Za-zА-Яа-яІіЇїЄєҐґ'])", re.I)
+
+
+def is_weapon_hold(item: dict, cat: dict) -> bool:
+    if cat.get("weapon") and str(item.get("category_id")) in WEAPON_HOLD_TOYSI_IDS:
+        return True
+    name = re.sub(r"\w+ше\s+ніж\b", " ", item.get("name") or "", flags=re.I)         # «більше ніж 20 м» — сполучник, не ніж
+    return str(cat.get("code")) == "766" and bool(_COLD_WEAPON_RE.search(name))
 
 
 def category_for(item: dict, d: "Dicts"):
@@ -290,28 +309,112 @@ def _cdata(s: str) -> str:
     return "<![CDATA[" + (s or "").replace("]]>", "]]]]><![CDATA[>") + "]]>"
 
 
-MAX_PICTURES = 8
+# Мін. розширення фото Епіцентру: xmlfayl — 600×500, сторінка «вимоги до візуального контенту» — 500×500 (рекомендовано 1280×1280); джерела
+# суперечать. Чисті фото Prom (єдине джерело без вотермарки) переважно рівно 500×500 (виміряно 25.12.2026: 107 з 139 кандидатів 500×500, жодного
+# ≥600×500), тому за замовчуванням 500×500 (ПРОВІЗОРНО, до слова менеджера/власника); EPICENTR_PHOTO_MIN=600x500 вмикає суворий режим
+# (тоді фід порожній). Орієнтація не важлива (довша сторона / коротша).
+def _parse_min(v: str):
+    m = re.fullmatch(r"\s*(\d+)\s*[xх×]\s*(\d+)\s*", v or "")
+    a, b = (int(m.group(1)), int(m.group(2))) if m else (500, 500)
+    return max(a, b), min(a, b)
+
+
+MIN_PHOTO_LONG, MIN_PHOTO_SHORT = _parse_min(os.environ.get("EPICENTR_PHOTO_MIN", "500x500"))
 
 
 def picture_urls(item: dict) -> list[str]:
-    """Фото для Епіцентру: мін. 600×500, головне — без вотермарок. Як в EVA/ALLO/Rozetka (`clean_photos`): якщо товар є в
-    Prom-знімку — ЧИСТЕ головне фото images.prom.ua (апскейл 1024) і більше нічого (одне чисте краще за кілька з вотермаркою);
-    інакше — оригінали Toysi: `enl_<id>.jpg` (500 px, нижче мінімуму) замінюємо на `<id>.jpg` (≈1200 px; виміряно 25.12.2026
-    на 50 випадкових товарах: 69 з 72 фото ≥600×500). Лише https."""
+    """Фото для Епіцентру: ГОЛОВНЕ — без вотермарок (вимога Епіцентру 25.12.2026). Беремо ЛИШЕ чисте головне фото images.prom.ua
+    (денний знімок Prom; `clean_photos`; розмір ≤ оригіналу Prom, переважно 500 px — апскейл URL його не збільшує). Сирі фото Toysi (з вотермаркою постачальника) НЕ подаємо взагалі: товар без чистого
+    фото в фід не йде (причина `no_clean_photo` — окрема черга «потребує чистого фото»)."""
     import clean_photos
     sku = str(item.get("vendor_code") or item.get("id") or "")
     clean = clean_photos.load_clean_photos().get(sku)
     if clean and clean.startswith("https://images.prom.ua"):
         return [clean_photos._upscale(clean)]
-    out = []
-    for p in item.get("pictures") or []:
-        p = (p or "").strip()
-        if not p.startswith("https://"):
-            continue
-        p = re.sub(r"/enl_(\d+\.\w+)$", r"/\1", p)
-        if p not in out:
-            out.append(p)
-    return out[:MAX_PICTURES]
+    return []
+
+
+def _image_size(data: bytes):
+    """(w, h) з початку JPEG/PNG/WEBP/GIF; None, якщо не розпізнано."""
+    import struct
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return struct.unpack(">II", data[16:24])
+    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 10:
+        return struct.unpack("<HH", data[6:10])
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
+        if data[12:16] == b"VP8X":
+            return (int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1)
+        if data[12:16] == b"VP8 " and len(data) >= 30:
+            return struct.unpack("<HH", data[26:30])[0] & 0x3FFF, struct.unpack("<HH", data[26:30])[1] & 0x3FFF
+        return None
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            m = data[i + 1]
+            if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7:
+                i += 2
+                continue
+            if m == 0xFF:
+                i += 1
+                continue
+            seg = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if m in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                h, w = struct.unpack(">HH", data[i + 5:i + 9])
+                return w, h
+            i += 2 + seg
+    return None
+
+
+def photo_size_ok_dims(w: int, h: int) -> bool:
+    return max(w, h) >= MIN_PHOTO_LONG and min(w, h) >= MIN_PHOTO_SHORT
+
+
+PHOTO_CACHE_FILE = HERE / "epicentr_photo_size_cache.json"
+
+
+def make_photo_checker(cache_file: Path = PHOTO_CACHE_FILE, workers: int = 12, timeout: float = 15.0):
+    """checker(urls) -> {url: True|False|None}: True = розмір ≥ 600×500, False = менший, None = не вдалося перевірити (мережа/формат) — такі НЕ відсіюємо
+    (збій перевірки ≠ погане фото), але лічимо у звіті. Результат кешується у файл (розмір фото за URL стабільний)."""
+    import concurrent.futures as cf
+    import requests
+    try:
+        cache = json.loads(cache_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+
+    def one(url):
+        try:
+            r = requests.get(url, headers={"Range": "bytes=0-262143", "User-Agent": "Mozilla/5.0"}, timeout=timeout, stream=True)
+            if r.status_code not in (200, 206):
+                return None
+            data = r.raw.read(262144, decode_content=True)
+            r.close()
+        except Exception:
+            return None
+        finally:
+            try:
+                r.close()
+            except Exception:
+                pass
+        sz = _image_size(data)
+        return None if not sz else [int(sz[0]), int(sz[1])]
+
+    def check(urls):
+        todo = [u for u in dict.fromkeys(urls) if u not in cache]
+        if todo:
+            with cf.ThreadPoolExecutor(max_workers=workers) as ex:
+                for u, sz in zip(todo, ex.map(one, todo)):
+                    if sz:
+                        cache[u] = sz
+            try:
+                _write_atomic(cache_file, json.dumps(cache, ensure_ascii=False))
+            except OSError:
+                pass
+        return {u: (photo_size_ok_dims(*cache[u]) if u in cache else None) for u in urls}
+    return check
 
 
 def _dim_params(item: dict) -> tuple[float, float, float] | None:
@@ -333,16 +436,11 @@ def _dim_params(item: dict) -> tuple[float, float, float] | None:
     return None
 
 
-def build_description(name: str, desc_html: str, specs: dict, lang: str) -> str:
-    """HTML опису для <description>: основний текст (<p>) + короткий перелік характеристик (<ul><li>)."""
-    txt = dp.free_text(desc_html)
-    paras = [p.strip() for p in txt.split("\n") if p.strip()]
-    html = "".join(f"<p>{escape(p)}</p>" for p in paras) or f"<p>{escape(name)}</p>"
-    labels = {"ua": {"material": "Матеріал", "color": "Колір", "equipment": "Комплектація", "pack": "Упаковка"},
-              "ru": {"material": "Материал", "color": "Цвет", "equipment": "Комплектация", "pack": "Упаковка"}}[lang]
-    lis = "".join(f"<li><b>{escape(lab)}:</b> {escape(specs[k])}</li>" for k, lab in labels.items() if specs.get(k))
-    if lis:
-        html += f"<ul>{lis}</ul>"
+def build_description(name: str, desc_html: str, specs: dict, lang: str, fallback_name: str = "") -> str:
+    """HTML опису для <description>: лише текстові абзаци <p> (правила Епіцентру 25.12.2026: ≤1000 символів тексту, без «!»/контактів/оплати/доставки,
+    назва ≤1 раз, БЕЗ переліку характеристик — він дублював би атрибути). Порожній після очистки -> одна назва. specs/lang лишені для сумісності."""
+    paras = et.clean_description_text(dp.free_text(desc_html), name)
+    html = "".join(f"<p>{escape(p)}</p>" for p in paras) or f"<p>{escape(fallback_name or name)}</p>"
     return html[:DESC_MAX]
 
 
@@ -462,7 +560,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     from stock_policy import sellable
 
     pid = str(item.get("id") or "")
-    if not pid or len(pid) > OFFER_ID_MAX or not re.fullmatch(r"[A-Za-z0-9_\-]+", pid):
+    if not pid or len(pid) > OFFER_ID_MAX or not re.fullmatch(r"[A-Za-z0-9]+", pid):
         return "bad_offer_id", None
     if is_forbidden(item):
         return "forbidden_product", None
@@ -489,9 +587,11 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     cat, why_cat = category_for(item, d)
     if why_cat:
         return why_cat, None
+    if is_weapon_hold(item, cat):
+        return "weapon_category_pending", None
     pics = picture_urls(item)
     if not pics:
-        return "no_picture", None
+        return ("no_clean_photo" if any(str(x).startswith("https://") for x in item.get("pictures") or []) else "no_picture"), None
     try:
         cost = cost_fn(item)
     except (ValueError, TypeError):
@@ -530,6 +630,8 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "below_floor", None                                       # «конкурент −3» нижче підлоги: не викладаємо (політика, див. epicentr_pricing)
     if pr["category"] == "no_competitor" and ep.NO_COMPETITOR == "skip":
         return "no_competitor", None
+    if not et.normalize_name(item.get("name") or "", brand[1], pid, "ua"):
+        return "no_name", None
     return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
                   "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs}
 
@@ -539,8 +641,12 @@ def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
     item, ru_item, cat = rec["item"], rec["ru_item"], rec["cat"]
     code = cat["code"]
     title = d.leaf_title.get(code) or cat.get("name") or code
-    name_ua = _cut(item.get("name") or "", NAME_MAX)
-    name_ru = _cut((ru_item or {}).get("name") or "", NAME_MAX)
+    pid = str(item["id"])
+    bname = rec["brand"][1]
+    name_ua = et.normalize_name(item.get("name") or "", bname, pid, "ua")
+    name_ru = et.normalize_name((ru_item or {}).get("name") or "", bname, pid, "ru") if ru_item else ""
+    plain_ua = et.normalize_name(item.get("name") or "", bname, "", "ua")
+    plain_ru = et.normalize_name((ru_item or {}).get("name") or "", bname, "", "ru") if ru_item else ""
     L, W, H = rec["dims"]
     lines = [f'<offer id={quoteattr(str(item["id"]))} available="{"false" if hold else "true"}">',
              f'<price>{rec["price"]["price"]:.2f}</price>',
@@ -551,8 +657,8 @@ def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
         lines.append(f'<name lang="ru">{escape(name_ru)}</name>')
     lines.append(f'<name lang="ua">{escape(name_ua)}</name>')
     if ru_item and (ru_item.get("description") or name_ru):
-        lines.append(f'<description lang="ru">{_cdata(build_description(name_ru, ru_item.get("description") or "", rec["ru_specs"], "ru"))}</description>')
-    lines.append(f'<description lang="ua">{_cdata(build_description(name_ua, item.get("description") or "", rec["ua_specs"], "ua"))}</description>')
+        lines.append(f'<description lang="ru">{_cdata(build_description((ru_item or {}).get("name") or "", ru_item.get("description") or "", rec["ru_specs"], "ru", plain_ru))}</description>')
+    lines.append(f'<description lang="ua">{_cdata(build_description(item.get("name") or "", item.get("description") or "", rec["ua_specs"], "ua", plain_ua))}</description>')
     lines.append(f'<attribute_set code="{escape(code)}">{escape(title)}</attribute_set>')
     lines.append(f'<param paramcode="measure" name="Міра виміру" valuecode="{d.measure_pcs[0]}">{escape(d.measure_pcs[1])}</param>')
     lines.append('<param paramcode="ratio" name="Мінімальна кратність товару"><![CDATA[1]]></param>')
@@ -579,29 +685,59 @@ def render_update_offer(rec: dict, hold: bool = False) -> str:
     return f'<offer id={pid} available="{av}"><price>{rec["price"]["price"]:.2f}</price><availability>{st}</availability></offer>'
 
 
+def kyiv_stamp() -> str:
+    """Час генерації за Києвом (а не за поясом сервера: VPS у UTC) у форматі Епіцентру «рік-місяць-день години:хвилини»."""
+    from datetime import timedelta, timezone
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("Europe/Kyiv"))
+    except Exception:                                                        # нема tzdata (Windows без пакета) -> UTC+2 (зима)
+        now = datetime.now(timezone(timedelta(hours=2)))
+    return now.strftime("%Y-%m-%d %H:%M")
+
+
 def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: int | None = None, today=None,
-                  hold: bool = False):
+                  hold: bool = False, photo_checker=None):
     """Повертає (повний_xml, xml_автооновлення, report). catalog_*: {id: item}. Без побічних ефектів."""
     reasons: Counter = Counter()
     pcat: Counter = Counter()
     offers, upd = [], []
     n_seen = 0
+    recs, need_clean = [], []
     for pid, item in catalog_ua.items():
         n_seen += 1
         why, rec = classify(item, catalog_ru.get(pid), d, cost_fn, today)
         reasons[why] += 1
+        if why == "no_clean_photo":
+            need_clean.append(str(pid))
         if why != "ok":
             continue
+        recs.append(rec)
+        if limit and len(recs) >= limit:
+            break
+    unchecked = 0
+    if photo_checker and recs:                                               # мін. розмір фото 600×500 (кеш за URL; збій перевірки не відсіює)
+        verdict = photo_checker([r["pics"][0] for r in recs])
+        keep = []
+        for r in recs:
+            v = verdict.get(r["pics"][0])
+            if v is False:
+                reasons["ok"] -= 1
+                reasons["photo_too_small"] += 1
+                continue
+            unchecked += v is None
+            keep.append(r)
+        recs = keep
+    for rec in recs:
         offers.append(render_offer(rec, d, hold))
         upd.append(render_update_offer(rec, hold))
         pcat[rec["price"]["category"]] += 1
-        if limit and len(offers) >= limit:
-            break
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    stamp = kyiv_stamp()
     head = f'<?xml version="1.0" encoding="UTF-8"?>\n<yml_catalog date="{stamp}">\n<offers>\n'
     tail = "\n</offers>\n</yml_catalog>\n"
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
-              "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common())}
+              "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
+              "photo_unchecked": unchecked, "need_clean_photo_ids": need_clean}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 
 
@@ -623,6 +759,7 @@ def main(argv=None) -> int:
     ap.add_argument("--update-out", default="", help="скорочений фід для автооновлення ціни/наявності (за замовч. поруч з --out, *_update.xml)")
     ap.add_argument("--report", default="")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--no-photo-check", action="store_true", help="не перевіряти розмір фото (діагностика)")
     ap.add_argument("--live", action="store_true",
                     help="позиції «в наявності» з цінами. БЕЗ прапорця — усе «немає в наявності» (структурний імпорт: картки є, цін на вітрині нема; "
                          "рішення власника 25.12.2026: ціни на живу вітрину — лише після його слова)")
@@ -639,7 +776,8 @@ def main(argv=None) -> int:
     if not ua:
         print("Каталог Toysi порожній — фід не оновлюю", file=sys.stderr)
         return 3
-    xml, upd, rep = build_feed_ex(ua, ru, d, real_toysi_cost, limit=args.limit or None, hold=not args.live)
+    xml, upd, rep = build_feed_ex(ua, ru, d, real_toysi_cost, limit=args.limit or None, hold=not args.live,
+                                  photo_checker=None if args.no_photo_check else make_photo_checker())
     if rep["offers"] == 0:
         print("0 товарів у фіді — файл не пишу; причини:", rep["reasons"], file=sys.stderr)
         return 4
@@ -649,7 +787,7 @@ def main(argv=None) -> int:
     _write_atomic(upd_path, upd)
     if args.report:
         Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps(rep, ensure_ascii=False))
+    print(json.dumps({k: v for k, v in rep.items() if k != "need_clean_photo_ids"} | {"need_clean_photo": len(rep["need_clean_photo_ids"])}, ensure_ascii=False))
     return 0
 
 

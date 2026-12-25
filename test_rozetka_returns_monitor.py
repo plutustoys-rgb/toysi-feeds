@@ -55,6 +55,36 @@ chk("'other' не потрапляє в сповіщення", m.decide([case("1
 chk("вперше побачений 'returned' → мовчки", m.decide([case("9", "returned")], {}, False, now) == [])
 chk("вперше побачений 'expired' → сповіщає", [s2 for _, s2 in m.decide([case("9", "expired")], {}, False, now)] == ["expired"])
 
+# статус 16 (скасовано після відправки, живий кейс 25.12.2026): collect_cases/decide/текст
+_orig_fetch, _orig_last = m.rozetka_client.fetch_orders_by_date_range, m.fetch_last_status
+def _mk(oid, st, ttn=None): return {"id": oid, "status": st, "ttn": ttn or f"RMP-{oid}", "amount": "100.00", "created": "2026-12-07 21:29:06"}
+m.rozetka_client.fetch_orders_by_date_range = lambda a, b: [_mk(1, 16), _mk(2, 16), _mk(3, 16), _mk(4, 16), _mk(5, 16, "ABC-5"), _mk(6, 7)]
+_lasts = {"RMP-1": (50011, "returning"), "RMP-2": (40040, "waiting"), "RMP-3": (50020, "collect"), "RMP-4": None}
+m.fetch_last_status = lambda t: _lasts.get(t)
+_cs = {c["order_id"]: c for c in m.collect_cases()}
+chk("16 входить у POST_SHIP_STATUSES", 16 in m.POST_SHIP_STATUSES)
+chk("16 + returning → cancelled", _cs["1"]["stage"] == "cancelled")
+chk("16 + waiting → cancelled", _cs["2"]["stage"] == "cancelled")
+chk("16 + collect лишається collect (сильніша стадія не затирається)", _cs["3"]["stage"] == "collect")
+chk("16 + збій трекінгу → unknown (тиша)", _cs["4"]["stage"] == "unknown")
+chk("не-RMP ТТН і чужий статус 7 — поза вибіркою", set(_cs) == {"1", "2", "3", "4"})
+m.rozetka_client.fetch_orders_by_date_range, m.fetch_last_status = _orig_fetch, _orig_last
+chk("cancelled у _NOTIFY_STAGES", "cancelled" in m._NOTIFY_STAGES)
+d1 = m.decide([case("1", "cancelled")], {"1": {"stage": "returning", "notified_at": None}}, False, now)
+chk("returning→cancelled сповіщає ОДИН раз", [s2 for _, s2 in d1] == ["cancelled"])
+chk("cancelled→cancelled — тиша (без нагадувань)", m.decide([case("1", "cancelled")], {"1": {"stage": "cancelled", "notified_at": fresh}}, False, now) == [])
+chk("cancelled→collect сповіщає про забір", [s2 for _, s2 in m.decide([case("1", "collect")], {"1": {"stage": "cancelled", "notified_at": fresh}}, False, now)] == ["collect"])
+chk("baseline: cancelled мовчки (лише collect — дія)", m.decide([case("1", "cancelled")], {}, True, now) == [])
+_mc = dict(case("1", "cancelled"), prepaid=True)
+_tx = m.build_message([(_mc, "cancelled")])
+chk("текст cancelled: статус 16 + повернути кошти (передплата)", "статус 16" in _tx and "ПЕРЕДОПЛАТА: повернути кошти" in _tx)
+chk("текст cancelled БЕЗ блоку 'Як забрати'", "Як забрати" not in _tx)
+_tc = m.build_message([(dict(case("1", "cancelled"), prepaid=False), "cancelled")])
+chk("текст cancelled для НЕ передоплати: без вимоги повернути кошти", "повернути кошти" not in _tc and "статус 16" in _tc)
+for _ps in ("refused", "seller_refused", "expired"):
+    chk(f"{_ps}→cancelled НЕ дублює сповіщення", m.decide([case("1", "cancelled")], {"1": {"stage": _ps, "notified_at": fresh}}, False, now) == [])
+chk("cancelled→returned→cancelled: returning (не notify) state не пише, лишається стара 'cancelled' → тиша", m.decide([case("1", "cancelled")], {"1": {"stage": "cancelled", "notified_at": fresh}}, False, now) == [])
+
 # run(): збій Telegram НЕ губить сповіщення; 'other' не затирає state; успіх — оновлює
 tmp = Path(tempfile.mkdtemp()) / "state.json"
 m.STATE_FILE = tmp

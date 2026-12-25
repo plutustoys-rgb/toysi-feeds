@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import math
 import os
 import re
 import sys
@@ -46,6 +47,7 @@ HERE = Path(__file__).resolve().parent
 DICT_DIRS = [Path(p) for p in (os.environ.get("EPICENTR_DICT_DIR"),) if p] + [HERE / "epicentr_dict", HERE / "epicentr_market"]
 DICT_DIR = DICT_DIRS[0] if os.environ.get("EPICENTR_DICT_DIR") else HERE / "epicentr_dict"
 CATEGORY_MAP_FILE = HERE / "epicentr_category_map.json"
+ATTR_FILL_FILE = HERE / "epicentr_attr_fill.json"      # експертні значення обов'язкових атрибутів {pid: {код_атрибута: valuecode, "src": "expert"}}
 # Ціни конкурентів на Епіцентрі збирає ноутбук (краулер потребує node; щонеділі) і публікує БЕЗ собівартості у приватну-для-людей, але
 # публічну гілку `epicentr-market-data` (лише {наш_id: {min_price,...}} — це публічні ціни чужих карток). VPS тягне звідти й тримає
 # останню вдалу копію поруч із кодом (рядок «Ціни Епіцентру» у SYSTEM_MAP).
@@ -275,6 +277,8 @@ class Dicts:
         self.market: dict = load_market(dirs)
         cm = load_json(CATEGORY_MAP_FILE, {}) or {}
         self.category_map: dict = cm.get("map", {})
+        fl = load_json(ATTR_FILL_FILE, {}) or {}
+        self.fills: dict = fl if isinstance(fl, dict) else {}
         leaf = load_dict_json("leaf_paths.json", [], dirs) or []
         self.leaf_title = {str(code): path.split(" > ")[-1] for path, code, deleted in leaf}
 
@@ -502,9 +506,11 @@ def _pack(found, multi):
     return (",".join(c for c, _ in found), ", ".join(n for _, n in found)) if multi else found[0]
 
 
-def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts"):
+def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: dict | None = None, missing_out: list | None = None):
     """Повертає (список (paramcode, назва_атрибута, код_значення, текст_значення), None) або (None, 'missing_attr:<код>').
-    Лише обов'язкові несистемні характеристики select/multiselect із довідника; значення — тільки з даних постачальника."""
+    Лише обов'язкові несистемні характеристики select/multiselect із довідника; значення — з даних постачальника, а коли явного значення нема —
+    з експертного файлу `fills` ({код_атрибута: valuecode | [valuecode…]}, див. epicentr_attr_fill.json); кожен valuecode мусить бути в довіднику
+    категорії (інакше ігнорується). missing_out (список) — режим збору: замість раннього виходу додає сюди кожен незаповнений атрибут."""
     out = []
     name = item.get("name") or ""
     free = dp.free_text(item.get("description") or "")
@@ -513,7 +519,18 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts"):
             continue
         ac, title, typ = a["code"], a.get("title") or "", a.get("type")
         opts = d.attr_opts.get((code, ac))
+        if typ in ("float", "int") and not opts and fills and fills.get(ac) not in (None, "", []):     # число з експертного файлу (лише явно вказане в тексті)
+            try:
+                num = float(str(fills[ac]).replace(",", "."))
+            except ValueError:
+                num = None
+            if num is not None and 0 < num < 1e7 and math.isfinite(num):
+                out.append((ac, title, None, f"{int(num) if typ == 'int' or num == int(num) else num:g}"))
+                continue
         if not opts or typ not in ("select", "multiselect"):
+            if missing_out is not None:
+                missing_out.append(a)
+                continue
             return None, "missing_attr:" + ac
         multi = typ == "multiselect"
         t = ea.norm(title)
@@ -549,7 +566,16 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts"):
         else:                                                                   # тип/вид/тематика… — збіг із назвою, потім з описом
             found = ea.match_options(opts, name, multi) or ea.match_options(opts, free, multi)
         packed = _pack(found, multi)
+        if not packed and fills and fills.get(ac) not in (None, "", []):
+            want = fills[ac] if isinstance(fills[ac], list) else [fills[ac]]
+            by_code = {oc: ua for oc, ua, _ru in opts}
+            exp = [(w, by_code[w]) for w in dict.fromkeys(str(x) for x in want) if w in by_code]
+            if exp and (multi or len(exp) == 1):
+                packed = _pack(exp, multi)
         if not packed:
+            if missing_out is not None:
+                missing_out.append(a)
+                continue
             return None, "missing_attr:" + ac
         out.append((ac, title, packed[0], packed[1]))
     return out, None
@@ -624,7 +650,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     if weight is None:
         return "no_weight", None
 
-    attrs, miss = fill_required_attrs(cat["code"], item, ua_specs, d)
+    attrs, miss = fill_required_attrs(cat["code"], item, ua_specs, d, fills=((getattr(d, "fills", None) or {}).get(pid) or None))
     if miss:
         return miss, None
     comp = ep.competitor_usable(d.market.get(pid), today)
@@ -672,7 +698,10 @@ def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
     for pc, nm, val in (("width", "Ширина", W), ("height", "Висота", H), ("length", "Глибина", L), ("weight", "Вага", rec["weight"])):
         lines.append(f'<param paramcode="{pc}" name="{nm}"><![CDATA[{val:g}]]></param>')
     for ac, atitle, vcode, vtext in rec["attrs"]:
-        lines.append(f'<param paramcode="{escape(ac)}" name={quoteattr(atitle)} valuecode="{escape(vcode)}">{escape(vtext)}</param>')
+        if vcode is None:                                                  # числовий атрибут (float/int): без valuecode, значення в CDATA
+            lines.append(f'<param paramcode="{escape(ac)}" name={quoteattr(atitle)}><![CDATA[{vtext}]]></param>')
+        else:
+            lines.append(f'<param paramcode="{escape(ac)}" name={quoteattr(atitle)} valuecode="{escape(vcode)}">{escape(vtext)}</param>')
     bar = re.sub(r"\D", "", str(item.get("barcode") or ""))
     if bar:
         lines.append(f'<param paramcode="barcodes" name="Штрих код"><![CDATA[{bar}]]></param>')

@@ -291,6 +291,8 @@ def part_90d(session, today: datetime, out_dir: Path):
 
 KEEP_IDS_FILE = "gsc_keep_ids.json"
 LINKS_CACHE = Path(os.environ.get("GSC_LINKS_CACHE", str(HERE / "own_product_links_cache.json")))      # {toysi_id: {prom_id, url_text}}
+_SITE_PAGE_RE = re.compile(r"^https?://[^/]+/product-([1-9][0-9]{0,11})\.html$")      # НОВІ адреси сайту /product-<id>.html (id = pid збірки; запит Shopify-code 25.12.2026)
+AI_DEMAND_DAYS = 14                                                    # вікно запитів ШІ-ботів (ChatGPT-User, OAI-SearchBot) для keep_ids
 _PROM_PAGE_RE = re.compile(r"^https?://[^/]+/(?:(?:ua|ru)/)?p(\d+)-")      # старі адреси Prom: /p<id>-…, /ua/p<id>-…, /ru/p<id>-… (як RewriteRule у deploy/activate_site_apache.sh; регістрозалежно, як в Apache)
 
 
@@ -303,6 +305,19 @@ def _newest_90d_source(out_dir: Path):
             if m and (best is None or (m.group(1), rank) > best[0]):
                 best = ((m.group(1), rank), f)
     return best[1] if best else None
+
+
+def _ai_product_hits(today: datetime) -> dict:
+    """{id: запитів ChatGPT-User/OAI-SearchBot на /product-<id>.html за AI_DEMAND_DAYS діб} з access_log Apache (ai_bots_log_report.product_hits; будь-який код, і 410).
+    Нема логів (ноутбук) чи збій читання → {} і рядок у stderr: keep_ids не падає через необов'язкове джерело."""
+    try:
+        import ai_bots_log_report as ab
+        if not os.path.isdir(ab.LOGDIR):
+            return {}
+        return ab.product_hits(ab.LOGDIR, (today - timedelta(days=AI_DEMAND_DAYS)).date())
+    except Exception as e:  # noqa: BLE001 — необов'язкове джерело
+        print(f"[gsc_report] keep_ids: запити ШІ-ботів не прочитано ({type(e).__name__}: {str(e)[:120]})", file=sys.stderr)
+        return {}
 
 
 def part_keep_ids(session, today: datetime, out_dir: Path):
@@ -327,6 +342,7 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
         if pid.isdigit():
             by_prom.setdefault(pid, []).append(str(tid))
     per_prom = {}                                                     # prom_id → [impressions, clicks]
+    per_site = {}                                                     # id сайту (з /product-<id>.html) → [impressions, clicks]
     window_end = ""
     with open(src, encoding="utf-8-sig", newline="") as f:
         rd = csv.DictReader(f)
@@ -334,17 +350,19 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
             raise RuntimeError(f"{src.name}: нема колонок page/impressions (заголовок: {rd.fieldnames}) — формат джерела змінився")
         for r in rd:
             window_end = max(window_end, (r.get("end") or "").strip())
-            m = _PROM_PAGE_RE.match((r.get("page") or "").strip())
-            if not m:
+            page = (r.get("page") or "").strip()
+            m = _PROM_PAGE_RE.match(page)
+            ms = None if m else _SITE_PAGE_RE.match(page)
+            if not m and not ms:
                 continue
             try:
                 imp, clk = int(float(r.get("impressions") or 0)), int(float(r.get("clicks") or 0))
             except (ValueError, OverflowError):
                 continue
-            a = per_prom.setdefault(m.group(1), [0, 0])
+            a = (per_prom if m else per_site).setdefault((m or ms).group(1), [0, 0])
             a[0] += imp
             a[1] += clk
-    if not per_prom:
+    if not per_prom and not per_site:
         print(f"[gsc_report] keep_ids: {src.name} без жодної старої адреси Prom — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
         _alert("gsc_report_keep_ids", f"⚠️ gsc_report: {src.name} без жодної старої адреси Prom — {KEEP_IDS_FILE} не оновлено (збірка ігнорує його старше за 14 діб).")
         return out_dir / (KEEP_IDS_FILE + " (пропущено: джерело порожнє)"), 0
@@ -361,10 +379,20 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
             it["prom_ids"].append(pid)
             it["impressions"] += imp
             it["clicks"] += clk
+    for sid, (imp, clk) in per_site.items():                          # нові адреси сайту: id уже сайтовий, кеш Prom не потрібен
+        if imp <= 0:
+            continue
+        it = items.setdefault(sid, {"prom_ids": [], "impressions": 0, "clicks": 0})
+        it["impressions"] += imp
+        it["clicks"] += clk
     if not items:
         print(f"[gsc_report] keep_ids: у {src.name} жодна адреса не зіставилась з кешем (unmapped {unmapped}) — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
         _alert("gsc_report_keep_ids", f"⚠️ gsc_report: у {src.name} жодна стара адреса Prom не зіставилась з own_product_links_cache.json (unmapped {unmapped}) — {KEEP_IDS_FILE} не оновлено.")
         return out_dir / (KEEP_IDS_FILE + " (пропущено: нічого не зіставлено)"), 0
+    # ШІ-боти (ChatGPT-User/OAI-SearchBot) за 14 діб — ПІСЛЯ перевірки «GSC щось дав»: логи не маскують зламаний GSC-/Prom-конвеєр
+    for sid, n in _ai_product_hits(today).items():
+        it = items.setdefault(str(sid), {"prom_ids": [], "impressions": 0, "clicks": 0})
+        it["impressions"] += max(1, int(n))
     for it in items.values():
         it["prom_ids"].sort()
     doc = {"generated": f"{today:%Y-%m-%d}", "window_days": 90, "window_end": window_end, "source": src.name,

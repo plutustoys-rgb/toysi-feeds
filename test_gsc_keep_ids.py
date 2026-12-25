@@ -57,14 +57,16 @@ write90(d1, "2026-11-30", [
     ("https://plutustoys.com.ua/p3333-set.html", 4, 0),                                      # prom_id у двох toysi_id
     ("https://plutustoys.com.ua/p5555-nema-v-keshi.html", 7, 0),                             # unmapped
     ("https://plutustoys.com.ua/p6666-nulі.html", 0, 0),                                     # impressions=0 — не рахується
-    ("https://plutustoys.com.ua/product-12345.html", 100, 10),                               # не старі Prom-адреси
+    ("https://plutustoys.com.ua/product-12345.html", 100, 10),                               # нова адреса сайту → id 12345 (запит Shopify-code 25.12.2026)
+    ("https://plutustoys.com.ua/product-rt-77.html", 50, 5),                                  # нечисловий id (rt-/kv-) — ігнорується
     ("https://plutustoys.com.ua/g777-category.html", 100, 10),
     ("https://plutustoys.com.ua/", 100, 10),
 ])
 p, n = g.part_keep_ids(None, NOW, d1)
 doc = json.loads(p.read_text(encoding="utf-8"))
 chk("береться найновіший 90d-файл (source), generated = дата запуску, window_days 90", doc["source"] == "gsc_90d_query_page_2026-11-30.csv" and doc["generated"] == "2026-12-07" and doc["window_days"] == 90)
-chk("items: 4 toysi_id (100, 200, 300, 301), ключі за зростанням як рядки", list(doc["items"]) == ["100", "200", "300", "301"] and n == 4)
+chk("items: toysi_id 100, 200, 300, 301 + id сайту 12345 (з /product-12345.html; rt-77 ні), ключі як рядки", sorted(doc["items"], key=int) == ["100", "200", "300", "301", "12345"] and n == 5)
+chk("12345: покази 100, кліки 10, prom_ids порожні", doc["items"]["12345"] == {"prom_ids": [], "impressions": 100, "clicks": 10})
 chk("суми по адресах /p і /ua/p однієї prom_id: 200 → 15 показів, 1 клік, prom_ids ['1111']", doc["items"]["200"] == {"prom_ids": ["1111"], "impressions": 15, "clicks": 1})
 chk("100 → 3 покази, 2 кліки; prom_id в двох toysi_id → обидва в items з тими самими показами", doc["items"]["100"]["impressions"] == 3 and doc["items"]["100"]["clicks"] == 2 and doc["items"]["300"] == doc["items"]["301"] == {"prom_ids": ["3333"], "impressions": 4, "clicks": 0})
 chk("prom_id без запису в кеші — не в items, лічиться в unmapped_prom_ids (1); impressions=0 не рахується ніде", doc["unmapped_prom_ids"] == 1 and "6666" not in json.dumps(doc) and "5555" not in json.dumps(doc["items"]))
@@ -87,6 +89,34 @@ try:
 except ValueError:
     raised = True
 chk("непарсовний кеш → виняток (run() позначить частину збійною й алертує), наявний файл не затирається", raised and not (d2 / "gsc_keep_ids.json").exists())
+
+# --- запити ШІ-ботів у keep_ids (Shopify-code 25.12.2026): (id, запитів) додаються до items; мінімум 1; без GSC-даних нічого не пишемо
+g.LINKS_CACHE = cache
+d_ai = tmp / "ai"
+d_ai.mkdir()
+write90(d_ai, "2026-11-30", [("https://plutustoys.com.ua/p1111-x.html", 10, 1), ("https://plutustoys.com.ua/product-777.html", 5, 0)])
+_orig_ai = g._ai_product_hits
+g._ai_product_hits = lambda today: {777: 3, 888: 0, 999: 2}
+p_ai, n_ai = g.part_keep_ids(None, NOW, d_ai)
+doc_ai = json.loads(p_ai.read_text(encoding="utf-8"))
+chk("ШІ: 777 = GSC 5 + ШІ 3 = 8 показів; 888 (0 → мінімум 1) і 999 (2) додані з clicks 0, prom_ids []", doc_ai["items"]["777"]["impressions"] == 8 and doc_ai["items"]["888"] == {"prom_ids": [], "impressions": 1, "clicks": 0} and doc_ai["items"]["999"]["impressions"] == 2 and doc_ai["items"]["200"]["impressions"] == 10 and n_ai == 4)
+d_ai2 = tmp / "ai2"
+d_ai2.mkdir()
+write90(d_ai2, "2026-11-30", [("https://plutustoys.com.ua/p5555-nema-v-keshi.html", 7, 0)])     # GSC нічого не зіставив → ШІ не маскує
+p_ai2, n_ai2 = g.part_keep_ids(None, NOW, d_ai2)
+chk("ШІ-запити НЕ маскують порожній GSC-результат: 0 рядків, файл не створено", n_ai2 == 0 and not (d_ai2 / "gsc_keep_ids.json").exists())
+g._ai_product_hits = _orig_ai
+def _boom(*a, **k):
+    raise OSError("log")
+import ai_bots_log_report as _abm
+_orig_ph, _orig_ld = _abm.product_hits, _abm.LOGDIR
+_abm.LOGDIR = str(tmp)
+_abm.product_hits = _boom
+chk("збій читання логів → {} (keep_ids не падає)", g._ai_product_hits(NOW) == {})
+_abm.product_hits, _abm.LOGDIR = _orig_ph, _orig_ld
+_abm.LOGDIR = str(tmp / "no-such-dir")
+chk("нема теки логів (ноутбук) → {}", g._ai_product_hits(NOW) == {})
+_abm.LOGDIR = _orig_ld
 
 # --- аудит #2557: джерело by_page, захист від порожнього, window_end, /ru/, регістр
 g.LINKS_CACHE = cache

@@ -110,5 +110,28 @@ chk("service: крок ai_bots після googlebot і до gsc_report", svc.ind
 d = (HERE / "daily_files_to_shared.py").read_text(encoding="utf-8")
 chk("daily_files_to_shared: ai_bots_daily_/ai_bots_summary_ у PATTERNS (передача у SEO_метрики)", '"ai_bots_daily_"' in d and '"ai_bots_summary_"' in d)
 
+# --- product_hits (запит Shopify-code 25.12.2026): запити ChatGPT-User/OAI-SearchBot на /product-<id>.html, будь-який код
+sys.path.insert(0, str(HERE))
+import ai_bots_log_report as _ab
+_ld = Path(tempfile.mkdtemp())
+_today = datetime.now()
+def _ln(path, code, ua, days_ago=1):
+    t = (_today - timedelta(days=days_ago)).strftime("%d/%b/%Y:10:00:00 +0200")
+    return f'1.2.3.4 - - [{t}] "GET {path} HTTP/1.1" {code} 100 "-" "{ua}"\n'
+_CG = "Mozilla/5.0 AppleWebKit/537.36 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)"
+_OS = "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)"
+_GB = "Mozilla/5.0 (compatible; GPTBot/1.1; +https://openai.com/gptbot)"
+(_ld / "access_log").write_text("".join([
+    _ln("/product-309003.html", 410, _CG), _ln("/product-309003.html?x=1", 410, _CG), _ln("/product-311704.html", 200, _OS),
+    _ln("/product-309003.html", 200, _GB),                      # GPTBot — не попит
+    _ln("/product-555.html", 200, _CG, days_ago=30),             # поза вікном
+    _ln("/product-rt-9.html", 200, _CG),                         # нечисловий id
+    _ln("/category-1.html", 200, _CG),
+]), encoding="utf-8")
+with gzip.open(_ld / "access_log.1.gz", "wt", encoding="utf-8") as _f:
+    _f.write(_ln("/product-311704.html", 410, _CG, 2))
+_h = _ab.product_hits(str(_ld) + os.sep, (_today - timedelta(days=14)).date())
+chk("product_hits: 309003 → 2 (410, ?query відкинуто, GPTBot не рахується), 311704 → 2 (OAI-SearchBot + .gz); решта (30 діб, rt-, category) ігнорується", _h == {309003: 2, 311704: 2})
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

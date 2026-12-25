@@ -124,6 +124,46 @@ def scan(logdir, since):
     return daily, paths, bad, files, bad_files
 
 
+AI_DEMAND_BOTS = ("ChatGPT-User", "OAI-SearchBot")     # боти, що ходять на сторінку за запитом користувача/пошуку ШІ (попит), не масовий краулінг
+_PRODUCT_PATH = re.compile(r"^/product-([1-9][0-9]{0,11})\.html$")
+
+
+def product_hits(logdir, since, bots=AI_DEMAND_BOTS):
+    """{id товару (int): запитів} за ботів `bots` на /product-<id>.html з дати `since` (будь-який код відповіді, зокрема 410 — саме так видно знятий товар
+    із попитом; запит Shopify-code 25.12.2026). Лише читання логів Apache; IP/UA не зберігаються. Обрізаний .gz — береться прочитане."""
+    hits = Counter()
+    want = tuple(t for n, t in BOTS if n in bots)
+    for p in sorted(glob.glob(logdir + "access_log*")):
+        try:
+            f = open_log(p)
+        except OSError:
+            continue
+        try:
+            with f:
+                for line in f:
+                    low = line.lower()
+                    if "/product-" not in low or not any(t in low for t in want):
+                        continue
+                    m = LINE.match(line)
+                    if not m:
+                        continue
+                    d, mon, y, _method, path, _code, ua = m.groups()
+                    if bot_of(ua) not in bots:
+                        continue
+                    try:
+                        day = datetime(int(y), MONTHS[mon], int(d)).date()
+                    except (KeyError, ValueError):
+                        continue
+                    if day < since:
+                        continue
+                    pm = _PRODUCT_PATH.match(path.split("?")[0])
+                    if pm:
+                        hits[int(pm.group(1))] += 1
+        except (OSError, EOFError, zlib.error, gzip.BadGzipFile):
+            continue
+    return dict(hits)
+
+
 def write_csv(path, daily):
     cols = ["date", "bot", "requests"] + list(CODES) + ["5xx", "other_code"] + ["cat_" + c for c in CATS]
     with open(path, "w", encoding="utf-8-sig", newline="") as f:

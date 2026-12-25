@@ -6,7 +6,8 @@ from datetime import date
 import clean_photos
 import generate_epicentr_feed as g
 
-clean_photos._cache = {}          # герметично: без Prom-знімка (.local_secrets) — фото лише Toysi
+CLEAN_100 = "https://images.prom.ua/1_w100_h100_x.jpg"
+clean_photos._cache = {"100": CLEAN_100}      # герметично: Prom-знімок підмінено; з 25.12.2026 у фід йдуть ЛИШЕ чисті фото Prom
 
 DESC_UA = ('Іграшка тест.<br/><br/><b>Бренд:</b> Kinsmart<br/><b>Матеріал:</b> Метал<br/>'
            '<b>Вага з упаковкою:</b> 150 г<br/><b>Габарити в упаковці:</b> 16 x 8 x 7 см<br/><b>Країна виробник:</b> Китай')
@@ -52,7 +53,7 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(why, "ok")
         self.assertEqual(rec["dims"], (160.0, 80.0, 70.0))
         self.assertEqual(rec["weight"], 150.0)
-        self.assertEqual(rec["pics"], ["https://toysi.ua/p/100.jpg"])      # enl_ (500 px) -> повнорозмірне
+        self.assertEqual(rec["pics"], ["https://images.prom.ua/1_w1024_h1024_x.jpg"])   # лише ЧИСТЕ фото Prom (25.12.2026)
         self.assertEqual(rec["country"], ("chn", "Китай"))
 
     def test_reasons(self):
@@ -70,8 +71,9 @@ class TestClassify(unittest.TestCase):
             (dict(vendor="Невідомий"), "brand_not_in_epicentr"),
             (dict(category_id="999"), "category_unmapped"),
             (dict(category_id="11"), "category_low_confidence"),
-            (dict(pictures=[]), "no_picture"),
-            (dict(pictures=["http://x/1.jpg"]), "no_picture"),
+            (dict(id="200", pictures=[]), "no_picture"),
+            (dict(id="200", pictures=["http://x/1.jpg"]), "no_picture"),
+            (dict(id="200", pictures=["https://toysi.ua/p/200.jpg"]), "no_clean_photo"),     # сирі Toysi-фото з вотермаркою НЕ подаємо
             (dict(country="Росія", description=DESC_UA.replace("Китай", "Росія")), "banned_country"),
             (dict(country="Білорусь", description="x"), "banned_country"),
             (dict(country="Марс", description="x"), "country_not_in_epicentr"),
@@ -242,7 +244,11 @@ class TestFeedXml(unittest.TestCase):
     def test_limit_and_empty(self):
         d = mk_dicts()
         cat = {str(i): mk_item(id=str(i)) for i in range(5)}
-        _, rep = g.build_feed(cat, {}, d, COST, limit=2, today=date(2026, 12, 14))
+        clean_photos._cache = {str(i): CLEAN_100 for i in range(5)}
+        try:
+            _, rep = g.build_feed(cat, {}, d, COST, limit=2, today=date(2026, 12, 14))
+        finally:
+            clean_photos._cache = {"100": CLEAN_100}
         self.assertEqual(rep["offers"], 2)
         xml, rep = g.build_feed({}, {}, d, COST)
         self.assertEqual(rep["offers"], 0)
@@ -265,8 +271,8 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(g._cdata("a]]>b"), "<![CDATA[a]]]]><![CDATA[>b]]>")
 
     def test_picture_urls(self):
-        it = {"pictures": ["https://toysi.ua/p/enl_5.jpg", "https://toysi.ua/p/5.jpg", "http://x/y.jpg", "", None]}
-        self.assertEqual(g.picture_urls(it), ["https://toysi.ua/p/5.jpg"])
+        it = {"id": "5", "pictures": ["https://toysi.ua/p/enl_5.jpg", "https://toysi.ua/p/5.jpg", "http://x/y.jpg", "", None]}
+        self.assertEqual(g.picture_urls(it), [])                              # без чистого фото Prom — нічого
 
 
 class TestCategoryRulesAndGates(unittest.TestCase):
@@ -330,7 +336,7 @@ class TestHoldAndUpdate(unittest.TestCase):
             self.assertEqual(g.picture_urls({"id": "100", "pictures": ["https://toysi.ua/p/100.jpg"]}),
                              ["https://images.prom.ua/1_w1024_h1024_x.jpg"])
         finally:
-            clean_photos._cache = {}
+            clean_photos._cache = {"100": CLEAN_100}
 
 
 
@@ -426,6 +432,87 @@ class TestAuditFixes(unittest.TestCase):
         xml = g.render_offer(rec, d)
         ET.fromstring("<r>" + xml + "</r>")                    # валідний XML
 
+
+
+
+class TestTextPhotoWeapon(unittest.TestCase):
+    def test_name_rules(self):
+        import epicentr_text as et
+        n = et.normalize_name("НАБІР ПІСОЧНИЙ, 6 ПРЕДМЕТІВ (ЧЕРВОНИЙ) Акція!", "ТехноК", "261974")
+        self.assertEqual(n, "Набір пісочний ТехноК 6 предметів Червоний (261974)")
+        self.assertEqual(et.normalize_name("Килимок 60 x 60 x 5см", "Tigres", "1"), "Килимок Tigres 60х60х5 см (1)")
+        self.assertEqual(et.normalize_name("", "X", "1"), "")                   # порожня назва -> classify відсіє як no_name
+        long = et.normalize_name("слово " * 60, "Бренд", "12345", "ua")
+        self.assertLessEqual(len(long), 150)
+        self.assertTrue(long.endswith("(12345)"))
+        self.assertNotIn("www", et.normalize_name("Іграшка www.toy.ua сайт", "", "1"))
+
+    def test_empty_name_rejected(self):
+        d = mk_dicts()
+        why, _ = g.classify(mk_item(name="Акція!"), RU.get("100"), d, COST, date(2026, 12, 20))
+        self.assertEqual(why, "no_name")
+
+    def test_description_rules(self):
+        import epicentr_text as et
+        txt = "Чудова іграшка! Доставка по Україні Новою поштою. Дзвоніть +380 50 123 45 67. Для дітей від 3 років www.shop.ua"
+        paras = et.clean_description_text(txt, "Іграшка")
+        joined = " ".join(paras)
+        self.assertNotIn("!", joined)
+        self.assertNotIn("оставк", joined)
+        self.assertNotIn("380", joined)
+        self.assertNotIn("shop.ua", joined)
+        long = "Речення номер один про іграшку. " * 120
+        out = et.clean_description_text(long, "x")
+        self.assertLessEqual(sum(len(p) for p in out), 1000)
+        self.assertTrue(all(p.endswith(".") for p in out))                    # обрізано по межі речення
+
+    def test_description_has_no_spec_list(self):
+        h = g.build_description("Іграшка", DESC_UA, {"material": "Пластик", "color": "Червоний"}, "ua")
+        self.assertNotIn("<ul>", h)
+        self.assertTrue(h.startswith("<p>"))
+
+    def test_image_size_parsers(self):
+        import struct
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + struct.pack(">II", 800, 600) + b"x" * 10
+        self.assertEqual(g._image_size(png), (800, 600))
+        jpg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", 500, 700) + b"\x03" + b"\x00" * 12
+        self.assertEqual(g._image_size(jpg), (700, 500))
+        self.assertTrue(g.photo_size_ok_dims(600, 500))
+        self.assertTrue(g.photo_size_ok_dims(500, 600))
+        self.assertFalse(g.photo_size_ok_dims(594, 500))
+        self.assertFalse(g.photo_size_ok_dims(1000, 400))
+
+    def test_photo_checker_filters_small_keeps_unknown(self):
+        d = mk_dicts()
+        d.market = {}
+        cat = {"100": {**mk_item(), "id": "100"}, "101": mk_item(id="101")}
+        clean_photos._cache = {"100": CLEAN_100, "101": "https://images.prom.ua/2_w100_h100_x.jpg"}
+        try:
+            checker = lambda urls: {u: (False if "1_w" in u else None) for u in urls}
+            _x, _u, rep = g.build_feed_ex(cat, {}, d, COST, today=date(2026, 12, 20), photo_checker=checker)
+            self.assertEqual(rep["offers"], 1)
+            self.assertEqual(rep["reasons"].get("photo_too_small"), 1)
+            self.assertEqual(rep["photo_unchecked"], 1)
+        finally:
+            clean_photos._cache = {"100": CLEAN_100}
+
+    def test_weapon_hold(self):
+        d = mk_dicts()
+        d.category_map["99147"] = {"name": "Мечі, ножі та шаблі", "code": "766", "conf": "high", "weapon": True}
+        d.category_map["51"] = {"name": "Автомати і пістолети", "code": "766", "conf": "high", "weapon": True}
+        d.attr_sets["766"] = {"title": "Дитяча зброя", "attrs": []}
+        self.assertEqual(g.classify(mk_item(category_id="99147"), RU.get("100"), d, COST, date(2026, 12, 20))[0], "weapon_category_pending")
+        self.assertEqual(g.is_weapon_hold(mk_item(category_id="51", name="Меч лицаря"), d.category_map["51"]), True)    # за назвою в 766
+        self.assertEqual(g.is_weapon_hold(mk_item(category_id="51", name="Бластер на поролонових патронах"), d.category_map["51"]), False)
+        self.assertEqual(g.is_weapon_hold(mk_item(category_id="10", name="Меч"), {"code": "782", "weapon": False}), False)
+
+    def test_new_stop_brands(self):
+        for b in ("Krups", "La Pavoni", "Smeg", "Ventolux", "LOL", "JVTOY", "Lepin"):
+            self.assertTrue(g.is_stop_brand(b), b)
+
+    def test_offer_id_alnum_only(self):
+        d = mk_dicts()
+        self.assertEqual(g.classify(mk_item(id="12_3"), RU.get("100"), d, COST, date(2026, 12, 20))[0], "bad_offer_id")
 
 
 if __name__ == "__main__":

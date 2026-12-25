@@ -36,7 +36,10 @@ BASE_DIR = Path(__file__).parent
 STATE_FILE = BASE_DIR / ".local_secrets" / "rozetka_returns_state.json"
 TRACK_URL = "https://rz-delivery-octopus.rozetka.ua/api/track/status-group"
 LOOKBACK_DAYS = 60
-POST_SHIP_STATUSES = {11, 12, 19}       # не забрано / відмова / повернення (ROZETKA_CANCELLED_STATUSES їх свідомо не має)
+POST_SHIP_STATUSES = {11, 12, 16, 19}   # не забрано / відмова / скасовано після відправки / повернення (ROZETKA_CANCELLED_STATUSES їх свідомо не має)
+# 16 — живий кейс 914732068 (25.12.2026): GET /orders/{id} status=16, status_group=3, ТТН RMP-…, кабінет «Скасовано» + банер
+# «повернути кошти», RZ-трекінг 50011 «Повернення помістили в контейнер». До цього 16 не було ніде → жодного сповіщення.
+CANCELLED_AFTER_SHIP = 16
 PICKUP_ADDRESS = "м. Київ, вул. Алматинська, 4"
 _NO_TELEGRAM = os.environ.get("AUDIT_NO_TELEGRAM") == "1"
 
@@ -52,7 +55,7 @@ _STAGE_BY_STATUS = {
     60040: "returned", 60030: "delivered", 60025: "delivered",
     10080: "lost",
 }
-_NOTIFY_STAGES = {"refused", "seller_refused", "expired", "collect", "returned", "lost"}
+_NOTIFY_STAGES = {"refused", "seller_refused", "expired", "collect", "returned", "lost", "cancelled"}
 REMIND_AFTER_HOURS = 24      # «collect» лежить у точці днями — нагадуємо раз на добу, поки не заберуть
 
 
@@ -86,11 +89,17 @@ def collect_cases() -> list:
         if o.get("status") not in POST_SHIP_STATUSES or not ttn.startswith("RMP-"):
             continue
         last = fetch_last_status(ttn)
+        stage = stage_of(last[0]) if last else "unknown"
+        # Скасовано в Rozetka ПІСЛЯ відправки (16): сама по собі стадія трекінгу (waiting/returning/other) не сповіщає,
+        # а повернення коштів покупцю — ДІЯ ВЖЕ (не чекати «collect»). Сильніші стадії (refused/expired/collect/returned/lost)
+        # лишаються як є; збій трекінгу (unknown) — тиша, як і для решти.
+        if o.get("status") == CANCELLED_AFTER_SHIP and stage in ("waiting", "returning", "other"):
+            stage = "cancelled"
         cases.append({
             "order_id": str(o["id"]), "ttn": ttn, "amount": o.get("amount"), "created": (o.get("created") or "")[:10],
             "rz_status": o.get("status"),
             "status_id": last[0] if last else None, "status_name": last[1] if last else None,
-            "stage": stage_of(last[0]) if last else "unknown",
+            "stage": stage,
         })
     return cases
 
@@ -132,6 +141,7 @@ def decide(cases: list, state: dict, baseline: bool, now: datetime = None) -> li
 
 
 _TEXT = {
+    "cancelled": "СКАСОВАНО в Rozetka після відправки (статус 16) — посилка їде назад; покупцю треба повернути кошти",
     "refused": "покупець відмовився від отримання",
     "seller_refused": "запит на повернення (відмова ВІДПРАВНИКА) — перевірити в кабінеті Rozetka Delivery",
     "expired": "вийшов термін зберігання в точці — посилка поїде назад",
@@ -187,7 +197,7 @@ def run() -> int:
         return 1
     todo = decide(cases, state, baseline)
     for c, stage in todo:
-        c["prepaid"] = _prepaid(c["order_id"]) if stage in ("refused", "seller_refused", "expired", "collect", "lost") else False
+        c["prepaid"] = _prepaid(c["order_id"]) if stage in ("refused", "seller_refused", "expired", "collect", "lost", "cancelled") else False
     print(f"[RzReturns] випадків: {len(cases)}; до сповіщення: {len(todo)}" + ("; базова лінія" if baseline else ""))
     for c in cases:
         print(f"  №{c['order_id']} {c['ttn']} rz={c['rz_status']} стадія={c['stage']} ({c['status_name']})")

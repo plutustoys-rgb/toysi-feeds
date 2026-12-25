@@ -314,7 +314,10 @@ def _ai_product_hits(today: datetime) -> dict:
         import ai_bots_log_report as ab
         if not os.path.isdir(ab.LOGDIR):
             return {}
-        return ab.product_hits(ab.LOGDIR, (today - timedelta(days=AI_DEMAND_DAYS)).date())
+        hits = ab.product_hits(ab.LOGDIR, (today - timedelta(days=AI_DEMAND_DAYS)).date())
+        if not hits:
+            print(f"[gsc_report] keep_ids: запитів ChatGPT-User/OAI-SearchBot на /product-<id>.html за {AI_DEMAND_DAYS} діб не знайдено (логи {ab.LOGDIR}) — перевірити, що логи читаються", file=sys.stderr)
+        return hits
     except Exception as e:  # noqa: BLE001 — необов'язкове джерело
         print(f"[gsc_report] keep_ids: запити ШІ-ботів не прочитано ({type(e).__name__}: {str(e)[:120]})", file=sys.stderr)
         return {}
@@ -379,6 +382,10 @@ def part_keep_ids(session, today: datetime, out_dir: Path):
             it["prom_ids"].append(pid)
             it["impressions"] += imp
             it["clicks"] += clk
+    if per_prom and not items:                                        # стара адреса Prom була, а жодна не зіставилась (кеш порожній/зіпсований) — як і раніше: алерт, файл не затираємо (аудит #3009)
+        print(f"[gsc_report] keep_ids: у {src.name} жодна стара адреса Prom не зіставилась з кешем (unmapped {unmapped}) — наявний {KEEP_IDS_FILE} не затирається", file=sys.stderr)
+        _alert("gsc_report_keep_ids", f"⚠️ gsc_report: у {src.name} жодна стара адреса Prom не зіставилась з own_product_links_cache.json (unmapped {unmapped}) — {KEEP_IDS_FILE} не оновлено.")
+        return out_dir / (KEEP_IDS_FILE + " (пропущено: нічого не зіставлено)"), 0
     for sid, (imp, clk) in per_site.items():                          # нові адреси сайту: id уже сайтовий, кеш Prom не потрібен
         if imp <= 0:
             continue

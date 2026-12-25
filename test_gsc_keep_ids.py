@@ -106,6 +106,14 @@ write90(d_ai2, "2026-11-30", [("https://plutustoys.com.ua/p5555-nema-v-keshi.htm
 p_ai2, n_ai2 = g.part_keep_ids(None, NOW, d_ai2)
 chk("ШІ-запити НЕ маскують порожній GSC-результат: 0 рядків, файл не створено", n_ai2 == 0 and not (d_ai2 / "gsc_keep_ids.json").exists())
 g._ai_product_hits = _orig_ai
+d_ai3 = tmp / "ai3"
+d_ai3.mkdir()
+(d_ai3 / "gsc_keep_ids.json").write_text(json.dumps({"items": {"1": {"impressions": 4}}}), encoding="utf-8")
+write90(d_ai3, "2026-11-30", [("https://plutustoys.com.ua/p5555-nema-v-keshi.html", 7, 0), ("https://plutustoys.com.ua/product-777.html", 5, 0)])
+alerts_ai = []
+g._alert = lambda key, text: alerts_ai.append(key)
+p_ai3, n_ai3 = g.part_keep_ids(None, NOW, d_ai3)
+chk("аудит #3009: стара адреса Prom є, жодна не зіставилась, а нова адреса сайту є → як раніше: 0, наявний файл НЕ затертий, алерт gsc_report_keep_ids", n_ai3 == 0 and json.loads((d_ai3 / "gsc_keep_ids.json").read_text(encoding="utf-8")) == {"items": {"1": {"impressions": 4}}} and "gsc_report_keep_ids" in alerts_ai)
 def _boom(*a, **k):
     raise OSError("log")
 import ai_bots_log_report as _abm

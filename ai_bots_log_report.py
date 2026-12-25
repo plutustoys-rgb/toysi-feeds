@@ -135,6 +135,8 @@ def product_hits(logdir, since, bots=AI_DEMAND_BOTS):
     want = tuple(t for n, t in BOTS if n in bots)
     for p in sorted(glob.glob(logdir + "access_log*")):
         try:
+            if datetime.fromtimestamp(os.path.getmtime(p)).date() < since:
+                continue                                      # файл востаннє писали до початку вікна — усі його рядки старші
             f = open_log(p)
         except OSError:
             continue

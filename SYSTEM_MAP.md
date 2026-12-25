@@ -584,7 +584,7 @@
     "novapay-statement", "daily-report", "deadline-reminder", "service-watchdog",
     "promo-margin-guard", "site-order-api", "site-rebuild", "stock-snapshot", "orders-db-backup", "rt-supplier-export", "kv-supplier-export", "kv-order-runner", "site-chat-watch", "indexnow-ping", "rt-order-runner", "site-price-history", "site-sale-plan", "site-chat-bot", "site-cert-watch", "gmc-status-report",
     "system-map-driftcheck", "link-cache-validator", "np-warehouse-sync",
-    "bank-check", "vps-code-sync", "toysi-top", "demand-featured-auto", "restart-if-changed", "eva-cabinet-keepalive", "eva-full-import", "prom-cabinet-keepalive", "prom-convergence-monitor", "prom-catalog-history"
+    "bank-check", "vps-code-sync", "toysi-top", "demand-featured-auto", "restart-if-changed", "eva-cabinet-keepalive", "eva-full-import", "prom-cabinet-keepalive", "prom-convergence-monitor", "prom-catalog-history", "feed-price-sync"
   ],
   "gh_workflows": ["update-feeds.yml"]
 }

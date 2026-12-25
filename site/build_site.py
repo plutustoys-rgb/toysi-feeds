@@ -3742,8 +3742,10 @@ _SYMPATHY_DESC_RE = re.compile(r"with\s+sympathy|співчутт|condolence", r
 
 
 def _is_sympathy_card(p):
-    """SEO 25.12: листівки співчуття — не подарунок і не вітрина свята; частина карток («Листівка 167х118 мм, набір 10 шт», 291023) має слово лише в описі, тож дивимось і в нього (лише категорія «День Народження»)."""
-    return (p.get("category") or "").strip().lower() == "день народження" and bool(_SYMPATHY_DESC_RE.search(p.get("desc") or ""))
+    """SEO 25.12: листівки співчуття — не подарунок і не вітрина свята; частина карток («Листівка 167х118 мм, набір 10 шт», 291023) має слово лише в тексті картки (site/product_texts.json, _PRODUCT_TEXTS), а опис постачальника p["desc"] його не містить — дивимось в обидва (лише категорія «День Народження»)."""
+    if (p.get("category") or "").strip().lower() != "день народження":
+        return False
+    return bool(_SYMPATHY_DESC_RE.search((p.get("desc") or "") + "\n" + (_PRODUCT_TEXTS.get(str(p.get("id"))) or "")))
 
 
 def home_pick(prods, pmin=None, pmax=None, min_contrib=None, extra_excluded_cats=frozenset(), allow_cats=frozenset(), name_re=None, bad_words=(), bad_cat_re=None, bad_name_re=None, alt_cat_re=None, water_ok=False, count=None, per_cat=None):

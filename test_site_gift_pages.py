@@ -401,10 +401,15 @@ _ok4 = [P("Листівка \"З днем народження\" набір 10 �
         P("Боксерські бинти 3м чорні", 302, "Спортивні аксесуари"), P("Медбол 1 кг (медичний мʼяч для йоги)", 298, "Тренажери та масажери")]
 chk("не подарунок: бандаж, листівки співчуття, захисні маски, гігієнічні серветки, пластир не проходять _gift_ok", not any(bs._gift_ok(p_) for p_ in _ng4))
 chk("лишається подарунком: листівка «З днем народження», ігровий медичний набір, боксерські бинти, медбол", all(bs._gift_ok(p_) for p_ in _ok4))
-# листівка співчуття без слова в назві (291023): «WITH SYMPATHY» лише в описі — _gift_ok і home_pick її не беруть; звичайна листівка з описом про квітку лишається
-_sy = P("Листівка 167х118 мм, набір 10 шт", 284, "День Народження", desc="На фото листівка з рожевою квіткою й табличкою «WITH SYMPATHY»")
-_bd = P("Листівка 167х118 мм, набір 10 шт", 284, "День Народження", desc="На фото листівка з рожевою квіткою й написом «Happy Birthday»")
-chk("листівка співчуття лише в описі: не _gift_ok і не home_pick; з «Happy Birthday» — _gift_ok", not bs._gift_ok(_sy) and bs._gift_ok(_bd) and _sy not in bs.home_pick([_sy], pmin=150, pmax=700, min_contrib=0) and _bd in bs.home_pick([_bd], pmin=150, pmax=700, min_contrib=0))
+# листівка співчуття без слова в назві (291023): у реальній збірці p["desc"] — опис постачальника («Бренд: FIESTA…»), а «WITH SYMPATHY» лише в тексті картки site/product_texts.json (_PRODUCT_TEXTS) — _gift_ok і home_pick її не беруть; звичайна листівка лишається
+bs._load_product_texts()
+_real = {"id": "291023", "name": "Листівка 167х118 мм, набір 10 шт", "category": "День Народження", "price": 284, "contribution": 60, "stock": 5, "photo": IMG, "old_price": None, "desc": "<b>Бренд:</b> FIESTA<br/><b>Країна виробник:</b> Україна"}
+_sy = P("Листівка 167х118 мм, набір 10 шт", 284, "День Народження", desc="<b>Бренд:</b> FIESTA")
+_bd = P("Листівка 167х118 мм, набір 10 шт", 284, "День Народження", desc="<b>Бренд:</b> FIESTA")
+bs._PRODUCT_TEXTS[_sy["id"]] = "На фото листівка з рожевою квіткою й табличкою «WITH SYMPATHY»."
+bs._PRODUCT_TEXTS[_bd["id"]] = "На фото листівка з рожевою квіткою й написом «Happy Birthday»."
+chk("листівка співчуття лише в тексті картки: не _gift_ok і не home_pick; з «Happy Birthday» — _gift_ok", not bs._gift_ok(_sy) and bs._gift_ok(_bd) and _sy not in bs.home_pick([_sy], pmin=150, pmax=700, min_contrib=0) and _bd in bs.home_pick([_bd], pmin=150, pmax=700, min_contrib=0))
+chk("реальна 291023 (опис постачальника без слова, текст картки з «WITH SYMPATHY»): не _gift_ok, не home_pick", "WITH SYMPATHY" in (bs._PRODUCT_TEXTS.get("291023") or "") and not bs._gift_ok(_real) and _real not in bs.home_pick([_real], pmin=150, pmax=700, min_contrib=0))
 
 # ── CSS (власник 19.11): вступ/FAQ добірок на всю ширину контенту; посилання в сірому тексті не зливаються з описом ──
 _css = (HERE / "site" / "assets" / "styles.css").read_text(encoding="utf-8")

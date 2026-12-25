@@ -1,0 +1,657 @@
+"""Генератор XML-фіду для імпорту товарів у кабінет Епіцентру (маркетплейс).
+
+РІШЕННЯ ВЛАСНИКА 14.12.2026: «для Епіцентру повністю все своє, жодного порівняння з іншими майданчиками; ціна = мінімальна
+ціна конкурента НА ЕПІЦЕНТРІ − 3 ₴; кількість товарів не обмежена; тарифи шукай сам»; «роби повний фід, пробні не треба,
+роби одразу правильно». Усе ціноутворення — epicentr_pricing.py (окрема логіка, Prom/Rozetka/сайт НЕ читаються).
+
+ФОРМАТ — довідка Епіцентру «Як імпортувати товари з характеристиками за допомогою XML-файлу» (xmlfayl, збережена в
+технічні_вимоги_маркетплейсів/_першоджерела_2026-12-07/epicentr_supportm): <yml_catalog date><offers><offer id available>
+price, availability, category[@code], picture (через «, »), name/description lang=ua|ru (опис у CDATA, теги p/br/b/ul/li),
+attribute_set[@code], param[@paramcode,@valuecode] (select/multiselect — коди значень з API; числові — у CDATA: розміри в ММ,
+вага в ГРАМАХ). Код листової категорії PIM == код набору атрибутів (перевірено 14.12 на 119 зіставлених листках).
+
+ЩО РОБИТЬ: беремо каталог Toysi (укр. і рос. фіди — рос. назви/описи окремі, 92 %/95 % відмінні), відсікаємо несумісне
+(заборонені/стоп-бренди Епіцентру, заборонені країни, без фото, категорія не зіставлена), будуємо обов'язкові поля
+(бренд і країна — коди зі словників PIM; габарити/вага — з параметрів і блоку характеристик опису Toysi), рахуємо ціну.
+Товар, якому бракує ОБОВ'ЯЗКОВОГО поля, у фід НЕ йде (не смітимо чернетками): причина лишається у звіті для дозбору.
+
+ДАНІ СЛОВНИКІВ (не в git, оновлюються з API Епіцентру): EPICENTR_DICT_DIR (за замовч. epicentr_market/):
+pim_options.json {country, measure, brand: [[code, ua, ru]]}, attr_sets.json, epicentr_market_price.json.
+Тариф комісій і зіставлення категорій — у git (epicentr_commissions.json, epicentr_category_map.json).
+
+Запуск:  python generate_epicentr_feed.py [--out feeds/epicentr_feed.xml] [--report epicentr_feed_report.json] [--limit N]
+Нічого нікуди не публікує й не імпортує (імпорт у кабінеті робить власник).
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import re
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
+
+import epicentr_attrs as ea
+import epicentr_desc_parse as dp
+import epicentr_pricing as ep
+
+HERE = Path(__file__).resolve().parent
+# Словники PIM (бренди/країни/набори атрибутів/шляхи категорій) лежать у git стиснутими (epicentr_dict/*.gz — потрібні VPS);
+# на ноутбуці ті самі файли без стиснення — в epicentr_market/ (там же ціни ринку). EPICENTR_DICT_DIR — перший у пошуку.
+DICT_DIRS = [Path(p) for p in (os.environ.get("EPICENTR_DICT_DIR"),) if p] + [HERE / "epicentr_dict", HERE / "epicentr_market"]
+DICT_DIR = DICT_DIRS[0] if os.environ.get("EPICENTR_DICT_DIR") else HERE / "epicentr_dict"
+CATEGORY_MAP_FILE = HERE / "epicentr_category_map.json"
+# Ціни конкурентів на Епіцентрі збирає ноутбук (краулер потребує node; щонеділі) і публікує БЕЗ собівартості у приватну-для-людей, але
+# публічну гілку `epicentr-market-data` (лише {наш_id: {min_price,...}} — це публічні ціни чужих карток). VPS тягне звідти й тримає
+# останню вдалу копію поруч із кодом (рядок «Ціни Епіцентру» у SYSTEM_MAP).
+MARKET_URL = os.environ.get("EPICENTR_MARKET_URL",
+                            "https://raw.githubusercontent.com/plutustoys-rgb/toysi-feeds/epicentr-market-data/epicentr_market_price.json")
+MARKET_CACHE = HERE / "epicentr_market_price.cache.json"
+DEFAULT_OUT = HERE / "feeds" / "epicentr_feed.xml"
+
+NAME_MAX = 150                      # довідка: назва ≤ 150 символів
+DESC_MAX = 12160                    # довідка: опис ≤ 12160 символів
+OFFER_ID_MAX = 64
+MIN_SUPPLIER_PRICE = 20             # як у Prom/Rozetka/EVA (competitor_pricing.MIN_SUPPLIER_PRICE)
+MIN_CONFIDENCE = os.environ.get("EPICENTR_MIN_CATEGORY_CONF", "medium")   # high|medium|low
+_CONF_RANK = {"high": 3, "medium": 2, "low": 1}
+
+# Стоп-бренди Епіцентру (їхній файл stop_brands.csv, збережений 07.12.2026): маркетплейс з ними НЕ співпрацює.
+# Звідти ж видно, що LEGO/LOL/Lepin заборонені — не потрапляють у фід за назвою бренду.
+EPICENTR_STOP_BRANDS = frozenset(b.lower() for b in (
+    "Aaurora", "BaByliss", "Cablexpert", "Defender", "EcoTeplo", "GAMEMAX", "Hansa", "Indesit", "JBL", "Kaiser", "Laretti",
+    "Magio", "Nexans", "Perfelli", "REAL-EL", "Samsung", "Tefal", "Valera", "WAHL", "Xiaomi", "Zanussi", "Аквасторож",
+    "Белвар", "Новый Стиль", "Термія", "Харьков", "Экотепло", "Adidas", "Beko", "Candy", "DeLonghi", "Gefest",
+    "Hewlett Packard", "Ilife", "JVTOY", "KARCHER", "Lari", "Maxwell", "New Balance", "Philips", "Redmond", "SATORI",
+    "TENDA", "Vegas", "Wärme", "Zowie", "Трио", "ЭЛНА", "Apple", "Bela", "Canyon", "Diadora", "Electrolux", "Gorenje",
+    "Hilton", "Joma", "Keybord Wreless", "LEGO", "Maxxter", "Nike", "Plantronics", "Remington", "Saturn", "Teploceramic",
+    "Whirlpool", "Zuver", "Ariete", "Bosch", "Clatronic", "Graef", "Hotpoint-Ariston", "Jordan", "Lele", "Polaris",
+    "Romsat", "Scarlet", "Trio", "Vinis", "Braun", "Cooper&Hunter", "Dream Machines", "Enders", "Grunhelm", "HP",
+    "Lenovo", "Moser", "PowerPlant", "Rowenta", "Scarlett", "Vitek", "Converse", "Dyson", "Ergo", "Huawei", "Lepin",
+    "Motul", "PRIME Technics", "Russell Hobbs", "Sharp", "Cuisinart", "ESDY", "LG", "Moulinex", "PRITECH", "Shine",
+    "Asics", "Espanza", "Logitech", "MPM", "Pro Gaming", "Siemens", "Astor", "Esperanza", "LOL", "Mystery",
+    "PROFI systems", "Atlantic", "LZ", "M4 Mi", "PROFI therm", "Sony", "Aula", "PROFI therm/Eko", "AURORA",
+    "PROFI therm Slims", "Puma", "PYRAMIDA",
+))
+
+# Заборонена країна походження (правила публікації Епіцентру: РФ, Білорусь, Іран, окуповані території). Перевірка лише
+# за структурованим значенням країни (не за вільним текстом) — той самий підхід, що в EVA-фіді.
+BANNED_COUNTRY_PATTERNS = ("рф", "росі", "россия", "russia", "білорус", "білорос", "беларус", "belarus", "іран", "iran",
+                           "кндр", "північна корея", "north korea")
+
+
+def _norm_brand(s: str) -> str:
+    return re.sub(r"[-_.\s]+", " ", (s or "").strip().lower()).strip()
+
+
+def _compact_brand(s: str) -> str:
+    return _norm_brand(s).replace(" ", "")
+
+
+_STOP_COMPACT = frozenset(_compact_brand(b) for b in EPICENTR_STOP_BRANDS)
+
+
+# Бренди, названі власником (LEGO, LOL, JVTOY, Lepin): стоп і тоді, коли вони — ПЕРШЕ слово вендора/назви («L.O.L. Surprise!», «LEGO® Duplo»,
+# «Lego Duplo») — повного збігу назви недостатньо (знахідка аудиту PR 3003).
+_OWNER_STOP_FIRST = frozenset({"lol", "lego", "lepin", "jvtoy"})
+_OWNER_STOP_IN_NAME = re.compile(r"(?<![0-9a-z])(?:lego|lepin|jvtoy|l\.?o\.?l\.?)(?![0-9a-z])", re.I)
+
+
+def _first_token(s: str) -> str:
+    t = re.sub(r"[^\w\s-]", "", (s or "").lower().replace(".", ""))
+    parts = re.split(r"[\s_-]+", t.strip())
+    return parts[0] if parts and parts[0] else ""
+
+
+def is_stop_brand(vendor: str) -> bool:
+    """Стоп-бренд Епіцентру; регістр і розділювачі (-/_/пробіл) не важливі («Dankotoys» ≡ «danko toys»);
+    LEGO/LOL/JVTOY/Lepin — також за першим словом вендора."""
+    c = _compact_brand(vendor)
+    return bool(c) and (c in _STOP_COMPACT or _first_token(vendor) in _OWNER_STOP_FIRST)
+
+
+def has_stop_brand_in_name(name: str) -> bool:
+    return bool(_OWNER_STOP_IN_NAME.search(name or ""))
+
+
+# Піротехніка (пістони/хлопавки/петарди/салюти/феєрверки/бенгальські вогні) на Епіцентр не йде (рішення власника).
+_PYRO_RE = re.compile(r"пістон|пистон|хлопавк|петард|салют|феєрверк|фейерверк|бенгальськ|бенгальск|піротехн|пиротехн", re.I)
+
+
+def is_pyrotechnics(item: dict) -> bool:
+    return bool(_PYRO_RE.search(f"{item.get('name') or ''} {item.get('category_name') or ''}"))
+
+
+def is_banned_country(country: str | None) -> bool:
+    c = (country or "").strip().lower()
+    return bool(c) and any(p in c for p in BANNED_COUNTRY_PATTERNS)
+
+
+# Категорії Toysi змішані (у «Тварини і птахи» — м'які іграшки, у «Соски і прорізувачі» — пустушки), тому зіставлення «категорія Toysi ->
+# лист PIM» уточнюємо за НАЗВОЮ. Код None = у фід не йде (для цього виду товару ще нема словника набору атрибутів Епіцентру:
+# не кладемо в хибну категорію). Правила пишемо лише для однозначних слів; список поповнюється за звітом імпорту.
+CATEGORY_NAME_RULES = (
+    (re.compile(r"^(м'яка іграшка|іграшка м'яка|іграшка м'яконабивна|плюшев\w*)"), "775", "М'які іграшки"),
+    (re.compile(r"пустушк|ніблер|\bсоск[аиу]\b"), None, ""),
+)
+
+
+def category_for(item: dict, d: "Dicts"):
+    """(запис_категорії | None, причина_відсіву | None). Спершу правила за назвою, потім мапа категорії Toysi."""
+    name = re.sub(r"\s+", " ", (item.get("name") or "").replace("’", "'").replace("ʼ", "'").replace("`", "'")).strip().lower()
+    for rx, code, title in CATEGORY_NAME_RULES:
+        if rx.search(name):
+            if code is None:
+                return None, "category_no_dictionary"
+            if code not in d.attr_sets:
+                return None, "category_no_dictionary"
+            return {"code": code, "name": title, "conf": "high", "weapon": False}, None
+    cat = d.category_map.get(str(item.get("category_id")))
+    if not cat:
+        return None, "category_unmapped"
+    if _CONF_RANK.get(cat.get("conf"), 0) < _CONF_RANK.get(MIN_CONFIDENCE, 2):
+        return None, "category_low_confidence"
+    return cat, None
+
+
+# ───────────────────────────── словники ─────────────────────────────
+
+def find_dict_file(name: str, dirs=None) -> Path | None:
+    """Перший існуючий `name` або `name.gz` у каталогах словників."""
+    for d in (dirs if dirs is not None else DICT_DIRS):
+        for cand in (Path(d) / name, Path(d) / (name + ".gz")):
+            if cand.is_file():
+                return cand
+    return None
+
+
+def read_dict_text(name: str, dirs=None) -> str | None:
+    p = find_dict_file(name, dirs)
+    if p is None:
+        return None
+    try:
+        if p.suffix == ".gz":
+            return gzip.decompress(p.read_bytes()).decode("utf-8")
+        return p.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def load_json(path, default=None):
+    """JSON з файлу (звичайного або .gz); нема/биттий -> default."""
+    try:
+        p = Path(path)
+        if p.suffix == ".gz":
+            return json.loads(gzip.decompress(p.read_bytes()).decode("utf-8"))
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def load_dict_json(name: str, default=None, dirs=None):
+    txt = read_dict_text(name, dirs)
+    if txt is None:
+        return default
+    try:
+        return json.loads(txt)
+    except ValueError:
+        return default
+
+
+def load_market(dirs=None, url: str | None = None, cache: Path | None = None) -> dict:
+    """Ціни ринку: локальний epicentr_market_price.json (ноутбук) -> інакше завантаження з MARKET_URL (VPS) з кешем останньої вдалої
+    копії. Нічого не знайдено -> {} (усі товари підуть шляхом «без конкурента»; генератор це показує в звіті)."""
+    local = load_dict_json("epicentr_market_price.json", None, dirs)
+    if isinstance(local, dict) and local:
+        return local
+    url = MARKET_URL if url is None else url
+    cache = MARKET_CACHE if cache is None else cache
+    if url:
+        try:
+            import requests
+            r = requests.get(url, timeout=60)
+            r.raise_for_status()
+            data = r.json()
+            if isinstance(data, dict) and data:
+                _write_atomic(cache, json.dumps(data, ensure_ascii=False))
+                return data
+        except Exception as e:                                       # мережа/формат: падаємо на кеш, не валимо фід
+            print(f"[epicentr] ціни ринку з {url}: {e}", file=sys.stderr)
+    cached = load_json(cache, {})
+    return cached if isinstance(cached, dict) else {}
+
+
+class Dicts:
+    """Словники PIM Епіцентру: коди брендів, країн, міри; обов'язкові атрибути наборів; ціни ринку."""
+
+    def __init__(self, dict_dirs=None):
+        dirs = [Path(x) for x in dict_dirs] if dict_dirs else DICT_DIRS
+        opts = load_dict_json("pim_options.json", {}, dirs) or {}
+        self.brand: dict[str, tuple[str, str]] = {}       # компактна нормалізована назва -> (код, показана назва)
+        for code, ua, ru in opts.get("brand", []):
+            for nm in (ua, ru):
+                if nm:
+                    self.brand.setdefault(_compact_brand(nm), (code, ua or ru))
+        self.country: dict[str, tuple[str, str]] = {}      # нижній регістр (ua/ru) -> (код, назва ua)
+        for code, ua, ru in opts.get("country", []):
+            for nm in (ua, ru):
+                if nm:
+                    self.country.setdefault(nm.strip().lower(), (code, ua or ru))
+        self.measure_pcs = ("measure_pcs", "шт.")
+        self.attr_sets: dict = {}                          # код набору -> {"title", "attrs":[{code,title,type,sys,req}]}
+        self.attr_opts: dict = {}                          # (код набору, код атрибута) -> [[код, ua, ru], ...]
+        try:
+            for line in (read_dict_text("attr_sets.jsonl", dirs) or "").splitlines():
+                rec = json.loads(line)
+                if rec.get("kind") == "sets":
+                    self.attr_sets = rec["data"]
+                elif rec.get("kind") == "opts":
+                    self.attr_opts[(rec["set"], rec["attr"])] = rec["opts"]
+        except ValueError:
+            pass
+        self.market: dict = load_market(dirs)
+        cm = load_json(CATEGORY_MAP_FILE, {}) or {}
+        self.category_map: dict = cm.get("map", {})
+        leaf = load_dict_json("leaf_paths.json", [], dirs) or []
+        self.leaf_title = {str(code): path.split(" > ")[-1] for path, code, deleted in leaf}
+
+    def ready(self) -> list[str]:
+        miss = []
+        if not self.brand:
+            miss.append("pim_options.json (brand)")
+        if not self.country:
+            miss.append("pim_options.json (country)")
+        if not self.category_map:
+            miss.append("epicentr_category_map.json")
+        if not self.attr_sets:
+            miss.append("attr_sets.jsonl (обов'язкові атрибути категорій)")
+        return miss
+
+
+# ───────────────────────────── допоміжне ─────────────────────────────
+
+def _cut(s: str, limit: int) -> str:
+    s = re.sub(r"\s+", " ", (s or "")).strip()
+    if len(s) <= limit:
+        return s
+    cut = s[:limit]
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp > limit * 0.6 else cut).rstrip(" ,.;:-")
+
+
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def _cdata(s: str) -> str:
+    return "<![CDATA[" + (s or "").replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+
+MAX_PICTURES = 8
+
+
+def picture_urls(item: dict) -> list[str]:
+    """Фото для Епіцентру: мін. 600×500, головне — без вотермарок. Як в EVA/ALLO/Rozetka (`clean_photos`): якщо товар є в
+    Prom-знімку — ЧИСТЕ головне фото images.prom.ua (апскейл 1024) і більше нічого (одне чисте краще за кілька з вотермаркою);
+    інакше — оригінали Toysi: `enl_<id>.jpg` (500 px, нижче мінімуму) замінюємо на `<id>.jpg` (≈1200 px; виміряно 25.12.2026
+    на 50 випадкових товарах: 69 з 72 фото ≥600×500). Лише https."""
+    import clean_photos
+    sku = str(item.get("vendor_code") or item.get("id") or "")
+    clean = clean_photos.load_clean_photos().get(sku)
+    if clean and clean.startswith("https://images.prom.ua"):
+        return [clean_photos._upscale(clean)]
+    out = []
+    for p in item.get("pictures") or []:
+        p = (p or "").strip()
+        if not p.startswith("https://"):
+            continue
+        p = re.sub(r"/enl_(\d+\.\w+)$", r"/\1", p)
+        if p not in out:
+            out.append(p)
+    return out[:MAX_PICTURES]
+
+
+def _dim_params(item: dict) -> tuple[float, float, float] | None:
+    """(довжина, ширина, висота) упаковки в ММ із структурованих параметрів Toysi («… в упаковці (см)»)."""
+    vals = {}
+    for k, v in item.get("params") or []:
+        kl = (k or "").lower()
+        if "в упаковці" not in kl:
+            continue
+        try:
+            x = float(str(v).replace(",", ".")) * 10.0
+        except ValueError:
+            continue
+        for key, name in (("l", "довжина"), ("w", "ширина"), ("h", "висота")):
+            if kl.startswith(name):
+                vals[key] = round(x, 1)
+    if len(vals) == 3 and all(1.0 <= v <= 3000.0 for v in vals.values()):
+        return vals["l"], vals["w"], vals["h"]
+    return None
+
+
+def build_description(name: str, desc_html: str, specs: dict, lang: str) -> str:
+    """HTML опису для <description>: основний текст (<p>) + короткий перелік характеристик (<ul><li>)."""
+    txt = dp.free_text(desc_html)
+    paras = [p.strip() for p in txt.split("\n") if p.strip()]
+    html = "".join(f"<p>{escape(p)}</p>" for p in paras) or f"<p>{escape(name)}</p>"
+    labels = {"ua": {"material": "Матеріал", "color": "Колір", "equipment": "Комплектація", "pack": "Упаковка"},
+              "ru": {"material": "Материал", "color": "Цвет", "equipment": "Комплектация", "pack": "Упаковка"}}[lang]
+    lis = "".join(f"<li><b>{escape(lab)}:</b> {escape(specs[k])}</li>" for k, lab in labels.items() if specs.get(k))
+    if lis:
+        html += f"<ul>{lis}</ul>"
+    return html[:DESC_MAX]
+
+
+# ───────────────── обов'язкові характеристики категорії (не системні) ─────────────────
+# Епіцентр вимагає в кожній категорії власні обов'язкові характеристики (вік, стать, колір, матеріал, тематика…). Заповнюємо ЛИШЕ те,
+# що прямо сказано в даних постачальника (блок характеристик опису / назва) і що ТОЧНО збігається зі значенням довідника категорії.
+# Не вгадуємо вік/стать за назвою чи фото. Не заповнили обов'язкову — товар у фід не йде (причина missing_attr:<код>).
+_COLOR_BASE = {"різнобарв'я": "різнокольоровий", "різнобарвний": "різнокольоровий", "різнокольоровий": "різнокольоровий",
+               "срібний": "срібло", "золотий": "золото", "сріблястий": "срібло", "золотистий": "золото"}
+
+
+_GENERIC_COLORS = frozenset({"різнобарв'я", "різнобарвний", "різнокольоровий"})
+
+
+def _norm_opt(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").replace("&#039;", "'").replace("’", "'").replace("ʼ", "'")).strip().lower()
+
+
+def _find_option(opts: list, wanted: str):
+    w = _norm_opt(wanted)
+    if not w:
+        return None
+    for code, ua, ru in opts:
+        if _norm_opt(ua) == w or _norm_opt(ru) == w:
+            return code, ua
+    return None
+
+
+def _age_years(item: dict, specs: dict, free: str = ""):
+    """Мінімальний вік у роках ТІЛЬКИ з прямого вказання: «Вік: 3 роки» у блоці характеристик, «від N років»/«N+» у назві або
+    «для дітей від N років» у вільному описі. Вік за видом товару не вгадуємо."""
+    cands = []
+    m = re.search(r"(?<!\d)(\d{1,2})\s*(?:рок|рік|р\b)", (specs.get("age") or "").lower())
+    if m:
+        cands.append(m.group(1))
+    name = (item.get("name") or "").lower()
+    m = re.search(r"від\s+(\d{1,2})\s*(?:\+|рок|рік|р\.|р\b)", name) or re.search(r"(?<![\d.,])(\d{1,2})\+(?!\d)", name)
+    if m:
+        cands.append(m.group(1))
+    low = (free or "").lower()
+    for m in re.finditer(r"(?:від|старш\w*(?:\s+за)?|віком\s+від)\s+(\d{1,2})(?:\s*-?\s*х)?\s*(?:рок|рік|р\b)", low):
+        if re.search(r"діт|малюк|вік|рекоменд|користувач|гравц|юних", low[max(0, m.start() - 60):m.start() + 12]):
+            cands.append(m.group(1))
+            break
+    for c in cands:
+        n = int(c)
+        if 1 <= n <= 17:
+            return n
+    return None
+
+
+def _pack(found, multi):
+    """[(код, назва), ...] -> (valuecode, текст) для <param>; multiselect — через кому."""
+    if not found:
+        return None
+    return (",".join(c for c, _ in found), ", ".join(n for _, n in found)) if multi else found[0]
+
+
+def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts"):
+    """Повертає (список (paramcode, назва_атрибута, код_значення, текст_значення), None) або (None, 'missing_attr:<код>').
+    Лише обов'язкові несистемні характеристики select/multiselect із довідника; значення — тільки з даних постачальника."""
+    out = []
+    name = item.get("name") or ""
+    free = dp.free_text(item.get("description") or "")
+    for a in (d.attr_sets.get(code) or {}).get("attrs") or []:
+        if not a.get("req") or a.get("sys"):
+            continue
+        ac, title, typ = a["code"], a.get("title") or "", a.get("type")
+        opts = d.attr_opts.get((code, ac))
+        if not opts or typ not in ("select", "multiselect"):
+            return None, "missing_attr:" + ac
+        multi = typ == "multiselect"
+        t = ea.norm(title)
+        found = None
+        if ac == "2289" or t.startswith("вік дитини"):                          # Вік дитини («від N років»)
+            n = _age_years(item, specs, free)
+            if n is not None:
+                for oc, ua, ru in opts:
+                    m = re.match(r"від\s+(\d+)\s", _norm_opt(ua) + " ")
+                    if m and int(m.group(1)) == n:
+                        found = [(oc, ua)]
+                        break
+        elif t.startswith("вікові рекомендації"):                               # «3+»
+            n = _age_years(item, specs, free)
+            if n is not None:
+                found = [(oc, ua) for oc, ua, ru in opts if _norm_opt(ua) == f"{n}+"][:1] or None
+        elif t.startswith("стать"):
+            found = ea.pick_gender(opts, name + " " + free)
+        elif t == "мова":
+            found = ea.pick_language(opts, name + " " + free)
+        elif t.startswith(("колір", "базовий колір")):
+            col = _norm_opt(specs.get("color") or "")
+            if col:
+                one = _find_option(opts, col) or (_find_option(opts, _COLOR_BASE[col]) if col in _COLOR_BASE else None)
+                found = [one] if one else ea.match_options(opts, col, multi)
+            by_name = ea.match_options(opts, name, multi)
+            if by_name and (not found or col in _GENERIC_COLORS):      # конкретний колір у назві сильніший за «різнобарв'я» з опису
+                found = by_name
+        elif t.startswith("матеріал"):
+            mat = specs.get("material") or ""
+            found = ([_find_option(opts, mat)] if _find_option(opts, mat) else None) or ea.match_options(opts, mat, multi) \
+                or ea.match_options(opts, name, multi)
+        else:                                                                   # тип/вид/тематика… — збіг із назвою, потім з описом
+            found = ea.match_options(opts, name, multi) or ea.match_options(opts, free, multi)
+        packed = _pack(found, multi)
+        if not packed:
+            return None, "missing_attr:" + ac
+        out.append((ac, title, packed[0], packed[1]))
+    return out, None
+
+
+# ───────────────────────────── головний цикл ─────────────────────────────
+
+def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) -> tuple[str, dict | None]:
+    """Повертає (причина_відсіву або 'ok', дані_для_фіду). Єдина точка рішень «чи йде товар у фід»."""
+    from forbidden_products import is_forbidden          # відкладений імпорт: тут політика «що не продаємо»
+    from stock_policy import sellable
+
+    pid = str(item.get("id") or "")
+    if not pid or len(pid) > OFFER_ID_MAX or not re.fullmatch(r"[A-Za-z0-9_\-]+", pid):
+        return "bad_offer_id", None
+    if is_forbidden(item):
+        return "forbidden_product", None
+    if not sellable(item.get("stock")):
+        return "not_sellable_stock", None
+    from generate_prom_feed import is_clearance_item
+    if is_clearance_item(item.get("name") or "", item.get("category_name") or "", str(item.get("category_id") or "")):
+        return "clearance", None                                         # уцінені одиничні позиції на Епіцентр не викладаємо (рішення 14.12)
+    from generate_google_feed import is_adult_product, is_weapon_replica
+    from trademark_filter import is_uno_trademark_blocked
+    if is_adult_product(item.get("name") or ""):
+        return "adult_18plus", None                                      # 18+ — окремий порядок (рішення власника 06.12), на маркетплейс не йде
+    if is_weapon_replica(pid, item.get("name") or ""):
+        return "weapon_replica", None
+    vendor = (item.get("vendor") or "").strip()
+    if is_uno_trademark_blocked(item.get("name") or "", vendor):
+        return "trademark_uno", None                                     # претензія Mattel: ті самі правила, що в Rozetka/Google
+    if not vendor:
+        return "no_vendor", None
+    if is_stop_brand(vendor) or has_stop_brand_in_name(item.get("name") or ""):
+        return "stop_brand", None
+    if is_pyrotechnics(item):
+        return "pyrotechnics", None
+    cat, why_cat = category_for(item, d)
+    if why_cat:
+        return why_cat, None
+    pics = picture_urls(item)
+    if not pics:
+        return "no_picture", None
+    try:
+        cost = cost_fn(item)
+    except (ValueError, TypeError):
+        return "bad_cost", None
+    if not cost or cost <= 0 or cost < MIN_SUPPLIER_PRICE:
+        return "bad_cost", None
+
+    ua_specs = dp.parse_specs(item.get("description") or "")
+    ru_specs = dp.parse_specs((ru_item or {}).get("description") or "")
+    country = (item.get("country") or ua_specs.get("country") or ru_specs.get("country") or "").strip()
+    if is_banned_country(country):
+        return "banned_country", None
+    brand = d.brand.get(_compact_brand(vendor))
+    if not brand:
+        return "brand_not_in_epicentr", None
+    c_ent = d.country.get(country.lower()) if country else None
+    if not c_ent:
+        return ("no_country" if not country else "country_not_in_epicentr"), None
+    dims = _dim_params(item) or ua_specs.get("dims_mm") or ru_specs.get("dims_mm")
+    if not dims:
+        return "no_dimensions", None
+    weight = ua_specs.get("weight_g") if ua_specs.get("weight_kind") != "nopack" else None
+    if weight is None:
+        weight = ru_specs.get("weight_g") if ru_specs.get("weight_kind") != "nopack" else None
+    if weight is None:
+        weight = ua_specs.get("weight_g") or ru_specs.get("weight_g")     # «без упаковки» — лише якщо іншої нема
+    if weight is None:
+        return "no_weight", None
+
+    attrs, miss = fill_required_attrs(cat["code"], item, ua_specs, d)
+    if miss:
+        return miss, None
+    comp = ep.competitor_usable(d.market.get(pid), today)
+    pr = ep.decide_price(cost, cat["code"], comp)
+    if pr["category"] == "floor" and ep.FLOOR_BELOW_COMPETITOR == "skip":
+        return "below_floor", None                                       # «конкурент −3» нижче підлоги: не викладаємо (політика, див. epicentr_pricing)
+    if pr["category"] == "no_competitor" and ep.NO_COMPETITOR == "skip":
+        return "no_competitor", None
+    return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
+                  "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs}
+
+
+def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
+    """hold=True — «структурний» імпорт: картка створюється, але НЕ в наявності (ціни на вітрину йдуть окремим кроком)."""
+    item, ru_item, cat = rec["item"], rec["ru_item"], rec["cat"]
+    code = cat["code"]
+    title = d.leaf_title.get(code) or cat.get("name") or code
+    name_ua = _cut(item.get("name") or "", NAME_MAX)
+    name_ru = _cut((ru_item or {}).get("name") or "", NAME_MAX)
+    L, W, H = rec["dims"]
+    lines = [f'<offer id={quoteattr(str(item["id"]))} available="{"false" if hold else "true"}">',
+             f'<price>{rec["price"]["price"]:.2f}</price>',
+             f"<availability>{'out_of_stock' if hold else 'in_stock'}</availability>",
+             f'<category code="{escape(code)}">{escape(title)}</category>',
+             f'<picture>{escape(", ".join(rec["pics"]))}</picture>']
+    if name_ru:
+        lines.append(f'<name lang="ru">{escape(name_ru)}</name>')
+    lines.append(f'<name lang="ua">{escape(name_ua)}</name>')
+    if ru_item and (ru_item.get("description") or name_ru):
+        lines.append(f'<description lang="ru">{_cdata(build_description(name_ru, ru_item.get("description") or "", rec["ru_specs"], "ru"))}</description>')
+    lines.append(f'<description lang="ua">{_cdata(build_description(name_ua, item.get("description") or "", rec["ua_specs"], "ua"))}</description>')
+    lines.append(f'<attribute_set code="{escape(code)}">{escape(title)}</attribute_set>')
+    lines.append(f'<param paramcode="measure" name="Міра виміру" valuecode="{d.measure_pcs[0]}">{escape(d.measure_pcs[1])}</param>')
+    lines.append('<param paramcode="ratio" name="Мінімальна кратність товару"><![CDATA[1]]></param>')
+    cc, cname = rec["country"]
+    lines.append(f'<param paramcode="country_of_origin" name="Країна-виробник" valuecode="{escape(cc)}">{escape(cname)}</param>')
+    bc, bname = rec["brand"]
+    lines.append(f'<param paramcode="brand" name="Бренд" valuecode="{escape(bc)}">{escape(bname)}</param>')
+    for pc, nm, val in (("width", "Ширина", W), ("height", "Висота", H), ("length", "Глибина", L), ("weight", "Вага", rec["weight"])):
+        lines.append(f'<param paramcode="{pc}" name="{nm}"><![CDATA[{val:g}]]></param>')
+    for ac, atitle, vcode, vtext in rec["attrs"]:
+        lines.append(f'<param paramcode="{escape(ac)}" name={quoteattr(atitle)} valuecode="{escape(vcode)}">{escape(vtext)}</param>')
+    bar = re.sub(r"\D", "", str(item.get("barcode") or ""))
+    if bar:
+        lines.append(f'<param paramcode="barcodes" name="Штрих код"><![CDATA[{bar}]]></param>')
+    lines.append("</offer>")
+    return _CTRL_RE.sub("", "\n".join(lines))                           # керуючі символи роблять XML невалідним -> гейт заблокував би весь фід
+
+
+def render_update_offer(rec: dict, hold: bool = False) -> str:
+    """Скорочений запис для автооновлення (avtoonovlennya): offer id (= Артикул) + available + price + availability."""
+    pid = quoteattr(str(rec["item"]["id"]))
+    av = "false" if hold else "true"
+    st = "out_of_stock" if hold else "in_stock"
+    return f'<offer id={pid} available="{av}"><price>{rec["price"]["price"]:.2f}</price><availability>{st}</availability></offer>'
+
+
+def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: int | None = None, today=None,
+                  hold: bool = False):
+    """Повертає (повний_xml, xml_автооновлення, report). catalog_*: {id: item}. Без побічних ефектів."""
+    reasons: Counter = Counter()
+    pcat: Counter = Counter()
+    offers, upd = [], []
+    n_seen = 0
+    for pid, item in catalog_ua.items():
+        n_seen += 1
+        why, rec = classify(item, catalog_ru.get(pid), d, cost_fn, today)
+        reasons[why] += 1
+        if why != "ok":
+            continue
+        offers.append(render_offer(rec, d, hold))
+        upd.append(render_update_offer(rec, hold))
+        pcat[rec["price"]["category"]] += 1
+        if limit and len(offers) >= limit:
+            break
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    head = f'<?xml version="1.0" encoding="UTF-8"?>\n<yml_catalog date="{stamp}">\n<offers>\n'
+    tail = "\n</offers>\n</yml_catalog>\n"
+    report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
+              "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common())}
+    return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
+
+
+def build_feed(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: int | None = None, today=None):
+    xml, _upd, report = build_feed_ex(catalog_ua, catalog_ru, d, cost_fn, limit, today)
+    return xml, report
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--out", default=str(DEFAULT_OUT), help="повний фід для імпорту (Товари → Імпорт)")
+    ap.add_argument("--update-out", default="", help="скорочений фід для автооновлення ціни/наявності (за замовч. поруч з --out, *_update.xml)")
+    ap.add_argument("--report", default="")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--live", action="store_true",
+                    help="позиції «в наявності» з цінами. БЕЗ прапорця — усе «немає в наявності» (структурний імпорт: картки є, цін на вітрині нема; "
+                         "рішення власника 25.12.2026: ціни на живу вітрину — лише після його слова)")
+    args = ap.parse_args(argv)
+    d = Dicts()
+    miss = d.ready()
+    if miss:
+        print("Нема словників: " + ", ".join(miss) + f" (шукаю в {', '.join(map(str, DICT_DIRS))})", file=sys.stderr)
+        return 2
+    from competitor_pricing import real_toysi_cost
+    from parser import fetch_toysi_catalog
+    ua = fetch_toysi_catalog()
+    ru = fetch_toysi_catalog(lang="rus")
+    if not ua:
+        print("Каталог Toysi порожній — фід не оновлюю", file=sys.stderr)
+        return 3
+    xml, upd, rep = build_feed_ex(ua, ru, d, real_toysi_cost, limit=args.limit or None, hold=not args.live)
+    if rep["offers"] == 0:
+        print("0 товарів у фіді — файл не пишу; причини:", rep["reasons"], file=sys.stderr)
+        return 4
+    out = Path(args.out)
+    _write_atomic(out, xml)
+    upd_path = Path(args.update_out) if args.update_out else out.with_name(out.stem + "_update" + out.suffix)
+    _write_atomic(upd_path, upd)
+    if args.report:
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(rep, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -82,6 +82,11 @@ for (y, m, d), want in (((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), (
 at(2027, 1, 1)
 chk("1.01: текст «Подарунок на день народження», без Миколая/Нового року/Різдва", "Подарунок на день народження</a>" in bs.header_season_html() and not re.search(r"mykolaia|novorichn|rizdvo", bs.header_season_html()))
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]
+bs.GIFT_BUILT[:] = [(_BD, "H", "L")]
+at(2026, 11, 1)
+chk("1.11, а сторінки Миколая не збудовано, є день народження → в шапці нічого (день народження лише до 31.10)", bs.header_season_html() == "")
+at(2027, 1, 1)
+bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]
 chk("1.01, а сторінки дня народження не збудовано → в шапці нічого (не 404)", bs.header_season_html() == "")
 
 css = (HERE / "site" / "assets" / "styles.css").read_text(encoding="utf-8")

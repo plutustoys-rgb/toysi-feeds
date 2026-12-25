@@ -1,0 +1,10 @@
+[Unit]
+Description=PlutusToys: замовлення Епіцентру — кожні 5 хв (ліміт площадки на підтвердження наявності 30 хв; dry-run, доки власник не відкрив ворота в .env)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20
+
+[Install]
+WantedBy=timers.target

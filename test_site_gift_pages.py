@@ -522,6 +522,32 @@ _ids4 = {p["id"] for _s, _h, _l, _r, its in _pl4 for p in its}
 chk(f"вікова сторінка «на 4 роки»: картка з «від 3 років» у тексті, але «Вік: 16 років» у характеристиках НЕ потрапляє ({len(_ids4)} карток), решта 14 — так",
     len(_ids4) == 14 and _funko[0]["id"] not in _ids4 and all(p["id"] in _ids4 for p in _ok_cards))
 
+# ── SEO 25.12: необов'язкові поля title / description в gift_pages.json перекривають згенеровані ──
+_t2 = {s: dict(v) for s, v in texts.items()}
+_t2["podarunok-na-3-roky"].update({"title": "Подарунок на 3 роки: ідеї та добірка |  PlutusToys", "description": "Що подарувати дитині на 3 роки:\n добірка іграшок у наявності."})
+_t2["podarunok-na-5-rokiv"].update({"description": "Д" * 400})
+_t2["podarunok-do-100-hrn"].update({"title": 123, "description": "   "})
+_tf2 = Path(tempfile.mkdtemp()) / "gift_pages.json"
+_tf2.write_text(json.dumps(_t2, ensure_ascii=False), encoding="utf-8")
+_lt2 = bs._load_gift_texts(str(_tf2))
+chk("завантажувач: title/description беруться лише як непорожні рядки, пробіли стискаються; без них ключів у записі нема",
+    _lt2["podarunok-na-3-roky"]["title"] == "Подарунок на 3 роки: ідеї та добірка | PlutusToys" and _lt2["podarunok-na-3-roky"]["description"] == "Що подарувати дитині на 3 роки: добірка іграшок у наявності."
+    and "title" not in _lt2["podarunok-do-100-hrn"] and "description" not in _lt2["podarunok-do-100-hrn"] and "title" not in _lt2["podarunok-na-1-rik"])
+_out2 = Path(tempfile.mkdtemp())
+bs.OUT = str(_out2)
+bs.write_gift_pages(prods, _lt2)
+def _meta(slug):
+    h = (_out2 / f"{slug}.html").read_text(encoding="utf-8")
+    return re.search(r"<title>(.*?)</title>", h, re.S).group(1), re.search(r'<meta name="description" content="(.*?)"', h, re.S).group(1)
+_t3, _d3 = _meta("podarunok-na-3-roky")
+chk(f"ручні поля: <title> і meta description з gift_pages.json ({_t3!r})", _t3 == "Подарунок на 3 роки: ідеї та добірка | PlutusToys" and _d3 == "Що подарувати дитині на 3 роки: добірка іграшок у наявності.")
+_t5, _d5 = _meta("podarunok-na-5-rokiv")
+chk(f"занадто довгий description обрізається до DESC_MAX ({len(_d5)})", len(_d5) <= bs.DESC_MAX + 1 and _d5.startswith("Д") and _d5 != "Д" * 400)
+_t1, _d1 = _meta("podarunok-do-100-hrn")
+chk("некоректні поля (число / пробіли) ігноруються: title і description як раніше", _t1 == "Подарунок дитині до 100 грн — ідеї та добірка | PlutusToys" and _d1.startswith("Вступ для podarunok-do-100-hrn."))
+_t0, _d0 = _meta("podarunok-na-1-rik")
+chk("без полів — як раніше (згенеровані з H1 і вступу)", _t0.endswith("— ідеї та добірка | PlutusToys") and _d0.startswith("Вступ для podarunok-na-1-rik."))
+
 if F:
     print(f"\n❌ FAIL: {len(F)}")
     sys.exit(1)

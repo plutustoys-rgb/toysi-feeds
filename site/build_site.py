@@ -5425,7 +5425,7 @@ def _gift_pick_pool(pool, rule, ny_rx, price_cap):
 
 
 def _load_gift_texts(path=None):
-    """site/gift_pages.json → {slug: {"intro": str, "faq": [(q, a), …]}}. Кривий запис пропускаємо ГОЛОСНО (сторінка без тексту не будується)."""
+    """site/gift_pages.json → {slug: {"intro": str, "faq": [(q, a), …][, "title": str][, "description": str]}} (title/description — необов'язкові ручні <title>/meta description сторінки добірки; хаб podarunky їх ігнорує). Кривий запис пропускаємо ГОЛОСНО (сторінка без тексту не будується)."""
     path = path or GIFT_TEXTS_FILE
     if not os.path.isfile(path):
         return {}
@@ -5448,7 +5448,12 @@ def _load_gift_texts(path=None):
         if not isinstance(intro, str) or not intro.strip() or len(faq) < GIFT_FAQ_MIN:
             print(f"[build] ⚠ gift_pages.json[{slug}]: потрібні рядок intro і ≥{GIFT_FAQ_MIN} пар q/a — запис пропущено", file=sys.stderr)
             continue
-        out[slug] = {"intro": intro.strip(), "faq": faq[:GIFT_FAQ_MAX]}
+        rec = {"intro": intro.strip(), "faq": faq[:GIFT_FAQ_MAX]}
+        for _k in ("title", "description"):   # SEO 25.12: необов'язкові ручні <title> і meta description (перекривають згенеровані); немає/порожнє/не рядок — як раніше
+            _v = v.get(_k)
+            if isinstance(_v, str) and _v.strip():
+                rec[_k] = re.sub(r"\s+", " ", _v).strip()
+        out[slug] = rec
     return out
 
 
@@ -5689,8 +5694,8 @@ def write_gift_pages(prods, texts=None, plan=None):
         head += _ld_script({"@context": "https://schema.org", "@type": "FAQPage",
                             "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in t["faq"]]})
         first = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", t["intro"]).strip())
-        desc = _cut(" ".join(first[:2]), DESC_MAX) or h1
-        _write(fname, page(h1, body, extra_head=head, description=desc, canonical=fname, og_image=OG_IMAGE, title_full=f"{h1} — ідеї та добірка | PlutusToys"))
+        desc = (_cut(t["description"], DESC_MAX) if t.get("description") else "") or _cut(" ".join(first[:2]), DESC_MAX) or h1
+        _write(fname, page(h1, body, extra_head=head, description=desc, canonical=fname, og_image=OG_IMAGE, title_full=t.get("title") or f"{h1} — ідеї та добірка | PlutusToys"))
         written.append((fname, "0.6", "weekly"))
     trail = [("Головна", "index.html"), ("Подарунки", None)]
     _gb = gift_nav_built()   # хаб: поза сезоном Миколая — без його сторінок (SEO 05.12)

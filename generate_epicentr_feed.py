@@ -95,9 +95,35 @@ def _compact_brand(s: str) -> str:
 _STOP_COMPACT = frozenset(_compact_brand(b) for b in EPICENTR_STOP_BRANDS)
 
 
+# Бренди, названі власником (LEGO, LOL, JVTOY, Lepin): стоп і тоді, коли вони — ПЕРШЕ слово вендора/назви («L.O.L. Surprise!», «LEGO® Duplo»,
+# «Lego Duplo») — повного збігу назви недостатньо (знахідка аудиту PR 3003).
+_OWNER_STOP_FIRST = frozenset({"lol", "lego", "lepin", "jvtoy"})
+_OWNER_STOP_IN_NAME = re.compile(r"(?<![0-9a-z])(?:lego|lepin|jvtoy|l\.?o\.?l\.?)(?![0-9a-z])", re.I)
+
+
+def _first_token(s: str) -> str:
+    t = re.sub(r"[^\w\s-]", "", (s or "").lower().replace(".", ""))
+    parts = re.split(r"[\s_-]+", t.strip())
+    return parts[0] if parts and parts[0] else ""
+
+
 def is_stop_brand(vendor: str) -> bool:
-    """Стоп-бренд Епіцентру; регістр і розділювачі (-/_/пробіл) не важливі («Dankotoys» ≡ «danko toys»)."""
-    return _compact_brand(vendor) in _STOP_COMPACT and bool(_compact_brand(vendor))
+    """Стоп-бренд Епіцентру; регістр і розділювачі (-/_/пробіл) не важливі («Dankotoys» ≡ «danko toys»);
+    LEGO/LOL/JVTOY/Lepin — також за першим словом вендора."""
+    c = _compact_brand(vendor)
+    return bool(c) and (c in _STOP_COMPACT or _first_token(vendor) in _OWNER_STOP_FIRST)
+
+
+def has_stop_brand_in_name(name: str) -> bool:
+    return bool(_OWNER_STOP_IN_NAME.search(name or ""))
+
+
+# Піротехніка (пістони/хлопавки/петарди/салюти/феєрверки/бенгальські вогні) на Епіцентр не йде (рішення власника).
+_PYRO_RE = re.compile(r"пістон|пистон|хлопавк|петард|салют|феєрверк|фейерверк|бенгальськ|бенгальск|піротехн|пиротехн", re.I)
+
+
+def is_pyrotechnics(item: dict) -> bool:
+    return bool(_PYRO_RE.search(f"{item.get('name') or ''} {item.get('category_name') or ''}"))
 
 
 def is_banned_country(country: str | None) -> bool:
@@ -255,6 +281,9 @@ def _cut(s: str, limit: int) -> str:
     cut = s[:limit]
     sp = cut.rfind(" ")
     return (cut[:sp] if sp > limit * 0.6 else cut).rstrip(" ,.;:-")
+
+
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
 def _cdata(s: str) -> str:
@@ -453,8 +482,10 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "trademark_uno", None                                     # претензія Mattel: ті самі правила, що в Rozetka/Google
     if not vendor:
         return "no_vendor", None
-    if is_stop_brand(vendor):
+    if is_stop_brand(vendor) or has_stop_brand_in_name(item.get("name") or ""):
         return "stop_brand", None
+    if is_pyrotechnics(item):
+        return "pyrotechnics", None
     cat, why_cat = category_for(item, d)
     if why_cat:
         return why_cat, None
@@ -537,7 +568,7 @@ def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
     if bar:
         lines.append(f'<param paramcode="barcodes" name="Штрих код"><![CDATA[{bar}]]></param>')
     lines.append("</offer>")
-    return "\n".join(lines)
+    return _CTRL_RE.sub("", "\n".join(lines))                           # керуючі символи роблять XML невалідним -> гейт заблокував би весь фід
 
 
 def render_update_offer(rec: dict, hold: bool = False) -> str:

@@ -160,7 +160,7 @@ except Exception as e:  # noqa: BLE001
     chk(f"Prom _build_xml: запуск на синтетиці ({type(e).__name__}: {e})", False)
 
 # ── 7. структурний запобіжник: кожен генератор вітрини зобов'язаний мати політику ──
-DIRECT = ["generate_prom_feed.py", "generate_prom_feed_top.py", "generate_eva_feed.py", "generate_rozetka_feed.py", "generate_allo_feed.py", "site/build_site.py"]
+DIRECT = ["generate_prom_feed.py", "generate_prom_feed_top.py", "generate_eva_feed.py", "generate_rozetka_feed.py", "generate_allo_feed.py", "generate_epicentr_feed.py", "site/build_site.py"]
 VIA_TOP = ["generate_google_feed.py", "generate_meta_feed.py", "generate_bing_feed.py"]       # беруть select_top_items (гейт у is_excluded_category)
 EXEMPT = {"generate_prom_redirects.py": "лише редирект-мапа, не вітрина", "generate_royaltoys_feed.py": "інший постачальник; каталог Toysi лише для дедуплікації"}
 for f in DIRECT:

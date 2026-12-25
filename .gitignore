@@ -398,3 +398,4 @@ toysi_discounts*
 
 # Моніторинг цін Епіцентру (epicentr_market_crawl.py / epicentr_market_match.py): дані проходів великі й локальні
 /epicentr_market/
+epicentr_market_price.cache.json

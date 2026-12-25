@@ -62,6 +62,11 @@ class TestClassify(unittest.TestCase):
             (dict(vendor=""), "no_vendor"),
             (dict(vendor="LEGO"), "stop_brand"),
             (dict(vendor="L.O.L"), "stop_brand"),
+            (dict(vendor="L.O.L. Surprise!"), "stop_brand"),
+            (dict(vendor="LEGO® Duplo"), "stop_brand"),
+            (dict(vendor="Trefl", name="Пазл LOL Glitter"), "stop_brand"),
+            (dict(name="Набір пістонів для дитячої зброї"), "pyrotechnics"),
+            (dict(name="Хлопавка святкова"), "pyrotechnics"),
             (dict(vendor="Невідомий"), "brand_not_in_epicentr"),
             (dict(category_id="999"), "category_unmapped"),
             (dict(category_id="11"), "category_low_confidence"),
@@ -405,6 +410,22 @@ class TestLoadMarket(unittest.TestCase):
             (Path(td) / "leaf_paths.json.gz").write_bytes(gzip.compress('[["A > B", "5", false]]'.encode("utf-8")))
             self.assertEqual(g.load_dict_json("leaf_paths.json", None, [td]), [["A > B", "5", False]])
             self.assertIsNone(g.load_dict_json("нема.json", None, [td]))
+
+
+class TestAuditFixes(unittest.TestCase):
+    def test_nonfinite_competitor_ignored(self):
+        import epicentr_pricing as ep
+        for bad in (float("nan"), float("inf"), "nan"):
+            self.assertIsNone(ep.competitor_usable({"min_price": bad, "confidence": "confirmed", "updated": "2026-12-20"}, date(2026, 12, 21)))
+        self.assertIsNone(ep.competitor_usable({"min_price": 10, "confidence": "confirmed", "updated": "2027-01-30"}, date(2026, 12, 21)))
+
+    def test_control_chars_removed_from_xml(self):
+        d = mk_dicts()
+        why, rec = g.classify(mk_item(name="Машинка\x0b\x01 Тест"), RU.get("100"), d, COST, date(2026, 12, 20))
+        self.assertEqual(why, "ok")
+        xml = g.render_offer(rec, d)
+        ET.fromstring("<r>" + xml + "</r>")                    # валідний XML
+
 
 
 if __name__ == "__main__":

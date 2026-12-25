@@ -101,7 +101,7 @@ def competitor_usable(entry: dict | None, today: date | None = None) -> float | 
         mp = float(entry.get("min_price"))
     except (TypeError, ValueError):
         return None
-    if mp <= 0:
+    if not math.isfinite(mp) or mp <= 0:
         return None
     upd = entry.get("updated")
     if upd:
@@ -109,7 +109,8 @@ def competitor_usable(entry: dict | None, today: date | None = None) -> float | 
             d = datetime.strptime(str(upd)[:10], "%Y-%m-%d").date()
         except ValueError:
             return None
-        if ((today or date.today()) - d).days > MARKET_MAX_AGE_DAYS:
+        age = ((today or date.today()) - d).days
+        if age > MARKET_MAX_AGE_DAYS or age < 0:                     # застаріла або «з майбутнього» дата -> ненадійно
             return None
     return mp
 

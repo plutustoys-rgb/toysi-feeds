@@ -464,6 +464,7 @@ def _append_kodv_ledger_entries(conn, catalog: dict) -> int:
         """SELECT * FROM orders
            WHERE forwarded_to_toysi_at IS NOT NULL
              AND kodv_logged_at IS NULL
+             AND platform != 'epicentr'      -- 25.12.2026 (аудит PR #3002, блокер): get_platform_commission не знає 'epicentr' (комісія Епіцентру 5-25 % від категорії, ставки в коді немає) → ValueError валив би весь звіт; Епіцентр у журнал вносить бухгалтер за місячним звітом кабінету
              AND (customer_name IS NULL OR customer_name != ?)
              AND (delivery_status IS NULL OR delivery_status NOT IN (?, ?, ?))""",
         (KODV_TEST_CUSTOMER_NAME, *KODV_FAILED_DELIVERY_STATUSES),

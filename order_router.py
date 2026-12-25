@@ -723,7 +723,7 @@ def _check_epicentr_not_cancelled(conn, order: dict) -> bool:
     code = str((live or {}).get("statusCode") or "").strip()
     if code in _EPICENTR_DEAD_STATUSES or (live or {}).get("cancel") is not None:
         message = (
-            f"🛑 {order['internal_order_id']} (Епіцентр №{order.get('platform_order_number') or order['order_id']}): замовлення СКАСОВАНО/ЗАКРИТО на Епіцентрі "
+            f"🟠 Епіцентр {order['internal_order_id']} (№{order.get('platform_order_number') or order['order_id']}): замовлення СКАСОВАНО/ЗАКРИТО на Епіцентрі "
             f"(statusCode={code or '?'}), поки воно чекало передачі в Toysi.\nФорвард у Toysi ЗУПИНЕНО автоматично."
         )
         print(f"[order_router] {message}", file=sys.stderr)
@@ -736,7 +736,7 @@ def _check_epicentr_not_cancelled(conn, order: dict) -> bool:
     return True
 
 
-# Статуси Епіцентру, за яких замовлення НЕ можна передавати в Toysi (OrderStatusCodeEnum swagger; довідка statusyzamovlen): скасовано / закрито / завершено / повернено.
+# Статуси Епіцентру, за яких замовлення НЕ можна передавати в Toysi (OrderStatusCodeEnum swagger; довідка statusyzamovlen): скасовано / відмова продавця / повернено (успішні closed/completed сюди НЕ входять).
 _EPICENTR_DEAD_STATUSES = {"canceled", "canceled_by_merchant", "closed_merchant_rejection", "completed_merchant_rejection", "returned", "return_requested"}
 
 

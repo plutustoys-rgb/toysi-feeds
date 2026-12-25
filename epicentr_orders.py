@@ -42,6 +42,7 @@ if hasattr(sys.stdout, "reconfigure"):
 PLATFORM = "epicentr"
 GATE_ENV = "EPICENTR_ORDERS_AUTO"
 AUTOCANCEL_ENV = "EPICENTR_AUTOCANCEL_OOS"
+PREPAID_ENV = "EPICENTR_PREPAID_AUTO"
 
 CONFIRM_TARGET_MIN = 30          # ліміт площадки (робочий час)
 CONFIRM_HARD_LIMIT_MIN = 120     # жорсткий: далі нагадування, +60 хв — скасування й блокування компанії
@@ -89,6 +90,17 @@ def live_for(order: dict) -> bool:
 
 def autocancel_enabled() -> bool:
     return os.environ.get(AUTOCANCEL_ENV, "").strip() == "1"
+
+
+def prepaid_auto_enabled() -> bool:
+    """Окрема ворота на ПЕРЕДОПЛАТУ карткою (рішення власника/бухгалтера, аудит PR #3002 V3): hold_set = кошти ЗАМОРОЖЕНІ банком, а не зараховані (зараховуються після «Завершено»). payment_confirmed=1 запускає форвард у Toysi
+    (витрата депозиту) і фіскальний чек order_status_tracker. Без EPICENTR_PREPAID_AUTO=1 передоплата Епіцентру після hold_set лише сповіщає власника й у Toysi НЕ йде."""
+    return os.environ.get(PREPAID_ENV, "").strip() == "1"
+
+
+def _scrub(text) -> str:
+    """Прибирає довгі числа (телефони/ТТН/номери) з тексту помилки API перед алертом/записом у БД (відповідь 400 може повторювати дані покупця)."""
+    return re.sub(r"\d{7,}", "…", str(text))
 
 
 def local_naive_iso(raw) -> str | None:
@@ -155,7 +167,7 @@ def prepare_order(detail: dict) -> dict:
         conv["payment_method"], conv["payment_confirmed"] = "cod", False
     elif provider in CARD_PROVIDERS:
         conv["payment_method"] = "prepaid"
-        conv["payment_confirmed"] = (pstatus == PAY_HOLD_OK)
+        conv["payment_confirmed"] = (pstatus == PAY_HOLD_OK) and prepaid_auto_enabled()
     else:
         conv["payment_method"], conv["payment_confirmed"] = "prepaid", False
         reasons.append(f"спосіб оплати {provider!r} не автоматизовано (лише pay_on_delivery і картка easypay/monobank) — вручну")
@@ -166,7 +178,27 @@ def prepare_order(detail: dict) -> dict:
     if conv.get("has_preorder_items"):
         reasons.append("є позиції «під замовлення»: автоматично не підтверджуємо")
 
-    conv["created_at"] = local_naive_iso(conv.get("created_at")) or datetime.now().isoformat(timespec="seconds")
+    # --- адреса: Toysi отримує «Місто, Відділення №N» як ВИБІР КЛІЄНТА; без номера/міста замовлення пішло б «адресною доставкою невідомо куди» (клас інциденту EVA 8-081747967) → вручну
+    shipment_city = str(((detail.get("settlement") or {}) if isinstance(detail.get("settlement"), dict) else {}).get("title") or "").strip()
+    office = detail.get("office") if isinstance(detail.get("office"), dict) else {}
+    if conv["carrier"] in ("nova_poshta", "ukrposhta") and not shipment_city:
+        reasons.append("населений пункт отримувача не отримано (немає settlement.title) — вручну")
+    if conv["carrier"] == "nova_poshta":
+        if office.get("type") not in (0, None) or not re.search(r"Відділення №\d{1,6}\b", conv.get("np_branch") or ""):
+            reasons.append("НП: немає номера звичайного відділення (поштомат/пункт/невідомо) — вручну")
+
+    # --- сума: накладений платіж і чек рахуються як Σ price×qty (order_router/cod_amount); якщо Епіцентр показує іншу суму (знижка/бонуси/невідомо) — не гадаємо
+    try:
+        _sub = float(conv.get("epicentr_subtotal"))
+        if abs(_sub - _total(conv["items"])) > 0.01:
+            reasons.append(f"сума замовлення Епіцентру ({_sub}) ≠ Σ позицій ({_total(conv['items']):.2f}) — вручну")
+    except (TypeError, ValueError):
+        reasons.append("сума замовлення (subtotal) не отримана — вручну")
+
+    _created = local_naive_iso(conv.get("created_at"))
+    if _created is None:
+        reasons.append("createdAt не розпізнано — вручну")
+    conv["created_at"] = _created or datetime.now().isoformat(timespec="seconds")
     conv["platform_order_number"] = conv.get("epicentr_order_number") or ""
     conv["manual_reason"] = "; ".join(r for r in reasons if r) or None
     conv["epicentr_state"] = "manual" if conv["manual_reason"] else "new"
@@ -195,7 +227,7 @@ def ingest(conn, now: datetime, stats: dict) -> None:
             _notify_new(order, conv)
         except Exception as e:  # noqa: BLE001 — одне погане замовлення не валить прогін (патерн poll_once)
             stats["errors"] += 1
-            _alert(f"epicentr_ingest_fail:{oid}", f"🟠 Епіцентр: замовлення {oid[:8]} НЕ збережено ({type(e).__name__}: {str(e)[:150]}) — прогін продовжено; перевірте в кабінеті, ліміт підтвердження 30 хв.", cooldown_sec=3600)
+            _alert(f"epicentr_ingest_fail:{oid}", f"🟠 Епіцентр: замовлення {oid[:8]} НЕ збережено ({type(e).__name__}: {_scrub(e)[:150]}) — прогін продовжено; перевірте в кабінеті, ліміт підтвердження 30 хв.", cooldown_sec=3600)
 
 
 def _notify_new(order: dict, conv: dict) -> None:
@@ -293,6 +325,22 @@ def _cancel_oos(conn, order: dict, shortage: str, stats: dict) -> None:
     _alert(f"epicentr_autocancel:{order['internal_order_id']}", f"🟠 Епіцентр №{_num(order)}: АВТОСКАСОВАНО зі статусу «Нове» (немає в Toysi: {shortage[:150]}) — комісії нема.", cooldown_sec=24 * 3600)
 
 
+def shortage_is_certain(order: dict, catalog: dict) -> bool:
+    """Автоскасування (незворотне) лише коли КОЖНА нестача — це код, ПРИСУТНІЙ у каталозі Toysi з відомим числовим залишком, меншим за потрібний. Код, якого в каталозі нема (інший артикул?), або залишок невідомий — не підстава скасовувати."""
+    found = False
+    for item in order.get("items") or []:
+        entry = catalog.get(str(item.get("toysi_code") or ""))
+        need = int(item.get("qty") or 1)
+        if entry is None:
+            return False
+        stock = entry.get("stock")
+        if isinstance(stock, bool) or not isinstance(stock, (int, float)):
+            return False
+        if stock < need:
+            found = True
+    return found
+
+
 def step_confirm(conn, order: dict, ctx: Ctx, stats: dict) -> None:
     """Стан 'new': підтвердити наявність (live) або лише вирішити «підтвердив би» (dry-run). Ніколи не кидає винятку назовні (ловить виклик)."""
     iid = order["internal_order_id"]
@@ -333,7 +381,10 @@ def step_confirm(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         _alert(f"epicentr_oos:{iid}", f"🟠 Епіцентр №{_num(order)}: НЕ підтверджую — немає в Toysi ({shortage[:160]}). Скасуйте в кабінеті зі статусу «Нове» (комісії нема; причина «Немає в наявності») "
                f"до {CONFIRM_HARD_LIMIT_MIN} хв, інакше Епіцентр скасує сам і заблокує компанію.", cooldown_sec=3 * 3600)
         if live_for(order) and autocancel_enabled() and age_minutes(order, ctx.now) >= AUTOCANCEL_MIN:
-            _cancel_oos(conn, order, shortage, stats)
+            if shortage_is_certain(order, catalog):
+                _cancel_oos(conn, order, shortage, stats)
+            else:
+                _alert(f"epicentr_oos_uncertain:{iid}", f"🟠 Епіцентр №{_num(order)}: автоскасування НЕ виконано — позиції немає в каталозі Toysi за цим кодом або залишок невідомий (можливо, артикул Епіцентру ≠ код Toysi); скасуйте/підтвердіть вручну.", cooldown_sec=3 * 3600)
         return
     try:
         allowed = ec.get_allowed_statuses(order["order_id"])
@@ -364,9 +415,11 @@ def step_confirm(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         stats["confirmed"] += 1
         print(f"[epicentr_orders] {iid}: наявність підтверджено ({age_minutes(order, ctx.now):.0f} хв після створення)")
     else:
-        set_epicentr_state(conn, iid, epicentr_error=f"після change_status статус = {new_code!r}")
+        # swagger: change-status відповідає 202 (можливо асинхронно): статус ще не встиг змінитись. НЕ алертимо одразу — наступний прогін перечитає живий статус і підхопить («у кабінеті вже …»);
+        # якщо так і не зміниться — сторож (15/30/60/90 хв) підніме тривогу з цим записом.
+        set_epicentr_state(conn, iid, epicentr_error=f"change_status прийнято, але статус {new_code!r} — чекаємо застосування")
         conn.commit()
-        _alert(f"epicentr_confirm_unverified:{iid}", f"🟠 Епіцентр №{_num(order)}: після «Підтверджено продавцем» статус у кабінеті {new_code!r} — перевірте вручну.")
+        print(f"[epicentr_orders] {iid}: після change_status статус {new_code!r} — перевірю наступним прогоном")
 
 
 # --------------------------------------------------------------------------- оплата / синхронізація / ТТН
@@ -382,7 +435,10 @@ def step_payment(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         return handle_return(conn, order, detail, stats)
     pstat = _shipment(detail).get("paymentStatus")
     iid = order["internal_order_id"]
-    if pstat == PAY_HOLD_OK:
+    if pstat == PAY_HOLD_OK and not prepaid_auto_enabled():
+        _alert(f"epicentr_prepaid_decision:{iid}", f"🟠 Епіцентр №{_num(order)}: передоплата карткою заморожена (hold_set), але автопередачу передоплати в Toysi вимкнено ({PREPAID_ENV}≠1) — потрібне рішення власника/бухгалтера "
+               "(гроші зараховуються лише після отримання клієнтом; фіскальний чек і витрата депозиту Toysi). Замовлення чекає.", cooldown_sec=24 * 3600)
+    elif pstat == PAY_HOLD_OK:
         if mark_payment_confirmed(conn, iid):
             conn.commit()
             stats["paid"] += 1
@@ -424,6 +480,10 @@ def step_ttn(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         return handle_return(conn, order, detail, stats)
     code = str(detail.get("statusCode") or "")
     cur = str(_shipment(detail).get("number") or "").strip()
+    _pushed = str(order.get("epicentr_ttn_pushed_at") or "")
+    if (not cur and _pushed and int(order.get("epicentr_ttn_tries") or 0) >= 1
+            and (ctx.now - datetime.fromisoformat(_pushed)).total_seconds() < 15 * 60):
+        return      # PATCH уже прийнято (202), номер ще не відобразився — чекаємо до 15 хв, не дублюємо запит
     if cur == ttn:
         set_epicentr_state(conn, iid, "ttn_set", epicentr_ttn_pushed_at=ctx.now.isoformat(timespec="seconds"), epicentr_error=None)
         conn.commit()
@@ -446,12 +506,15 @@ def step_ttn(conn, order: dict, ctx: Ctx, stats: dict) -> None:
         ec.set_shipment_number(order["order_id"], ttn)
         after = ec.get_order(order["order_id"])
         if str(_shipment(after).get("number") or "").strip() != ttn:
-            raise ec.EpicentrAPIError("після PATCH номер ТТН у замовленні не збігається")
+            # PATCH прийнято (2xx), але номер ще не видно (202 = асинхронно?): фіксуємо спробу й момент, наступні прогони перевірять (до 15 хв), потім повторять
+            set_epicentr_state(conn, iid, epicentr_ttn_tries=tries, epicentr_ttn_pushed_at=ctx.now.isoformat(timespec="seconds"), epicentr_error="ТТН відправлено, чекаємо застосування")
+            conn.commit()
+            return
     except ec.EpicentrAPIError as e:
-        set_epicentr_state(conn, iid, epicentr_ttn_tries=tries, epicentr_error=f"ТТН: {str(e)[:200]}")
+        set_epicentr_state(conn, iid, epicentr_ttn_tries=tries, epicentr_error=f"ТТН: {_scrub(e)[:200]}")
         conn.commit()
         stats["errors"] += 1
-        _alert(f"epicentr_ttn_fail:{iid}:{tries}", f"🟠 Епіцентр №{_num(order)}: ТТН {ttn} не записалась (спроба {tries}/{TTN_MAX_TRIES}): {str(e)[:200]}. "
+        _alert(f"epicentr_ttn_fail:{iid}:{tries}", f"🟠 Епіцентр №{_num(order)}: ТТН {ttn} не записалась (спроба {tries}/{TTN_MAX_TRIES}): {_scrub(e)[:200]}. "
                "Часта причина — телефон отримувача в ТТН ≠ телефон замовлення.", cooldown_sec=24 * 3600)
         return
     set_epicentr_state(conn, iid, "ttn_set", epicentr_ttn_tries=tries, epicentr_ttn_pushed_at=ctx.now.isoformat(timespec="seconds"), epicentr_error=None)

@@ -21,7 +21,7 @@ if hasattr(sys.stdout, "reconfigure"):
 os.environ["AUDIT_NO_TELEGRAM"] = "1"
 os.environ["ORDERS_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "orders.db")
 os.environ.setdefault("EPICENTR_API_TOKEN", "test-token-not-real")
-for _k in ("EPICENTR_ORDERS_AUTO", "EPICENTR_AUTOCANCEL_OOS"):
+for _k in ("EPICENTR_ORDERS_AUTO", "EPICENTR_AUTOCANCEL_OOS", "EPICENTR_PREPAID_AUTO"):
     os.environ.pop(_k, None)
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -118,7 +118,7 @@ def reset():
         setattr(ec, _n, getattr(FAKE, _n))
     ALERTS.clear(); NOTES.clear(); ROUTER_MSGS.clear()
     CATALOG_STATE["value"] = CATALOG
-    for k in ("EPICENTR_ORDERS_AUTO", "EPICENTR_AUTOCANCEL_OOS"):
+    for k in ("EPICENTR_ORDERS_AUTO", "EPICENTR_AUTOCANCEL_OOS", "EPICENTR_PREPAID_AUTO"):
         os.environ.pop(k, None)
     orders_db.init_db()
     with orders_db.get_connection() as c:
@@ -214,7 +214,33 @@ def test_prepare():
     p = eo.prepare_order(detail("u1"))
     chk("3: НП + післяплата → new, cod, без manual", p["epicentr_state"] == "new" and p["payment_method"] == "cod" and not p["manual_reason"] and p["platform_order_number"] == "1000000001")
     p = eo.prepare_order(detail("u2", provider="easypay", pay_status="hold_set"))
-    chk("3: easypay+hold_set → prepaid, оплату підтверджено", p["payment_method"] == "prepaid" and p["payment_confirmed"] is True and p["epicentr_state"] == "new")
+    chk("3: easypay+hold_set БЕЗ воріт передоплати → prepaid, оплату НЕ підтверджено (V3)", p["payment_method"] == "prepaid" and p["payment_confirmed"] is False and p["epicentr_state"] == "new")
+    os.environ["EPICENTR_PREPAID_AUTO"] = "1"
+    p = eo.prepare_order(detail("u2", provider="easypay", pay_status="hold_set"))
+    chk("3: easypay+hold_set + EPICENTR_PREPAID_AUTO=1 → оплату підтверджено", p["payment_confirmed"] is True and p["epicentr_state"] == "new")
+    os.environ.pop("EPICENTR_PREPAID_AUTO")
+    # V1: адреса
+    d = detail("a1"); d["office"] = {"type": 0, "title": "вул. Тестова 1"}
+    chk("3: V1 office без номера → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    d = detail("a2"); d.pop("settlement")
+    chk("3: V1 без settlement → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    d = detail("a3"); d["office"]["type"] = 1
+    chk("3: V1 поштомат (type=1) → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    d = detail("a4", carrier="ukrposhta"); d.pop("settlement")
+    chk("3: V1 Укрпошта без міста → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    d = detail("a5"); d.pop("office")
+    chk("3: V1 без office → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    # V2: сума
+    d = detail("s1"); d["subtotal"] = 90.0
+    chk("3: V2 subtotal ≠ Σ позицій → manual", "≠" in (eo.prepare_order(d)["manual_reason"] or "") and eo.prepare_order(d)["epicentr_state"] == "manual")
+    d = detail("s2"); d["subtotal"] = None
+    chk("3: V2 subtotal відсутній → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    d = detail("s3", qty=3, price=33.33); d["subtotal"] = 99.99
+    chk("3: V2 збіг суми (з копійками) → без manual", eo.prepare_order(d)["epicentr_state"] == "new")
+    # createdAt
+    d = detail("c0"); d["createdAt"] = "не дата"
+    chk("3: нерозпізнаний createdAt → manual", eo.prepare_order(d)["epicentr_state"] == "manual")
+    chk("3: _scrub прибирає довгі числа", "380000000001" not in eo._scrub("phone 380000000001 mismatch") and "…" in eo._scrub("phone 380000000001 mismatch"))
     p = eo.prepare_order(detail("u3", provider="monobank", pay_status="payment_waiting"))
     chk("3: monobank+payment_waiting → prepaid, НЕ підтверджено", p["payment_method"] == "prepaid" and p["payment_confirmed"] is False)
     for prov in ("invoice", "prepayment", "pay_on_pickup", "installment_abank", None):
@@ -350,7 +376,10 @@ def test_confirm_live():
     FAKE.change_status = lambda oid, status, reason=None: FAKE.calls.append(("change_status", oid, status, reason))     # сервер «проковтнув», але статус не змінився
     ec.change_status = FAKE.change_status
     go()
-    chk("6: статус після зміни не підтвердився → state лишається new + алерт", row("l9")["epicentr_state"] == "new" and any("перевірте вручну" in t for _k, t in ALERTS))
+    chk("6: 202-асинхронність: статус ще new → state new, БЕЗ хибного алерта, є примітка", row("l9")["epicentr_state"] == "new" and "чекаємо застосування" in str(row("l9")["epicentr_error"]) and not any("перевірте вручну" in t for _k, t in ALERTS))
+    FAKE.orders["l9"]["statusCode"] = "confirmed_by_merchant"      # сервер нарешті застосував
+    FAKE.calls.clear(); go()
+    chk("6: наступний прогін підхоплює застосований статус без другого запису", row("l9")["epicentr_state"] == "confirmed_by_merchant" and not FAKE.writes())
     FAKE.change_status = orig_ch; ec.change_status = orig_ch
     # власник підтвердив сам у кабінеті → підхоплюємо без запису
     reset(); live()
@@ -386,12 +415,25 @@ def test_autocancel():
         if expect:
             chk("7: причина product_not_available / ключ order.cancel_reason", cancelled[0][3]["reason_code"] == "product_not_available" and cancelled[0][3]["translationKey"] == "order.cancel_reason.product_not_available")
             chk("7: локально скасовано", row("x1")["status"] == "cancelled" and row("x1")["epicentr_state"] == "cancelled")
+    # V4: невпевнена нестача → не скасовуємо
+    for label, cat in (("код відсутній у каталозі", {"1001": {"stock": 5, "name": "x"}}), ("залишок невідомий", {"7777": {"name": "без stock"}})):
+        reset(); live(); os.environ["EPICENTR_AUTOCANCEL_OOS"] = "1"
+        CATALOG_STATE["value"] = cat
+        FAKE.orders["x2"] = detail("x2", sku="7777" if label == "код відсутній у каталозі" else "7777", age_min=90)
+        go()
+        chk(f"7: V4 {label} → НЕ скасовуємо, лише алерт", not [c for c in FAKE.calls if c[0] == "change_status" and c[2] == "canceled"] and any("автоскасування НЕ виконано" in t for _k, t in ALERTS))
     os.environ.pop("EPICENTR_AUTOCANCEL_OOS", None)
 
 
 # ---------------------------------------------------------------- 8. передоплата
 def test_prepaid():
     reset(); live()
+    FAKE.orders["pg"] = detail("pg", provider="easypay", pay_status="payment_waiting")
+    go()
+    FAKE.orders["pg"]["address"]["shipment"]["paymentStatus"] = "hold_set"
+    go()
+    chk("8: V3 без EPICENTR_PREPAID_AUTO hold_set НЕ запускає форвард, є алерт про рішення", row("pg")["payment_confirmed"] == 0 and "epicentr_pg" not in ready_ids() and any("потрібне рішення" in t for _k, t in ALERTS))
+    reset(); live(); os.environ["EPICENTR_PREPAID_AUTO"] = "1"
     FAKE.orders["p1"] = detail("p1", provider="easypay", pay_status="payment_waiting")
     go()
     chk("8: передоплата: наявність підтверджено, але у Toysi НЕ йде (оплата очікується)", row("p1")["epicentr_state"] == "confirmed_by_merchant" and "epicentr_p1" not in ready_ids())
@@ -470,6 +512,58 @@ def test_ttn():
     chk("9: «Підтверджено» недоступне → PATCH не пробуємо, помилка записана", not FAKE.writes() and row("t9")["epicentr_ttn_tries"] == 1)
 
 
+def test_ttn_async():
+    reset(); live()
+    FAKE.orders["ta"] = detail("ta"); go(); forwarded("ta", toysi_ttn="20400000000021")
+    orig = FAKE.set_shipment_number
+    FAKE.set_shipment_number = lambda oid, ttn: FAKE.calls.append(("set_shipment_number", oid, ttn))     # прийнято (2xx), але номер ще не відображається
+    ec.set_shipment_number = FAKE.set_shipment_number
+    go()
+    chk("9a: PATCH прийнято, номер не видно → без хибного алерта, спроба 1, чекаємо", row("ta")["epicentr_ttn_tries"] == 1 and row("ta")["epicentr_state"] != "ttn_set" and not any("не записалась" in t for _k, t in ALERTS))
+    FAKE.calls.clear(); go(NOW + timedelta(minutes=5))
+    chk("9a: у вікні 15 хв другого PATCH немає", not [c for c in FAKE.calls if c[0] == "set_shipment_number"])
+    FAKE.orders["ta"]["address"]["shipment"]["number"] = "20400000000021"
+    go(NOW + timedelta(minutes=6))
+    chk("9a: номер з'явився → ttn_set", row("ta")["epicentr_state"] == "ttn_set")
+    reset(); live()
+    FAKE.orders["tb"] = detail("tb"); go(); forwarded("tb", toysi_ttn="20400000000022")
+    FAKE.set_shipment_number = lambda oid, ttn: FAKE.calls.append(("set_shipment_number", oid, ttn))
+    ec.set_shipment_number = FAKE.set_shipment_number
+    go()
+    FAKE.calls.clear(); go(NOW + timedelta(minutes=20))
+    chk("9a: номер так і не з'явився за 15 хв → повторний PATCH", len([c for c in FAKE.calls if c[0] == "set_shipment_number"]) == 1)
+    FAKE.set_shipment_number = orig; ec.set_shipment_number = orig
+    reset(); live()
+    FAKE.set_shipment_number = orig
+    FAKE.orders["tc"] = detail("tc"); go(); forwarded("tc", toysi_ttn="20400000000023")
+    FAKE.ttn_error = ec.EpicentrAPIError("HTTP 400 phone 380000000001 mismatch", status=400)
+    go()
+    chk("9a: V6 телефон не потрапляє в алерт/БД", all("380000000001" not in t for _k, t in ALERTS) and "380000000001" not in str(row("tc")["epicentr_error"]))
+
+
+def test_daily_report_kodv():
+    """B1 (аудит #3002): daily_report._append_kodv_ledger_entries не падає на переданому замовленні Епіцентру й не пише його в журнал."""
+    import daily_report as dr
+    reset(); live()
+    FAKE.orders["k1"] = detail("k1"); go(); forwarded("k1")
+    with orders_db.get_connection() as c:
+        orders_db.insert_order(c, {"order_id": "pk", "platform": "prom", "payment_method": "cod", "items": [{"toysi_code": "1001", "name": "x", "qty": 1, "price": 10}]})
+        c.execute("UPDATE orders SET forwarded_to_toysi_at='2026-12-26T12:00:00', toysi_order_id='T9' WHERE internal_order_id='prom_pk'")
+    dr.KODV_LEDGER_FILE = Path(tempfile.mkdtemp()) / "kodv.jsonl"
+    dr._real_toysi_order_cost = lambda _id: 5.0
+    ok = True
+    try:
+        with orders_db.get_connection() as c:
+            n = dr._append_kodv_ledger_entries(c, {"1001": {"stock": 5, "name": "x", "category_name": "Іграшки"}})
+    except Exception as e:  # noqa: BLE001
+        ok, n = False, repr(e)
+    chk("B1: КОДВ-прохід не падає, коли є передане замовлення Епіцентру", ok)
+    with orders_db.get_connection() as c:
+        logged_ep = c.execute("SELECT kodv_logged_at FROM orders WHERE internal_order_id='epicentr_k1'").fetchone()[0]
+        logged_pr = c.execute("SELECT kodv_logged_at FROM orders WHERE internal_order_id='prom_pk'").fetchone()[0]
+    chk("B1: Prom записано, Епіцентр у журнал автоматично НЕ вноситься", logged_pr is not None and logged_ep is None)
+
+
 # ---------------------------------------------------------------- 10. скасування/повернення після передачі
 def test_after_forward():
     reset(); live()
@@ -515,7 +609,7 @@ def test_router_check():
 
 
 def main():
-    for t in (test_migration, test_forward_gate, test_prepare, test_ingest, test_dry_run, test_confirm_live, test_autocancel, test_prepaid, test_ttn, test_after_forward, test_router_check):
+    for t in (test_migration, test_forward_gate, test_prepare, test_ingest, test_dry_run, test_confirm_live, test_autocancel, test_prepaid, test_ttn, test_ttn_async, test_daily_report_kodv, test_after_forward, test_router_check):
         print(f"\n--- {t.__name__}")
         try:
             t()

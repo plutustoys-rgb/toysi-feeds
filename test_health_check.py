@@ -112,6 +112,18 @@ chk("EVA: дату в файлі не прочитано → warn, не тиша
 m3 = dict(meta); del m3["google_merchant_feed.xml"]
 chk("фід зник із feed_meta → warn", ids(hc.check_artifacts(ctx(feed_meta=lambda: m3))) == {"art:feed_missing:google_merchant_feed.xml"})
 
+# --- ринкові ціни Епіцентру ---
+from datetime import timedelta
+nowc = ctx().now
+chk("ринок Епіцентру: свіжий (3 доби) — тихо", hc.check_epicentr_market(ctx(epicentr_market_mtime=lambda: nowc - timedelta(days=3))) == [])
+r = hc.check_epicentr_market(ctx(epicentr_market_mtime=lambda: nowc - timedelta(days=10)))
+chk("ринок Епіцентру: 10 діб — warn", len(r) == 1 and r[0]["sev"] == "warn" and r[0]["id"] == "epicentr:market_stale")
+r = hc.check_epicentr_market(ctx(epicentr_market_mtime=lambda: nowc - timedelta(days=19)))
+chk("ринок Епіцентру: 19 діб — crit", len(r) == 1 and r[0]["sev"] == "crit")
+r = hc.check_epicentr_market(ctx(epicentr_market_mtime=lambda: None))
+chk("ринок Епіцентру: файла нема — warn, не тиша", ids(r) == {"epicentr:market_missing"})
+chk("Епіцентр у FEED_KEYS (фід і update)", "epicentr_feed.xml" in hc.FEED_KEYS and "epicentr_feed_update.xml" in hc.FEED_KEYS)
+
 # --- задачі ---
 tasks = [{"n": "PlutusToys_A", "s": "Ready", "r": 0}, {"n": "PlutusToys_B", "s": "Running", "r": 267009}, {"n": "PlutusToys_C", "s": "Ready", "r": 1},
          {"n": "PlutusToys_EvaCabinetKeepalive", "s": "Ready", "r": 1}, {"n": "PlutusToys_D", "s": "Disabled", "r": 267011}, {"n": "PlutusToys_E", "s": "Ready", "r": 267011}]

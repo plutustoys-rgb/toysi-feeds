@@ -309,29 +309,32 @@ def _cdata(s: str) -> str:
     return "<![CDATA[" + (s or "").replace("]]>", "]]]]><![CDATA[>") + "]]>"
 
 
-# Мін. розширення фото Епіцентру: xmlfayl — 600×500, сторінка «вимоги до візуального контенту» — 500×500 (рекомендовано 1280×1280); джерела
-# суперечать. Чисті фото Prom (єдине джерело без вотермарки) переважно рівно 500×500 (виміряно 25.12.2026: 107 з 139 кандидатів 500×500, жодного
-# ≥600×500), тому за замовчуванням 500×500 (ПРОВІЗОРНО, до слова менеджера/власника); EPICENTR_PHOTO_MIN=600x500 вмикає суворий режим
-# (тоді фід порожній). Орієнтація не важлива (довша сторона / коротша).
+# Мін. розширення фото Епіцентру: xmlfayl — 600×500, сторінка «вимоги до візуального контенту» — 500×500 (рекомендовано 1280×1280). Беремо
+# суворіше: 600×500. Фото Toysi БЕЗ префікса enl_ (повний розмір) у виміряній вибірці (25.12.2026, 240 товарів) — 96 % ≥600×500 (переважно 1060–1200 px).
+# EPICENTR_PHOTO_MIN=500x500 послаблює. Орієнтація не важлива (довша сторона / коротша).
 def _parse_min(v: str):
     m = re.fullmatch(r"\s*(\d+)\s*[xх×]\s*(\d+)\s*", v or "")
     a, b = (int(m.group(1)), int(m.group(2))) if m else (500, 500)
     return max(a, b), min(a, b)
 
 
-MIN_PHOTO_LONG, MIN_PHOTO_SHORT = _parse_min(os.environ.get("EPICENTR_PHOTO_MIN", "500x500"))
+MIN_PHOTO_LONG, MIN_PHOTO_SHORT = _parse_min(os.environ.get("EPICENTR_PHOTO_MIN", "600x500"))
+
+
+MAX_PHOTOS = 5          # Епіцентр приймає 1–10; більше за 5 не додаємо (кожне фото = ще запит перевірки розміру)
+_ENL_RE = re.compile(r"/enl_(?=[^/]+$)")
 
 
 def picture_urls(item: dict) -> list[str]:
-    """Фото для Епіцентру: ГОЛОВНЕ — без вотермарок (вимога Епіцентру 25.12.2026). Беремо ЛИШЕ чисте головне фото images.prom.ua
-    (денний знімок Prom; `clean_photos`; розмір ≤ оригіналу Prom, переважно 500 px — апскейл URL його не збільшує). Сирі фото Toysi (з вотермаркою постачальника) НЕ подаємо взагалі: товар без чистого
-    фото в фід не йде (причина `no_clean_photo` — окрема черга «потребує чистого фото»)."""
-    import clean_photos
-    sku = str(item.get("vendor_code") or item.get("id") or "")
-    clean = clean_photos.load_clean_photos().get(sku)
-    if clean and clean.startswith("https://images.prom.ua"):
-        return [clean_photos._upscale(clean)]
-    return []
+    """Фото для Епіцентру: https-фото Toysi ПОВНОГО розміру — префікс `enl_` (500×500) знімаємо: без нього Toysi віддає 600–1200 px, і це те саме
+    зображення (виміряно 25.12.2026: 60 пар «Prom-чисте» vs Toysi повне — різниця ≤3 рівнів сірого, без накладених написів/вотермарок; у ≈150 фото вибірки
+    вотермарок не видно). Порядок Toysi зберігається (головне — перше), дублі й не-https відкинуто."""
+    out: list[str] = []
+    for x in item.get("pictures") or []:
+        u = _ENL_RE.sub("/", str(x or "").strip(), count=1)
+        if u.startswith("https://") and u not in out:
+            out.append(u)
+    return out[:MAX_PHOTOS]
 
 
 def _image_size(data: bytes):
@@ -591,7 +594,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "weapon_category_pending", None
     pics = picture_urls(item)
     if not pics:
-        return ("no_clean_photo" if any(str(x).startswith("https://") for x in item.get("pictures") or []) else "no_picture"), None
+        return "no_picture", None
     try:
         cost = cost_fn(item)
     except (ValueError, TypeError):
@@ -703,29 +706,27 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     pcat: Counter = Counter()
     offers, upd = [], []
     n_seen = 0
-    recs, need_clean = [], []
+    recs = []
     for pid, item in catalog_ua.items():
         n_seen += 1
         why, rec = classify(item, catalog_ru.get(pid), d, cost_fn, today)
         reasons[why] += 1
-        if why == "no_clean_photo":
-            need_clean.append(str(pid))
         if why != "ok":
             continue
         recs.append(rec)
         if limit and len(recs) >= limit:
             break
     unchecked = 0
-    if photo_checker and recs:                                               # мін. розмір фото 600×500 (кеш за URL; збій перевірки не відсіює)
-        verdict = photo_checker([r["pics"][0] for r in recs])
+    if photo_checker and recs:                                               # мін. розмір фото (кеш за URL; збій перевірки не відсіює)
+        verdict = photo_checker([u for r in recs for u in r["pics"]])
         keep = []
         for r in recs:
-            v = verdict.get(r["pics"][0])
-            if v is False:
+            if verdict.get(r["pics"][0]) is False:                           # головне фото замале — товар не йде
                 reasons["ok"] -= 1
                 reasons["photo_too_small"] += 1
                 continue
-            unchecked += v is None
+            unchecked += verdict.get(r["pics"][0]) is None
+            r["pics"] = [r["pics"][0]] + [u for u in r["pics"][1:] if verdict.get(u) is not False]   # зайві фото, відомо замалі, прибираємо
             keep.append(r)
         recs = keep
     for rec in recs:
@@ -737,7 +738,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     tail = "\n</offers>\n</yml_catalog>\n"
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
               "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
-              "photo_unchecked": unchecked, "need_clean_photo_ids": need_clean}
+              "photo_unchecked": unchecked}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 
 
@@ -787,7 +788,7 @@ def main(argv=None) -> int:
     _write_atomic(upd_path, upd)
     if args.report:
         Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: v for k, v in rep.items() if k != "need_clean_photo_ids"} | {"need_clean_photo": len(rep["need_clean_photo_ids"])}, ensure_ascii=False))
+    print(json.dumps(rep, ensure_ascii=False))
     return 0
 
 

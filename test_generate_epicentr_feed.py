@@ -3,11 +3,8 @@ import unittest
 import xml.etree.ElementTree as ET
 from datetime import date
 
-import clean_photos
 import generate_epicentr_feed as g
 
-CLEAN_100 = "https://images.prom.ua/1_w100_h100_x.jpg"
-clean_photos._cache = {"100": CLEAN_100}      # герметично: Prom-знімок підмінено; з 25.12.2026 у фід йдуть ЛИШЕ чисті фото Prom
 
 DESC_UA = ('Іграшка тест.<br/><br/><b>Бренд:</b> Kinsmart<br/><b>Матеріал:</b> Метал<br/>'
            '<b>Вага з упаковкою:</b> 150 г<br/><b>Габарити в упаковці:</b> 16 x 8 x 7 см<br/><b>Країна виробник:</b> Китай')
@@ -53,7 +50,7 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(why, "ok")
         self.assertEqual(rec["dims"], (160.0, 80.0, 70.0))
         self.assertEqual(rec["weight"], 150.0)
-        self.assertEqual(rec["pics"], ["https://images.prom.ua/1_w1024_h1024_x.jpg"])   # лише ЧИСТЕ фото Prom (25.12.2026)
+        self.assertEqual(rec["pics"], ["https://toysi.ua/p/100.jpg"])   # Toysi повного розміру (без enl_)
         self.assertEqual(rec["country"], ("chn", "Китай"))
 
     def test_reasons(self):
@@ -73,8 +70,7 @@ class TestClassify(unittest.TestCase):
             (dict(category_id="11"), "category_low_confidence"),
             (dict(id="200", pictures=[]), "no_picture"),
             (dict(id="200", pictures=["http://x/1.jpg"]), "no_picture"),
-            (dict(id="200", pictures=["https://toysi.ua/p/200.jpg"]), "no_clean_photo"),     # сирі Toysi-фото з вотермаркою НЕ подаємо
-            (dict(country="Росія", description=DESC_UA.replace("Китай", "Росія")), "banned_country"),
+                        (dict(country="Росія", description=DESC_UA.replace("Китай", "Росія")), "banned_country"),
             (dict(country="Білорусь", description="x"), "banned_country"),
             (dict(country="Марс", description="x"), "country_not_in_epicentr"),
             (dict(id="a b"), "bad_offer_id"),
@@ -244,11 +240,7 @@ class TestFeedXml(unittest.TestCase):
     def test_limit_and_empty(self):
         d = mk_dicts()
         cat = {str(i): mk_item(id=str(i)) for i in range(5)}
-        clean_photos._cache = {str(i): CLEAN_100 for i in range(5)}
-        try:
-            _, rep = g.build_feed(cat, {}, d, COST, limit=2, today=date(2026, 12, 14))
-        finally:
-            clean_photos._cache = {"100": CLEAN_100}
+        _, rep = g.build_feed(cat, {}, d, COST, limit=2, today=date(2026, 12, 14))
         self.assertEqual(rep["offers"], 2)
         xml, rep = g.build_feed({}, {}, d, COST)
         self.assertEqual(rep["offers"], 0)
@@ -272,7 +264,10 @@ class TestHelpers(unittest.TestCase):
 
     def test_picture_urls(self):
         it = {"id": "5", "pictures": ["https://toysi.ua/p/enl_5.jpg", "https://toysi.ua/p/5.jpg", "http://x/y.jpg", "", None]}
-        self.assertEqual(g.picture_urls(it), [])                              # без чистого фото Prom — нічого
+        self.assertEqual(g.picture_urls(it), ["https://toysi.ua/p/5.jpg"])    # enl_ знято, дубль і не-https відкинуто
+        many = {"id": "6", "pictures": [f"https://toysi.ua/p/enl_{i}.jpg" for i in range(9)]}
+        self.assertEqual(len(g.picture_urls(many)), g.MAX_PHOTOS)
+        self.assertEqual(g.picture_urls(many)[0], "https://toysi.ua/p/0.jpg")  # головне — перше
 
 
 class TestCategoryRulesAndGates(unittest.TestCase):
@@ -329,15 +324,6 @@ class TestHoldAndUpdate(unittest.TestCase):
         self.assertEqual(u.find("price").text, full.find("price").text)
         self.assertEqual({c.tag for c in u}, {"price", "availability"})       # лише ціна й наявність
         self.assertEqual(u.get("available"), "true")
-
-    def test_clean_prom_photo_is_single_main(self):
-        clean_photos._cache = {"100": "https://images.prom.ua/1_w100_h100_x.jpg"}
-        try:
-            self.assertEqual(g.picture_urls({"id": "100", "pictures": ["https://toysi.ua/p/100.jpg"]}),
-                             ["https://images.prom.ua/1_w1024_h1024_x.jpg"])
-        finally:
-            clean_photos._cache = {"100": CLEAN_100}
-
 
 
 class TestPricingPolicy(unittest.TestCase):
@@ -477,32 +463,35 @@ class TestTextPhotoWeapon(unittest.TestCase):
         self.assertEqual(g._image_size(png), (800, 600))
         jpg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", 500, 700) + b"\x03" + b"\x00" * 12
         self.assertEqual(g._image_size(jpg), (700, 500))
-        self.assertTrue(g.photo_size_ok_dims(500, 500))                       # провізорний дефолт 500×500 (чисті фото Prom ≤500 px)
+        self.assertTrue(g.photo_size_ok_dims(600, 500))                       # дефолт 600×500 (xmlfayl)
+        self.assertFalse(g.photo_size_ok_dims(500, 500))
         self.assertFalse(g.photo_size_ok_dims(499, 800))
         self.assertFalse(g.photo_size_ok_dims(1000, 400))
         saved = (g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT)
         try:
-            g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT = g._parse_min("600x500")     # суворий режим за xmlfayl
-            self.assertTrue(g.photo_size_ok_dims(600, 500))
-            self.assertTrue(g.photo_size_ok_dims(500, 600))
-            self.assertFalse(g.photo_size_ok_dims(500, 500))
-            self.assertFalse(g.photo_size_ok_dims(594, 500))
+            g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT = g._parse_min("500x500")     # послаблений режим
+            self.assertTrue(g.photo_size_ok_dims(500, 500))
+            self.assertFalse(g.photo_size_ok_dims(499, 800))
         finally:
             g.MIN_PHOTO_LONG, g.MIN_PHOTO_SHORT = saved
 
     def test_photo_checker_filters_small_keeps_unknown(self):
         d = mk_dicts()
         d.market = {}
-        cat = {"100": {**mk_item(), "id": "100"}, "101": mk_item(id="101")}
-        clean_photos._cache = {"100": CLEAN_100, "101": "https://images.prom.ua/2_w100_h100_x.jpg"}
-        try:
-            checker = lambda urls: {u: (False if "1_w" in u else None) for u in urls}
-            _x, _u, rep = g.build_feed_ex(cat, {}, d, COST, today=date(2026, 12, 20), photo_checker=checker)
-            self.assertEqual(rep["offers"], 1)
-            self.assertEqual(rep["reasons"].get("photo_too_small"), 1)
-            self.assertEqual(rep["photo_unchecked"], 1)
-        finally:
-            clean_photos._cache = {"100": CLEAN_100}
+        cat = {"100": {**mk_item(), "id": "100", "pictures": ["https://toysi.ua/p/enl_100.jpg", "https://toysi.ua/p/enl_100b.jpg"]},
+               "101": {**mk_item(id="101"), "pictures": ["https://toysi.ua/p/enl_101.jpg"]},
+               "102": {**mk_item(id="102"), "pictures": ["https://toysi.ua/p/enl_102.jpg"]}}
+        seen = []
+
+        def checker(urls):
+            seen.extend(urls)
+            return {u: (False if u.endswith("/100b.jpg") or u.endswith("/101.jpg") else None) for u in urls}
+        x, _u, rep = g.build_feed_ex(cat, {}, d, COST, today=date(2026, 12, 20), photo_checker=checker)
+        self.assertEqual(rep["offers"], 2)                                    # 101: головне замале → відсів; 100, 102 лишились
+        self.assertEqual(rep["reasons"].get("photo_too_small"), 1)
+        self.assertEqual(rep["photo_unchecked"], 2)
+        self.assertIn("https://toysi.ua/p/100.jpg", seen)                     # перевірено повнорозмірний URL, не enl_
+        self.assertNotIn("100b.jpg", x)                                       # зайве замале фото прибрано з offer
 
     def test_weapon_hold(self):
         d = mk_dicts()

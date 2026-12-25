@@ -83,8 +83,10 @@ python3 generate_meta_feed.py || echo "[FeedPipeline] generate_meta_feed.py пр
 python3 generate_bing_feed.py || echo "[FeedPipeline] generate_bing_feed.py провалився (best-effort)"
 python3 generate_hotline_priceua_feeds.py || echo "[FeedPipeline] generate_hotline_priceua_feeds.py провалився (best-effort, попередня версія лишається)"
 python3 generate_pinterest_feed.py || echo "[FeedPipeline] generate_pinterest_feed.py провалився (best-effort, попередня версія лишається)"
-# Епіцентр (25.12.2026): окремий фід (YML Епіцентру + скорочений для автооновлення). БЕЗ --live фід «немає в наявності» (цін на вітрині нема), живі ціни — лише після слова власника.
-python3 generate_epicentr_feed.py $EPICENTR_FEED_ARGS || echo "[FeedPipeline] generate_epicentr_feed.py провалився (best-effort, попередня версія лишається)"
+# Епіцентр (25.12.2026): окремий фід (YML Епіцентру + скорочений для автооновлення). ЖИВИЙ режим (--live: ціни й наявність) увімкнено словом власника 25.12.2026
+# («ціни — роби»); аварійно повернути «немає в наявності» для всіх — EPICENTR_FEED_HOLD=1 у .env VPS (власник). EPICENTR_FEED_ARGS — додаткові прапори (напр. --report).
+EP_LIVE_ARG="--live"; [ "${EPICENTR_FEED_HOLD:-}" = "1" ] && EP_LIVE_ARG=""
+python3 generate_epicentr_feed.py $EP_LIVE_ARG $EPICENTR_FEED_ARGS || echo "[FeedPipeline] generate_epicentr_feed.py провалився (best-effort, попередня версія лишається)"
 
 if ! python3 prom_competitor_pricer.py --apply; then
     FAIL_REASON="prom_competitor_pricer.py --apply провалився"

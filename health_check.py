@@ -63,7 +63,7 @@ SELF_OK_RC = (10, 11)             # власні коди виходу main(): 1
 OK_TASK_RESULTS = {0, 267008, 267009, 267011, 2147946720}   # 0 успіх; 0x41300 готова; 0x41301 виконується; 0x41303 ще не запускалась; 0x800710E0 планувальник ПРОПУСТИВ повторний запуск (IgnoreNew, процес ще живий: так сторож PlutusToys_PanelAutostart «стукає» щоп'ять хв) — не збій
 SEV_ORDER = {"crit": 0, "warn": 1, "info": 2}
 SEV_ICON = {"crit": "🔴", "warn": "🟠", "info": "ℹ️"}
-FEED_KEYS = ("google_merchant_feed.xml", "meta_feed.xml", "bing_feed.xml", "prom_feed_top.xml")
+FEED_KEYS = ("google_merchant_feed.xml", "meta_feed.xml", "bing_feed.xml", "prom_feed_top.xml", "epicentr_feed.xml", "epicentr_feed_update.xml")
 
 KEEPALIVE_HINT = ("сесія кабінету протухла: потрібен ручний вхід власника в кабінет (скрейпер сам не логіниться); "
                   "після входу задача сама відновиться")
@@ -534,7 +534,37 @@ def check_local_disk(ctx):
     return []
 
 
-CHECKS = (("vps", check_vps), ("artifacts", check_artifacts), ("tasks", check_tasks), ("local_journal", check_local_journal), ("critical", check_critical), ("seo_metrics", check_seo_metrics), ("temp", check_temp), ("local_disk", check_local_disk))
+EPICENTR_MARKET_WARN_DAYS = 9    # тижнева ланка (обхід нд 03:00 → зіставлення 08:00 → публікація 09:00): >9 діб = пропущено тиждень
+EPICENTR_MARKET_CRIT_DAYS = 18   # генератор фіду вважає ринкові ціни придатними обмежений час (epicentr_pricing.competitor_usable) — далі всі ціни йдуть за формулою «без конкурента»
+
+
+def read_epicentr_market_mtime():
+    """mtime epicentr_market/epicentr_market_price.json (пише тижневе зіставлення), UTC; None — файла нема."""
+    p = Path(__file__).resolve().parent / "epicentr_market" / "epicentr_market_price.json"
+    try:
+        return datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
+    except OSError:
+        return None
+
+
+def check_epicentr_market(ctx):
+    """Свіжість ринкових цін Епіцентру на ноутбуці (ланка Crawl→Match→Publish PlutusToys_EpicentrMarket*). Лише читає."""
+    fn = getattr(ctx, "epicentr_market_mtime", None) or read_epicentr_market_mtime
+    m = fn()
+    if m is None:
+        return [issue("epicentr:market_missing", "warn", "Ринкові ціни Епіцентру: epicentr_market_price.json не знайдено", "", "перевірити PlutusToys_EpicentrMarketMatch (нд 08:00)")]
+    days = (ctx.now - m).total_seconds() / 86400
+    if days > EPICENTR_MARKET_CRIT_DAYS:
+        return [issue("epicentr:market_stale", "crit", f"Ринкові ціни Епіцентру застаріли: {days:.0f} діб (ліміт {EPICENTR_MARKET_CRIT_DAYS})",
+                      "генератор фіду вже не бачить конкурентів — усі ціни йдуть за формулою «без конкурента»",
+                      "перевірити задачі PlutusToys_EpicentrMarketCrawl/Match/Publish (журнал планувальника, blocked.json краулера)")]
+    if days > EPICENTR_MARKET_WARN_DAYS:
+        return [issue("epicentr:market_stale", "warn", f"Ринкові ціни Епіцентру не оновлювались {days:.0f} діб (очікується щонеділі)",
+                      "ланка Crawl→Match→Publish пропустила тиждень", "перевірити PlutusToys_EpicentrMarketCrawl/Match/Publish")]
+    return []
+
+
+CHECKS = (("vps", check_vps), ("artifacts", check_artifacts), ("epicentr_market", check_epicentr_market), ("tasks", check_tasks), ("local_journal", check_local_journal), ("critical", check_critical), ("seo_metrics", check_seo_metrics), ("temp", check_temp), ("local_disk", check_local_disk))
 
 
 def _run_one(ctx, name, fn):

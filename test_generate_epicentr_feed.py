@@ -3,7 +3,10 @@ import unittest
 import xml.etree.ElementTree as ET
 from datetime import date
 
+import clean_photos
 import generate_epicentr_feed as g
+
+clean_photos._cache = {}          # герметично: без Prom-знімка (.local_secrets) — фото лише Toysi
 
 DESC_UA = ('Іграшка тест.<br/><br/><b>Бренд:</b> Kinsmart<br/><b>Матеріал:</b> Метал<br/>'
            '<b>Вага з упаковкою:</b> 150 г<br/><b>Габарити в упаковці:</b> 16 x 8 x 7 см<br/><b>Країна виробник:</b> Китай')
@@ -259,6 +262,149 @@ class TestHelpers(unittest.TestCase):
     def test_picture_urls(self):
         it = {"pictures": ["https://toysi.ua/p/enl_5.jpg", "https://toysi.ua/p/5.jpg", "http://x/y.jpg", "", None]}
         self.assertEqual(g.picture_urls(it), ["https://toysi.ua/p/5.jpg"])
+
+
+class TestCategoryRulesAndGates(unittest.TestCase):
+    def setUp(self):
+        self.d = mk_dicts()
+        self.d.attr_sets = {"775": {"title": "М'які іграшки", "attrs": []}}
+
+    def test_plush_name_overrides_toysi_category(self):
+        cat, why = g.category_for(mk_item(name="М’яка іграшка Котик 20 см"), self.d)
+        self.assertIsNone(why)
+        self.assertEqual(cat["code"], "775")
+
+    def test_plush_rule_needs_dictionary(self):
+        self.d.attr_sets = {}
+        self.assertEqual(g.category_for(mk_item(name="Мʼяка іграшка Котик"), self.d), (None, "category_no_dictionary"))
+
+    def test_pacifier_excluded(self):
+        self.assertEqual(g.category_for(mk_item(name="Латексна пустушка, 6+"), self.d)[1], "category_no_dictionary")
+
+    def test_plain_item_uses_map(self):
+        cat, why = g.category_for(mk_item(), self.d)
+        self.assertEqual((cat["code"], why), ("782", None))
+
+    def run_one(self, item):
+        return g.classify(item, None, self.d, COST, date(2026, 12, 14))[0]
+
+    def test_adult_weapon_uno_gates(self):
+        self.assertEqual(self.run_one(mk_item(name='Настільна гра "Хто я" 18+ (укр)')), "adult_18plus")
+        self.assertEqual(self.run_one(mk_item(name="Пістолет з кульками 6 мм")), "weapon_replica")
+        self.assertEqual(self.run_one(mk_item(name="Карти UNO")), "trademark_uno")
+        self.assertEqual(self.run_one(mk_item(name="Водний пістолет")), "ok")
+
+    def test_clearance_by_category_id(self):
+        self.assertEqual(self.run_one(mk_item(category_id="51995")), "clearance")
+
+
+class TestHoldAndUpdate(unittest.TestCase):
+    def test_hold_marks_out_of_stock(self):
+        d = mk_dicts()
+        xml, upd, rep = g.build_feed_ex({"100": mk_item()}, RU, d, COST, today=date(2026, 12, 14), hold=True)
+        o = ET.fromstring(xml).find("offers/offer")
+        self.assertEqual(o.get("available"), "false")
+        self.assertEqual(o.find("availability").text, "out_of_stock")
+        u = ET.fromstring(upd).find("offers/offer")
+        self.assertEqual((u.get("id"), u.get("available"), u.find("availability").text), ("100", "false", "out_of_stock"))
+        self.assertTrue(rep["hold"])
+
+    def test_update_feed_is_short_and_matches_prices(self):
+        d = mk_dicts()
+        xml, upd, _ = g.build_feed_ex({"100": mk_item()}, RU, d, COST, today=date(2026, 12, 14))
+        full = ET.fromstring(xml).find("offers/offer")
+        u = ET.fromstring(upd).find("offers/offer")
+        self.assertEqual(u.get("id"), full.get("id"))                         # offer id = Артикул
+        self.assertEqual(u.find("price").text, full.find("price").text)
+        self.assertEqual({c.tag for c in u}, {"price", "availability"})       # лише ціна й наявність
+        self.assertEqual(u.get("available"), "true")
+
+    def test_clean_prom_photo_is_single_main(self):
+        clean_photos._cache = {"100": "https://images.prom.ua/1_w100_h100_x.jpg"}
+        try:
+            self.assertEqual(g.picture_urls({"id": "100", "pictures": ["https://toysi.ua/p/100.jpg"]}),
+                             ["https://images.prom.ua/1_w1024_h1024_x.jpg"])
+        finally:
+            clean_photos._cache = {}
+
+
+
+class TestPricingPolicy(unittest.TestCase):
+    """Політики «нижче підлоги» / «без конкурента» (epicentr_pricing.FLOOR_BELOW_COMPETITOR / NO_COMPETITOR)."""
+
+    def setUp(self):
+        import epicentr_pricing as ep
+        self.ep = ep
+        self.d = mk_dicts()
+        self._saved = (ep.FLOOR_BELOW_COMPETITOR, ep.NO_COMPETITOR)
+        self.today = date(2026, 12, 20)
+
+    def tearDown(self):
+        self.ep.FLOOR_BELOW_COMPETITOR, self.ep.NO_COMPETITOR = self._saved
+
+    def run_one(self, market):
+        self.d.market = market
+        return g.classify(mk_item(), None, self.d, COST, self.today)
+
+    def test_below_floor_skipped_by_default(self):
+        # собівартість 100, конкурент 110 -> кандидат 107 < підлоги (≈103+комісія) -> category floor -> не викладаємо
+        why, _ = self.run_one({"100": {"min_price": 110, "confidence": "confirmed", "updated": "2026-12-20"}})
+        self.assertEqual(why, "below_floor")
+
+    def test_below_floor_listed_when_policy_list(self):
+        self.ep.FLOOR_BELOW_COMPETITOR = "list"
+        why, rec = self.run_one({"100": {"min_price": 110, "confidence": "confirmed", "updated": "2026-12-20"}})
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["price"]["category"], "floor")
+
+    def test_undercut_listed(self):
+        why, rec = self.run_one({"100": {"min_price": 400, "confidence": "confirmed", "updated": "2026-12-20"}})
+        self.assertEqual((why, rec["price"]["price"]), ("ok", 397.0))
+
+    def test_no_competitor_formula_and_skip(self):
+        why, rec = self.run_one({})
+        self.assertEqual((why, rec["price"]["category"]), ("ok", "no_competitor"))
+        self.ep.NO_COMPETITOR = "skip"
+        self.assertEqual(self.run_one({})[0], "no_competitor")
+
+    def test_stale_market_data_is_no_competitor(self):
+        why, rec = self.run_one({"100": {"min_price": 400, "confidence": "confirmed", "updated": "2026-11-01"}})
+        self.assertEqual(rec["price"]["category"], "no_competitor")
+
+
+class TestLoadMarket(unittest.TestCase):
+    def test_remote_then_cache(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td) / "c.json"
+            resp = mock.Mock()
+            resp.raise_for_status = lambda: None
+            resp.json = lambda: {"1": {"min_price": 5}}
+            with mock.patch("requests.get", return_value=resp):
+                self.assertEqual(g.load_market([td], url="http://x", cache=cache), {"1": {"min_price": 5}})
+            self.assertEqual(json.loads(cache.read_text(encoding="utf-8")), {"1": {"min_price": 5}})
+            with mock.patch("requests.get", side_effect=OSError("down")):                # мережа лягла -> кеш
+                self.assertEqual(g.load_market([td], url="http://x", cache=cache), {"1": {"min_price": 5}})
+
+    def test_local_file_wins(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "epicentr_market_price.json").write_text(json.dumps({"7": {"min_price": 1}}), encoding="utf-8")
+            self.assertEqual(g.load_market([td], url="http://must-not-be-called", cache=Path(td) / "c.json"), {"7": {"min_price": 1}})
+
+    def test_gz_dictionary(self):
+        import gzip
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "leaf_paths.json.gz").write_bytes(gzip.compress('[["A > B", "5", false]]'.encode("utf-8")))
+            self.assertEqual(g.load_dict_json("leaf_paths.json", None, [td]), [["A > B", "5", False]])
+            self.assertIsNone(g.load_dict_json("нема.json", None, [td]))
 
 
 if __name__ == "__main__":

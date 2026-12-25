@@ -3738,6 +3738,16 @@ def is_home_excluded(p, water_ok=False, allow_cats=frozenset()) -> bool:
     return bool(is_adult(p) or (cat in HOME_PICK_EXCLUDED_CATS and cat not in allow_cats) or cat in NABORY_EXCLUDED_CATS or HOME_MILITARY_RE.search(name) or is_weapon_replica(str(p["id"]), name))
 
 
+_SYMPATHY_DESC_RE = re.compile(r"with\s+sympathy|співчутт|condolence", re.I)
+
+
+def _is_sympathy_card(p):
+    """SEO 25.12: листівки співчуття — не подарунок і не вітрина свята; частина карток («Листівка 167х118 мм, набір 10 шт», 291023) має слово лише в тексті картки (site/product_texts.json, _PRODUCT_TEXTS), а опис постачальника p["desc"] його не містить — дивимось в обидва (лише категорія «День Народження»)."""
+    if (p.get("category") or "").strip().lower() != "день народження":
+        return False
+    return bool(_SYMPATHY_DESC_RE.search((p.get("desc") or "") + "\n" + (_PRODUCT_TEXTS.get(str(p.get("id"))) or "")))
+
+
 def home_pick(prods, pmin=None, pmax=None, min_contrib=None, extra_excluded_cats=frozenset(), allow_cats=frozenset(), name_re=None, bad_words=(), bad_cat_re=None, bad_name_re=None, alt_cat_re=None, water_ok=False, count=None, per_cat=None):
     """Відбір для каруселі: у наявності, фото, ціна 150–700 ₴, внесок ≥ HOME_MIN_CONTRIB, не «Уцінка»/«пошкоджено…» (ні за категорією, ні за назвою), не з
     HOME_PICK_EXCLUDED_CATS, не репліка зброї (за назвою — weapon_policy). Різноманітність (SMM 11.10): не більше 1 картки на «основу назви» (_pick_key), ≤2 з категорії,
@@ -3758,6 +3768,8 @@ def home_pick(prods, pmin=None, pmax=None, min_contrib=None, extra_excluded_cats
             continue
         water = water_ok and HOME_WATER_RE.search(name)   # водний бластер у чипі «Активні ігри» (SMM 13.10) — не зброя
         if (cat in HOME_PICK_EXCLUDED_CATS and cat not in allow_cats and not water) or cat in extra_excluded_cats or _is_markdown_item(p) or any(m in name.lower() for m in cp._BAD_NAME_MARKERS):
+            continue
+        if _is_sympathy_card(p):
             continue
         if is_home_excluded(p, water_ok=water_ok, allow_cats=allow_cats):
             continue   # мілітарі/зброя/спецтехніка за назвою й категорією (єдина політика вітрин головної)
@@ -3984,7 +3996,7 @@ def demand_pick(prods, demand=None):
     return head[:HOME_PICK_COUNT]
 # SMM 13.10: з сезонних чипів прибрати книжки й мангу (категорія книг/манга/комікс/художн/літератур або «манга»/«роман» у назві), ключові слова лишаються (привид, відьм — доречні на іграшках).
 HOME_SEASONAL_BAD_CAT = re.compile(r"книг|книж|манга|комікс|художн|літератур", re.I)
-HOME_SEASONAL_BAD_NAME = re.compile(r"манга|роман|молотов|pok[eé]mon|покемон|колекційн|\bппо\b|\bзсу\b", re.I)   # слова на межі слова: «ППО»/«ЗСУ» (воєнна тематика) відсіюємо, «гіппопотам» — ні
+HOME_SEASONAL_BAD_NAME = re.compile(r"манга|роман|молотов|pok[eé]mon|покемон|колекційн|\bппо\b|\bзсу\b|\bбандаж|\bортез|\bкомпресійн|\bкінезіо|\bтонометр|\bпластир|співчутт|\bsympathy\b|\bcondolence", re.I)   # слова на межі слова: «ППО»/«ЗСУ» (воєнна тематика) відсіюємо, «гіппопотам» — ні
 HOME_SEASONAL_MIN_CONTRIB = 30.0
 
 
@@ -5092,7 +5104,8 @@ GIFT_NOT_GIFT_CATS = frozenset({"басейни", "надувні матраси
                                 "термометри та аспіратори", "стільчики для годування", "дитячий посуд", "ножиці дитячі",
                                 "зубні щітки та мочалки", "товари до блекауту",
                                 "зошити", "зошит клітинка", "зошит лінійка", "ручки і коректори", "скотч, цінники та касові стрічки", "витратні матеріали",
-                                "ножиці та канцелярські ножі", "геловін"})   # догляд за дитиною (SEO 15.12: на «1 рік» стояли аспіратори, стільчик, ложка); гігієна — не подарунок (SEO 17.12: зубна щітка для немовлят у «до 200 грн»)
+                                "ножиці та канцелярські ножі", "геловін",
+                                "маски захисні"})   # SEO 25.12: захисні маски — медичне, не подарунок (бандаж/пластир/листівки співчуття — HOME_SEASONAL_BAD_NAME і _is_sympathy_card)   # догляд за дитиною (SEO 15.12: на «1 рік» стояли аспіратори, стільчик, ложка); гігієна — не подарунок (SEO 17.12: зубна щітка для немовлят у «до 200 грн»)
 GIFT_NOT_GIFT_NAME = re.compile(r"\bпустуш|\bсоск|\bпоїльник|\bпляшечк", re.I)   # лише в категоріях GIFT_NOT_GIFT_NAME_CATS (пупс із пустушкою в «Пупси» лишається)
 GIFT_NOT_GIFT_NAME_CATS = frozenset({"соски і прорізувачі", "дитячий посуд"})
 GIFT_NOT_GIFT_NAME_ANY = re.compile(r"\bслинявч|\bнагрудник|\bтермосумк|\bланч-?бокс|\bсумк\w* для ланчу|^\s*(?:(?:ручн|електричн|автомобільн)\w*\s+)?насос\b|\bрозпалювач|\bпальник|\bказино|halloween|hel+owe+n|хел+оу?[іїи]н|хел+овін|гел+оу?ін|гел+овін", re.I)   # у будь-якій категорії
@@ -5112,6 +5125,8 @@ def _gift_ok(p):
     """Спільні виключення (як у HOME_SEASONAL): у наявності, фото, внесок відомий, не уцінка/зброя/мілітарі/книжки/манга/не-іграшки."""
     name, cat = p.get("name") or "", p.get("category") or ""
     c = p.get("contribution")
+    if _is_sympathy_card(p):   # листівка співчуття (SEO 25.12)
+        return False
     if is_adult(p):   # розділ 18+ (власник 06.12): не в подарункових/сезонних добірках
         return False
     if (p.get("stock") or 0) <= 0 or not p.get("photo") or c is None or c < GIFT_MIN_CONTRIB:

@@ -497,6 +497,34 @@ def _dim_params(item: dict) -> tuple[float, float, float] | None:
     return None
 
 
+_NUM = r"(\d+(?:[.,]\d+)?)"
+_NAME_BOX_RE = re.compile(r"(?i)(?<![\w])(?:кор(?![а-яіїєґa-z])\.?|короб(?:\.|(?![а-яіїєґa-z]))|коробц[іи]|коробк[аиуіое])[^\d\n]{0,8}" + _NUM + r"\s*[xх×*]\s*" + _NUM
+                          + r"\s*[xх×*]\s*" + _NUM + r"(?:\s*([мm]{2}|[сc][мm])(?![а-яіїєґa-z]))?")
+
+
+def dims_from_name(name: str) -> tuple[float, float, float] | None:
+    """(Д, Ш, В) упаковки в ММ, коли в НАЗВІ Toysi явно вказано габарит КОРОБКИ: мітка «кор./короб./коробка/в коробці» + три числа через х/x/×/*
+    («…в коробці 54х25.5х7 см», «кор.64*5*24»). Без мітки — не беремо (напр. «дошка 18х12.5 см» — розмір виробу, не коробки). Одиниця: мм/mm якщо
+    вказано, інакше см; без одиниці й з числом >120 — неоднозначно, пропускаємо. Це ФАКТ із картки: пріоритет над груповою оцінкою."""
+    m = _NAME_BOX_RE.search(name or "")
+    if not m:
+        return None
+    try:
+        v = [float(m.group(i).replace(",", ".")) for i in (1, 2, 3)]
+    except ValueError:
+        return None
+    unit = (m.group(4) or "").lower()
+    if len(unit) == 2 and unit[0] in "мm":                               # «мм»/«mm»/«mм» (латиниця+кирилиця) — міліметри; «см»/«cm»/«cм» — сантиметри
+        mm = v
+    else:
+        if not unit and max(v) > 120:
+            return None
+        mm = [x * 10.0 for x in v]
+    if not all(1.0 <= x <= 3000.0 for x in mm):
+        return None
+    return round(mm[0], 1), round(mm[1], 1), round(mm[2], 1)
+
+
 def build_description(name: str, desc_html: str, specs: dict, lang: str, fallback_name: str = "") -> str:
     """HTML опису для <description>: лише текстові абзаци <p> (правила Епіцентру 25.12.2026: ≤1000 символів тексту, без «!»/контактів/оплати/доставки,
     назва ≤1 раз, БЕЗ переліку характеристик — він дублював би атрибути). Порожній після очистки -> одна назва. specs/lang лишені для сумісності."""
@@ -702,6 +730,10 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     if not c_ent:
         return ("no_country" if not country else "country_not_in_epicentr"), None
     dims = _dim_params(item) or ua_specs.get("dims_mm") or ru_specs.get("dims_mm")
+    dims_name = False
+    if not dims:                                                         # габарит коробки з назви (явна мітка) — факт, пріоритет над оцінкою групи
+        dims = dims_from_name(item.get("name") or "") or dims_from_name((ru_item or {}).get("name") or "")
+        dims_name = bool(dims)
     weight = ua_specs.get("weight_g") if ua_specs.get("weight_kind") != "nopack" else None
     if weight is None:
         weight = ru_specs.get("weight_g") if ru_specs.get("weight_kind") != "nopack" else None
@@ -725,7 +757,8 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "no_name", None
     return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
                   "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs,
-                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"]}}
+                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"]},
+                  "dims_from_name": dims_name}
 
 
 def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
@@ -827,6 +860,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
         est_n["estimated_dims"] += bool(e.get("dims"))
         est_n["estimated_weight"] += bool(e.get("weight"))
         est_n["estimated_country"] += bool(e.get("country"))
+        est_n["dims_from_name"] += bool(rec.get("dims_from_name"))
         est_n["estimated_any"] += bool(e.get("dims") or e.get("weight") or e.get("country"))
         offers.append(render_offer(rec, d, hold))
         upd.append(render_update_offer(rec, hold))
@@ -836,7 +870,8 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     tail = "\n</offers>\n</yml_catalog>\n"
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
               "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
-              "photo_unchecked": unchecked, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country")}}
+              "photo_unchecked": unchecked, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country")},
+              "dims_from_name": est_n["dims_from_name"]}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 
 

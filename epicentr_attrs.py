@@ -93,6 +93,29 @@ def pick_gender(opts: list, text: str):
     return None
 
 
+# сюжетні/словесні ознаки статі, яких нема в _BOY/_GIRL/_GIRL_KIND: для «нейтральних» класів (книги, зошити, розмальовки) їх наявність забороняє «унісекс»
+_GENDER_SIGNS = re.compile(r"хлопчач\w*|дівчач\w*|\bboys?\b|\bgirls?\b|\bтачк\w*|\bфе[їяє]\w*|\bфеї\b|\bпоні\b|\bпіратс?\w*|\bмодниц\w*|\bпринц\w*|\bрусалоч\w*|\bроботи?\b|військов\w*|\bкорабл\w*|\bмашинк\w*|\bавто\w*|\bфіксик\w*|\bмаша\b|футбол\w*|\bсупергер\w*|\bлегенд\w*|\bбарбі\b|\bhello\s+kitty|\bкотик\w*\s+дівч", re.I)
+
+
+def gender_explicit(text: str) -> bool:
+    """Є ПРЯМЕ слово про стать («для хлопчиків/дівчаток», «хлопчик», «дівчинка»), а не лише вид товару (лялька, принцеса…)."""
+    t = norm(text)
+    return bool(_BOY.search(t) or _GIRL.search(t))
+
+
+def pick_gender_neutral(opts: list, text: str):
+    """Класи без гендерної ознаки (дитячі книги, зошити, розмальовки), де довідник має ЛИШЕ «для дівчаток»+«для хлопчиків» (унісекс-опції нема, поле multiselect):
+    «унісекс» = обидві опції. Працює тільки коли в тексті нема жодної статевої ознаки (_BOY/_GIRL/_GIRL_KIND); інакше — None (звичайна логіка pick_gender)."""
+    t = norm(text)
+    if _BOY.search(t) or _GIRL.search(t) or _GIRL_KIND.search(t) or _GENDER_SIGNS.search(t):
+        return None
+    boy = [(c, ua) for c, ua, _ru in opts if "хлопч" in norm(ua) and "дівч" not in norm(ua)]
+    girl = [(c, ua) for c, ua, _ru in opts if "дівч" in norm(ua) and "хлопч" not in norm(ua)]
+    if len(boy) != 1 or len(girl) != 1 or any("уніс" in norm(ua) for _c, ua, _ru in opts):
+        return None
+    return [girl[0], boy[0]]
+
+
 def pick_language(opts: list, text: str):
     """Мова книги/гри: назва мови в тексті; інакше «українська», якщо текст містить суто українські літери (і ї є ґ)."""
     m = match_options(opts, text, multi=True, max_values=2)

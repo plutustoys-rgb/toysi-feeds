@@ -31,7 +31,7 @@ def _clean(t, n=260):
     return re.sub(r"\s+", " ", t).strip()[:n]
 
 
-def prep(work_dir, cat_pickle):
+def prep(work_dir, cat_pickle, skip_pids=()):
     sys.path.insert(0, HERE)
     import epicentr_desc_parse as dp
     import generate_epicentr_feed as g
@@ -53,9 +53,10 @@ def prep(work_dir, cat_pickle):
                 if all(a["code"] != "12097" for a in miss) and not (d.fills.get(pid) or {}).get("12097"):
                     miss.append(sib)
                 miss = [a for a in miss if a["code"] != "78"]
-        if all(a["code"] != "78" and ((a["type"] in ("select", "multiselect") and 0 < len(d.attr_opts.get((cat["code"], a["code"])) or []) <= MAX_OPTS)
+        if all(((a["type"] in ("select", "multiselect") and 0 < len(d.attr_opts.get((cat["code"], a["code"])) or []) <= MAX_OPTS)
                                       or (a["type"] == "float" and a["code"] in FLOAT_OK)) for a in miss):
-            bycat[cat["code"]].append((pid, it, miss))
+            if pid not in skip_pids:                     # --skip-pids: уже запитані попередніми хвилями (експерт їх пропустив) — не питати двічі
+                bycat[cat["code"]].append((pid, it, miss))
     os.makedirs(os.path.join(work_dir, "bt"), exist_ok=True)
     work, batches, cur, n = [], [], [], 0
     for code, rows in sorted(bycat.items(), key=lambda kv: -len(kv[1])):
@@ -143,6 +144,7 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=("prep", "merge"))
     ap.add_argument("work_dir")
     ap.add_argument("--cat-pickle", default="")
+    ap.add_argument("--skip-pids", default="", help="json-файл зі списком/словником pid, які не включати в prep")
     ap.add_argument("--out", default=os.path.join(HERE, "epicentr_attr_fill.json"))
     a = ap.parse_args()
-    prep(a.work_dir, a.cat_pickle or os.path.join(a.work_dir, "cat.pkl")) if a.cmd == "prep" else merge(a.work_dir, a.out)
+    prep(a.work_dir, a.cat_pickle or os.path.join(a.work_dir, "cat.pkl"), set(json.load(open(a.skip_pids, encoding="utf-8"))) if a.skip_pids else ()) if a.cmd == "prep" else merge(a.work_dir, a.out)

@@ -684,6 +684,7 @@ _MULTICOLOUR_LEAVES = {"858", "862"}
 _MC_FACT = re.compile(r"\bр[іi]знокольор\w*|\bр[іi]знобарв\w*|\bмультиколор\w*|\bкольорові\b|\b(?:[2-9]|[1-9]\d)\s*(?:кольор\w*|кол\b)", re.I)
 _MC_CLASS = re.compile(r"пластилін\w*|\bтісто\b|\bтісто[- ]пластилін|\bu?[ʼ']?do\s+clay\b|\bюдо\b", re.I)
 _MC_NOT = re.compile(r"брелок|брелк\w*|аксесуар\w*|інструмент\w*|дошк\w*|сортер\w*|\bформ\w*|стек\w*|\bскалк\w*", re.I)
+_MC_SINGLE = re.compile(r"\b1\s*(?:колір|кольор\w*|кол\b)|одноколір\w*|моноколір\w*|\bодин\s+колір", re.I)
 _ONE_COLOUR = re.compile(r"\b(?:червон|син|зелен|жовт|біл|чорн|рожев|фіолет|оранж|помаранч|сір|коричнев|бежев|золот|срібн|блакитн|теракот|голуб|бірюз|лілов|малинов|салатов|персиков|м'ятн|лимонн|жовтогар)\w*", re.I)
 
 
@@ -696,7 +697,7 @@ def _multicolour_kind(code: str, name: str, free: str, specs: dict):
         return None
     if _MC_FACT.search(name) or (col in _GENERIC_COLORS) or _MC_FACT.search(free or ""):
         return "fact"
-    if _ONE_COLOUR.search(name) or _MC_NOT.search(name):
+    if _ONE_COLOUR.search(name) or _MC_NOT.search(name) or _MC_SINGLE.search(name):
         return None
     return "class" if _MC_CLASS.search(name) else None
 

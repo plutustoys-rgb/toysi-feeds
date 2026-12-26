@@ -534,6 +534,10 @@ class TestMulticolour78(unittest.TestCase):
         for n in ("Пластилін 18 кол. 360г", 'Набір "UDO" 36 кольорів по 6г', "Рухомі очі, 20мм, кольорові", "Помпони різнокольорові"):
             self.assertEqual(self.kind("862", n), "fact", n)
         self.assertIsNone(self.kind("862", "Помпони 1 колір 15 шт"))
+        self.assertIsNone(self.kind("858", "Пластилін одноколірний 300 г"))
+        self.assertIsNone(self.kind("858", "Пластилін прямокутний 1 колір"))
+        self.assertEqual(self.kind("862", "Набір для творчості", free="Склад: 12 кольорів фетру"), "fact")          # факт у вільному тексті опису
+        self.assertIsNone(self.kind("862", "Набір для творчості", free="Склад: фетр"))
 
     def test_option_picked_and_expert_beats_class(self):
         d = mk_dicts()
@@ -558,5 +562,22 @@ class TestMulticolour78(unittest.TestCase):
             self.assertEqual(why, "ok"); self.assertTrue(rec["estimated"]["color"])
             why, rec = g.classify(mk_item(name="Набір з пластиліном 12 кольорів"), None, d, COST, date(2026, 12, 26))
             self.assertEqual(why, "ok"); self.assertFalse(rec["estimated"]["color"])          # факт, не клас
+        finally:
+            g._MULTICOLOUR_LEAVES.discard("782")
+
+    def test_report_counts_class_only_through_build_feed_ex(self):
+        d = mk_dicts()
+        d.attr_sets = {"782": {"title": "Моделі", "attrs": [{"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}}
+        d.attr_opts = {("782", "78"): self.OPTS}
+        d.estimates = ee.build_table(facts(9))
+        g._MULTICOLOUR_LEAVES.add("782")
+        try:
+            items = {"100": mk_item(name='Набір з пластиліном "Квіти"'), "101": mk_item(id="101", name="Набір з пластиліном 12 кольорів")}
+            _x, _u, rep = g.build_feed_ex(items, {}, d, COST, today=date(2026, 12, 26))
+            self.assertEqual(rep["offers"], 2)
+            self.assertEqual(rep["estimated"]["estimated_color"], 1)                      # лише клас; факт не рахуємо
+            d.fills = {"100": {"78": "mc"}}                                               # експерт обрав саме «різнокольоровий»: уже не клас
+            _x, _u, rep = g.build_feed_ex(items, {}, d, COST, today=date(2026, 12, 26))
+            self.assertEqual(rep["estimated"]["estimated_color"], 0)
         finally:
             g._MULTICOLOUR_LEAVES.discard("782")

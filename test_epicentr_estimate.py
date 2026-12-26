@@ -255,6 +255,16 @@ class TestMusicAndPhotoPromote(unittest.TestCase):
         self.assertEqual(f(self.OPTS, "Конструктор 100 деталей")[0][0], "dea1")
         self.assertEqual(f(self.OPTS, "Машинка без звуку")[0][0], "dea1")
         self.assertIsNone(f([["x", "інше", "x"]], "звук"))
+        # хибні «з» за аудитом #3029: назви ігор/персонажів і слова в іншому значенні
+        for bad in ("Спрункі Таннер. Персонаж музичної гри Incredibox Sprunki", "Плюш My Melody Мелоді 30 см",
+                    "Еспресо-Сеньйора завжди грає різні театральні ролі", "Колекція: Мелодійні сни, Соната блакитного місяця",
+                    "любить плавати, співати, грати у бейсбол", "Кролик, який виграє у всіх конкурсах"):
+            self.assertEqual(f(self.OPTS, bad)[0][0], "dea1", bad)
+        # справжні «з»
+        self.assertEqual(f(self.OPTS, "Мʼяка іграшка Лев Бася музичний 35см", "Мʼяка іграшка Лев Бася музичний 35см")[0][0], "82e7")   # «музичний» у назві
+        self.assertEqual(f(self.OPTS, "Санта: кнопка з нотою, працює на батарейках")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "Скарбничка, дракончик починає співати веселу пісеньку")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "УКР мова, пісні, вірші, рухає головою")[0][0], "82e7")
 
     def test_music_attr_in_fill_required(self):
         d = mk_dicts()

@@ -588,15 +588,21 @@ def _pack(found, multi):
     return (",".join(c for c, _ in found), ", ".join(n for _, n in found)) if multi else found[0]
 
 
-_MUSIC_YES = re.compile(r"музичн|муз\.|звук|мелоді|пісн|пісень|співа|співає|грає|грають|озвуч|мелод|караоке|мікрофон")
+_B = r"(?<![а-яіїєґ'])"                                                  # початок слова (кирилиця)
+_MUSIC_YES = re.compile(
+    _B + r"(?:муз\.|музичн\w*\s+(?:іграшк|кнопк|скарбнич|шкатулк|модул|мобіл|карусел|піаніно|мелоді|супровід|ефект|функці)"
+    r"|мелодії|мелодію|мелодіями|мелодій(?![нй])|пісеньк\w*|починає\s+співати|пісні,\s*вірші"
+    r"|(?:грає|грають|відтворю\w*)\s+(?:\w+\s+){0,2}(?:мелоді\w*|пісн\w*|пісен\w*|музик\w*)"
+    r"|співає|співають|заспіває|озвучен\w*|озвучк\w*|звуков\w*\s+ефект\w*|зі\s+звук\w*|із\s+звук\w*|зі\s+звуков\w*"
+    r"|кнопк\w*\s+з\s+нотою|караоке|мікрофон)")
 _MUSIC_NO = re.compile(r"без\s+(?:музик|звук|муз)")
 
 
-def _pick_music(opts: list, text: str):
+def _pick_music(opts: list, text: str, name: str = ""):
     """Атрибут «Музичний супровід» (так/ні): «з музичним супроводом» — коли в назві/описі є ознаки звуку/музики (музичн, звук, мелод, пісн,
     співає, грає, озвучен…) і нема «без звуку/музики»; інакше «без музичного супроводу». Опції шукаємо за текстом («з музичним»/«без музичного»)."""
     t = _norm_opt(text)
-    yes = bool(_MUSIC_YES.search(t)) and not _MUSIC_NO.search(t)
+    yes = (bool(_MUSIC_YES.search(t)) or bool(re.search(_B + r"музичн", _norm_opt(name)))) and not _MUSIC_NO.search(t)   # «музична/музичний» в НАЗВІ = іграшка грає
     for oc, ua, _ru in opts:
         u = _norm_opt(ua)
         if (yes and u.startswith("з музичн")) or (not yes and u.startswith("без музичн")):
@@ -660,7 +666,7 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             if by_name and (not found or col in _GENERIC_COLORS):      # конкретний колір у назві сильніший за «різнобарв'я» з опису
                 found = by_name
         elif t.startswith("музичний супровід"):                                 # так/ні за ознаками звуку в назві/описі (рішення власника 26.12.2026)
-            found = _pick_music(opts, name + " " + free)
+            found = _pick_music(opts, name + " " + free, name)
         elif t.startswith("матеріал"):
             mat = specs.get("material") or ""
             found = ([_find_option(opts, mat)] if _find_option(opts, mat) else None) or ea.match_options(opts, mat, multi) \

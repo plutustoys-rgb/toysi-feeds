@@ -88,7 +88,7 @@ class TestClassifyIntegration(unittest.TestCase):
     def test_missing_weight_estimated_and_flagged(self):
         why, rec = self.run_one(mk_item(description="Іграшка.<br/><b>Бренд:</b> Kinsmart<br/><b>Країна виробник:</b> Китай"))
         self.assertEqual(why, "ok")
-        self.assertEqual(rec["estimated"], {"dims": False, "weight": True, "country": False, "rule": "cv", "age": False, "age_class": False, "gender": False})
+        self.assertEqual(rec["estimated"], {"dims": False, "weight": True, "country": False, "rule": "cv", "age": False, "age_class": False, "color": False, "gender": False})
         self.assertEqual(rec["dims"], (160.0, 80.0, 70.0))
         self.assertEqual(rec["weight"], round(0.2 * 160 * 80 * 70 / 1000.0, 1))
 
@@ -101,7 +101,7 @@ class TestClassifyIntegration(unittest.TestCase):
     def test_facts_are_not_estimated(self):
         why, rec = self.run_one(mk_item())
         self.assertEqual(why, "ok")
-        self.assertEqual(rec["estimated"], {"dims": False, "weight": False, "country": False, "rule": "", "age": False, "age_class": False, "gender": False})
+        self.assertEqual(rec["estimated"], {"dims": False, "weight": False, "country": False, "rule": "", "age": False, "age_class": False, "color": False, "gender": False})
 
     def test_no_group_no_estimate(self):
         self.d.estimates = {}
@@ -127,7 +127,7 @@ class TestClassifyIntegration(unittest.TestCase):
         items = {"100": mk_item(description="Іграшка.<br/><b>Країна виробник:</b> Китай"), "101": mk_item(id="101")}
         _x, _u, rep = g.build_feed_ex(items, {}, self.d, COST, today=date(2026, 12, 26))
         self.assertEqual(rep["offers"], 2)
-        self.assertEqual(rep["estimated"], {"estimated_any": 1, "estimated_dims": 0, "estimated_weight": 1, "estimated_country": 0, "estimated_age": 0, "estimated_age_class": 0, "estimated_gender": 0})
+        self.assertEqual(rep["estimated"], {"estimated_any": 1, "estimated_dims": 0, "estimated_weight": 1, "estimated_country": 0, "estimated_age": 0, "estimated_age_class": 0, "estimated_color": 0, "estimated_gender": 0})
 
 
 class TestColorOptionsMerge(unittest.TestCase):
@@ -507,3 +507,56 @@ class TestClassAgeAndNeutralGender(unittest.TestCase):
         self.assertEqual(why, "ok"); self.assertEqual((rec["estimated"]["age"], rec["estimated"]["age_class"], rec["estimated"]["gender"]), (True, True, True))
         why, rec = run("Модель Зайчик", fills={"2289": "a5", "2469": "b"})                           # експерт: не факт, але й не клас
         self.assertEqual(why, "ok"); self.assertEqual((rec["estimated"]["age"], rec["estimated"]["age_class"], rec["estimated"]["gender"]), (True, False, True))
+
+
+class TestMulticolour78(unittest.TestCase):
+    OPTS = [["c1", "білий", ""], ["c2", "червоний", ""], ["mc", "різнокольоровий", ""]]
+
+    def kind(self, code, name, specs=None, free=""):
+        return g._multicolour_kind(code, name, free, specs or {})
+
+    def test_class_plasticine_sets_only_in_858_862(self):
+        self.assertEqual(self.kind("858", 'Набір для творчості з повітряним пластиліном "ЛіпиКазки" (ЗАЙЧИК)'), "class")
+        self.assertEqual(self.kind("858", 'Набір для ліплення "MIMI ТІСТО Капібара" (укр)'), "class")
+        self.assertIsNone(self.kind("775", "Пластилін набір"))                                  # інші листки — не чіпаємо
+
+    def test_single_colour_classes_and_accessories_not_set(self):
+        for n in ("Глина самозастигаюча Kite Creative, теракотова, 500 гр", 'Набір для кінетичного піску "Magic Sand"',
+                  "Слайм Strateg 100 г", "Сортер + дошка для пластиліну Тварини", "Набір аксесуарів для ліплення",
+                  "Пластилін червоний 200 г", "Зроби свій брелок Worry Stones з повітряним пластиліном", "Набір інструментів для ліплення (Малиновий)", "Набір для шиття Хрюша"):
+            self.assertIsNone(self.kind("858", n), n)
+
+    def test_explicit_single_colour_in_specs_blocks(self):
+        self.assertIsNone(self.kind("858", "Набір пластиліну", {"color": "Синій"}))
+        self.assertEqual(self.kind("858", "Набір пластиліну", {"color": "різнокольоровий"}), "fact")
+
+    def test_fact_words(self):
+        for n in ("Пластилін 18 кол. 360г", 'Набір "UDO" 36 кольорів по 6г', "Рухомі очі, 20мм, кольорові", "Помпони різнокольорові"):
+            self.assertEqual(self.kind("862", n), "fact", n)
+        self.assertIsNone(self.kind("862", "Помпони 1 колір 15 шт"))
+
+    def test_option_picked_and_expert_beats_class(self):
+        d = mk_dicts()
+        d.attr_sets = {"858": {"title": "Ліплення", "attrs": [{"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}}
+        d.attr_opts = {("858", "78"): self.OPTS}
+        it = mk_item(name='Набір з повітряним пластиліном "Квіти"')
+        out, miss = g.fill_required_attrs("858", it, {}, d)
+        self.assertIsNone(miss); self.assertEqual(out[0][2], "mc")
+        out, miss = g.fill_required_attrs("858", it, {}, d, fills={"78": "c2"})
+        self.assertEqual(out[0][2], "c2")                                                       # експерт сильніший за клас
+        out, miss = g.fill_required_attrs("858", mk_item(name="Глина самозастигаюча"), {}, d)
+        self.assertEqual(miss, "missing_attr:78")
+
+    def test_counter_class_only(self):
+        d = mk_dicts()
+        d.attr_sets = {"782": {"title": "Моделі", "attrs": [{"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}}
+        d.attr_opts = {("782", "78"): self.OPTS}
+        d.estimates = ee.build_table(facts(9))
+        g._MULTICOLOUR_LEAVES.add("782")
+        try:
+            why, rec = g.classify(mk_item(name='Набір з пластиліном "Квіти"'), None, d, COST, date(2026, 12, 26))
+            self.assertEqual(why, "ok"); self.assertTrue(rec["estimated"]["color"])
+            why, rec = g.classify(mk_item(name="Набір з пластиліном 12 кольорів"), None, d, COST, date(2026, 12, 26))
+            self.assertEqual(why, "ok"); self.assertFalse(rec["estimated"]["color"])          # факт, не клас
+        finally:
+            g._MULTICOLOUR_LEAVES.discard("782")

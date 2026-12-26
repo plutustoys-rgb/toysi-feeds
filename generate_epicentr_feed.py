@@ -676,6 +676,35 @@ def _pick_size_class(opts: list, h: float):
     return None
 
 
+# «Колір виробника» (78) = «різнокольоровий» для багатоколірних наборів листків 858 (ліплення) і 862 (рукоділля). Два рівні, обидва консервативні:
+#  факт  — у назві/описі прямо сказано кольорів ≥2 («18 кол.», «6 кольорів», «кольорові», «різнокольорові», «мультиколор»);
+#  клас  — набір пластиліну/«тіста» для ліплення (багатоколірний за природою), у назві й характеристиках НЕМАЄ жодного конкретного кольору
+#          і нема слів аксесуар/інструмент/дошка/сортер/форма/брелок. Одноколірні класи (глина, кінетичний пісок, слайм) — не ставимо.
+_MULTICOLOUR_LEAVES = {"858", "862"}
+_MC_FACT = re.compile(r"\bр[іi]знокольор\w*|\bр[іi]знобарв\w*|\bмультиколор\w*|\bкольорові\b|\b(?:[2-9]|[1-9]\d)\s*(?:кольор\w*|кол\b)", re.I)
+_MC_CLASS = re.compile(r"пластилін\w*|\bтісто\b|\bтісто[- ]пластилін|\bu?[ʼ']?do\s+clay\b|\bюдо\b", re.I)
+_MC_NOT = re.compile(r"брелок|брелк\w*|аксесуар\w*|інструмент\w*|дошк\w*|сортер\w*|\bформ\w*|стек\w*|\bскалк\w*", re.I)
+_ONE_COLOUR = re.compile(r"\b(?:червон|син|зелен|жовт|біл|чорн|рожев|фіолет|оранж|помаранч|сір|коричнев|бежев|золот|срібн|блакитн|теракот|голуб|бірюз|лілов|малинов|салатов|персиков|м'ятн|лимонн|жовтогар)\w*", re.I)
+
+
+def _multicolour_kind(code: str, name: str, free: str, specs: dict):
+    """'fact' / 'class' / None. Конкретний колір у характеристиках (крім «різнокольоровий») або в назві — завжди None."""
+    if code not in _MULTICOLOUR_LEAVES:
+        return None
+    col = _norm_opt(specs.get("color") or "")
+    if col and col not in _GENERIC_COLORS:
+        return None
+    if _MC_FACT.search(name) or (col in _GENERIC_COLORS) or _MC_FACT.search(free or ""):
+        return "fact"
+    if _ONE_COLOUR.search(name) or _MC_NOT.search(name):
+        return None
+    return "class" if _MC_CLASS.search(name) else None
+
+
+def _multicolour_option(code: str, name: str, free: str, specs: dict, opts: list):
+    return _find_option(opts, "різнокольоровий") if _multicolour_kind(code, name, free, specs) else None
+
+
 def _base_colour_option(d, code: str, opts: list, fills: dict):
     """Опція «Колір виробника» (78) з тим самим текстом, що й експертно обраний «Базовий колір» (12097) цього листка; інакше None."""
     w = fills.get("12097")
@@ -772,6 +801,9 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             by_name = ea.match_options(opts, name, multi)
             if by_name and (not found or col in _GENERIC_COLORS):      # конкретний колір у назві сильніший за «різнобарв'я» з опису
                 found = by_name
+            if not found and ac == "78" and not (fills and fills.get(ac)):     # без факту кольору й без експерта — багатоколірний набір (факт/клас), див. _multicolour_kind
+                mc = _multicolour_option(code, name, free, specs, opts)
+                found = [mc] if mc else None
         elif t.startswith("габарити") and code in _HEIGHT_LEAVES:                 # клас розміру за висотою іграшки (див. _toy_height_cm)
             h = _toy_height_cm(name, free)
             found = _pick_size_class(opts, h) if h is not None else None
@@ -885,6 +917,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     est_age = any(a[0] in ("2289", "2037") for a in attrs) and _age_years(item, ua_specs, free_txt) is None      # вік НЕ з прямого факту (клас або експертні fills)
     pid_fills = (getattr(d, "fills", None) or {}).get(pid) or {}
     est_age_class = any(a[0] == "2289" for a in attrs) and _age_years(item, ua_specs, free_txt) is None and not pid_fills.get("2289")   # саме за класом
+    est_color = any(a[0] == "78" and _norm_opt(a[3]) == "різнокольоровий" for a in attrs) and _multicolour_kind(cat["code"], item.get("name") or "", free_txt, ua_specs) == "class" and not pid_fills.get("78")   # колір за КЛАСОМ набору, не з факту й не від експерта
     est_gender = any(a[0] == "2469" for a in attrs) and not ea.gender_explicit((item.get("name") or "") + " " + free_txt)   # стать — «унісекс»/за видом, а не за прямим словом
     comp = ep.competitor_usable(d.market.get(pid), today)
     pr = ep.decide_price(cost, cat["code"], comp)
@@ -896,7 +929,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "no_name", None
     return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
                   "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs,
-                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"], "age": est_age, "age_class": est_age_class, "gender": est_gender},
+                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"], "age": est_age, "age_class": est_age_class, "color": est_color, "gender": est_gender},
                   "dims_from_name": dims_name}
 
 
@@ -1007,6 +1040,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
         est_n["dims_from_name"] += bool(rec.get("dims_from_name"))
         est_n["estimated_age"] += bool(e.get("age"))
         est_n["estimated_age_class"] += bool(e.get("age_class"))
+        est_n["estimated_color"] += bool(e.get("color"))
         est_n["estimated_gender"] += bool(e.get("gender"))
         est_n["estimated_any"] += bool(e.get("dims") or e.get("weight") or e.get("country"))
         offers.append(render_offer(rec, d, hold))
@@ -1017,7 +1051,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     tail = "\n</offers>\n</yml_catalog>\n"
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
               "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
-              "photo_unchecked": unchecked, "photo_promoted": photo_promoted, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country", "estimated_age", "estimated_age_class", "estimated_gender")},
+              "photo_unchecked": unchecked, "photo_promoted": photo_promoted, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country", "estimated_age", "estimated_age_class", "estimated_color", "estimated_gender")},
               "dims_from_name": est_n["dims_from_name"]}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 

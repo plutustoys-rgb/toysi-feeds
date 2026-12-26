@@ -424,7 +424,7 @@ def header_season_html():
     if _in_ny_header_window(md) and "novorichnyi-podarunok-dytyni" in gifts:
         return ('<a class="hseason" href="novorichnyi-podarunok-dytyni.html">Новорічні подарунки</a>'
                 + ('<a class="hseason" href="podarunok-na-rizdvo.html">Подарунок на Різдво</a>' if "podarunok-na-rizdvo" in gifts else ""))
-    if md < (11, 1) and "podarunok-na-den-narodzhennia" in gifts:   # SEO 25.12 (слово власника): з 1.01 до 31.10 без кінцевої дати — вічнозелена добірка; лише збудована сторінка
+    if md < (11, 1) and "podarunok-na-den-narodzhennia" in gifts:   # SEO 25.12 (слово власника; з 26.12 — з 8.01, до того діє вікно Нового року/Різдва) до 31.10 без кінцевої дати — вічнозелена добірка; лише збудована сторінка
         return '<a class="hseason" href="podarunok-na-den-narodzhennia.html">Подарунок на день народження</a>'
     return ""
 

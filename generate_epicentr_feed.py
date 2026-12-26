@@ -610,6 +610,84 @@ def _pick_music(opts: list, text: str, name: str = ""):
     return None
 
 
+_HEIGHT_LEAVES = {"775", "773", "779", "781"}      # М'які іграшки, Ляльки, Ігрові фігурки, Пупси: «Висота» = висота самої іграшки (см)
+_H_CM = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d)?)\s*(?:см|cm)\b", re.I)
+_H_DESC = re.compile(r"висот\w*([^\d\n]{0,20})(\d{1,3}(?:[.,]\d)?)\s*(?:см|cm)\b", re.I)
+_H_BAD_CTX = re.compile(r"довжин|короб|пакуван|упаков|будин|pods|блок|одяг|діаметр|ширин|підстав|шарф|хвіст|\d\s*(?:см|cm)?\s*[хx×*]\s*$|\d\s*[-–—]\s*$", re.I)
+
+
+def _toy_height_cm(name: str, free: str) -> float | None:
+    """Висота іграшки (см) лише з ЯВНОГО факту: єдине число «N см» у назві; інакше єдине «висота … N см» в описі. Число відкидається, коли
+    воно частина ланцюжка розмірів («24*6*33 см», «25 х 30 см» — це габарит коробки/виробу), діапазону («7-8 см»), або поряд слова про
+    довжину/коробку/упаковку/будинок/одяг/діаметр тощо (довжина шарфа, висота будиночка). Кілька різних чисел або нема — None
+    (не вигадуємо). Межі 3–150 см."""
+    for text, rx in ((name or "", _H_CM), (free or "", _H_DESC)):
+        vals = set()
+        for m in rx.finditer(text):
+            num = m.group(m.lastindex)
+            ctx = text[max(0, m.start(m.lastindex) - 28):m.start(m.lastindex)]
+            if rx is _H_DESC:
+                pre = re.split(r"[.!?;]\s", text[max(0, m.start() - 60):m.start()])[-1]            # лише поточне речення перед «висота»
+                ctx = pre + " " + m.group(1)                                                       # + проміжок між «висота» і числом
+                if re.search(r"висот\w*\s+(?:та|і|й|,)\s", m.group(0), re.I) or re.search(r"для\s+лял\w*[^.]{0,25}$", pre, re.I):
+                    continue                                                  # «у висоту та 90 см у ширину»; «для ляльок (Baby born) висотою 43 см»
+            if _H_BAD_CTX.search(ctx) or (rx is _H_CM and re.match(r"\s*(?:набір\s+)?(?:одяг|аксесуар)|.*\b(?:одяг|вбранн)\w*\s+для\s+лял", text, re.I)):
+                continue                                                  # «Набір одягу для ляльки … (43 см)» — 43 це розмір ляльки
+            if re.match(r"\s*(?:[хx×*]\s*\d|[-–—]\s*\d)", text[m.end(m.lastindex):m.end(m.lastindex) + 6]) \
+                    or re.match(r"\s*(?:[хx×*]\s*\d)", text[m.end():m.end() + 6]):
+                continue                                                  # число — початок ланцюжка/діапазону («15 см х 20 см»)
+            vals.add(float(num.replace(",", ".")))
+        if len(vals) == 1:
+            h = vals.pop()
+            return h if 3 <= h <= 150 else None
+    return None
+
+
+def _pick_size_class(opts: list, h: float):
+    """Опція «Габарити» за висотою (ціла частина, см): «до N см», «від A до B см», «від N см і більше»."""
+    hi = int(h)
+    for oc, ua, _ru in opts:
+        u = _norm_opt(ua)
+        m = re.fullmatch(r"до (\d+) см", u)
+        if m and hi <= int(m.group(1)):
+            return [(oc, ua)]
+        m = re.fullmatch(r"від (\d+) до (\d+) см", u)
+        if m and int(m.group(1)) <= hi <= int(m.group(2)):
+            return [(oc, ua)]
+        m = re.fullmatch(r"від (\d+) см і більше", u)
+        if m and hi >= int(m.group(1)):
+            return [(oc, ua)]
+    return None
+
+
+def _base_colour_option(d, code: str, opts: list, fills: dict):
+    """Опція «Колір виробника» (78) з тим самим текстом, що й експертно обраний «Базовий колір» (12097) цього листка; інакше None."""
+    w = fills.get("12097")
+    w = str(w[0] if isinstance(w, list) and w else w)
+    base = {oc: ua for oc, ua, _ru in (d.attr_opts.get((code, "12097")) or [])}.get(w)
+    return _find_option(opts, base) if base else None
+
+
+def _base_colour_for_78(d, code: str, opts: list, specs: dict, name: str):
+    """«Колір виробника» (78) без експертного fills: колір спершу визначається по короткому довіднику «Базового кольору» (12097) цього листка
+    (колір з характеристик, потім з назви), і лише його текст шукається серед опцій 78 — щоб не брати префіксні збіги-«синоніми»
+    («корида», «чорнильний»). Нема 12097 у листку або колір не визначено — None (далі діє звичайна логіка)."""
+    base_opts = d.attr_opts.get((code, "12097")) or []
+    if not base_opts:
+        return None
+    col = _norm_opt(specs.get("color") or "")
+    picked = []
+    if col:
+        one = _find_option(base_opts, col) or (_find_option(base_opts, _COLOR_BASE[col]) if col in _COLOR_BASE else None)
+        picked = [one] if one else (ea.match_options(base_opts, col, False) or [])
+    by_name = ea.match_options(base_opts, name, False)
+    if by_name and (not picked or col in _GENERIC_COLORS):
+        picked = by_name
+    if len(picked) != 1:
+        return None
+    return _find_option(opts, picked[0][1])
+
+
 def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: dict | None = None, missing_out: list | None = None):
     """Повертає (список (paramcode, назва_атрибута, код_значення, текст_значення), None) або (None, 'missing_attr:<код>').
     Лише обов'язкові несистемні характеристики select/multiselect із довідника; значення — з даних постачальника, а коли явного значення нема —
@@ -623,6 +701,11 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             continue
         ac, title, typ = a["code"], a.get("title") or "", a.get("type")
         opts = d.attr_opts.get((code, ac))
+        if ac == "110" and typ == "float" and not opts and code in _HEIGHT_LEAVES:          # висота іграшки з назви/опису (явний факт)
+            h = _toy_height_cm(name, free)
+            if h is not None:
+                out.append((ac, title, None, f"{int(h) if h == int(h) else h:.10g}"))
+                continue
         if typ in ("float", "int") and not opts and fills and fills.get(ac) not in (None, "", []):     # число з експертного файлу (лише явно вказане в тексті)
             try:
                 num = float(str(fills[ac]).replace(",", "."))
@@ -657,6 +740,10 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             found = ea.pick_gender(opts, name + " " + free)
         elif t == "мова":
             found = ea.pick_language(opts, name + " " + free)
+        elif ac == "78" and fills and fills.get("12097") and _base_colour_option(d, code, opts, fills):
+            found = [_base_colour_option(d, code, opts, fills)]                    # «Колір виробника» = обраний «Базовий колір» (не збіг за префіксом із назви)
+        elif ac == "78" and (bc := _base_colour_for_78(d, code, opts, specs, name)):
+            found = [bc]               # без експерта: колір через довідник 12097, не префіксний збіг
         elif t.startswith(("колір", "базовий колір")):
             col = _norm_opt(specs.get("color") or "")
             if col:
@@ -665,6 +752,9 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             by_name = ea.match_options(opts, name, multi)
             if by_name and (not found or col in _GENERIC_COLORS):      # конкретний колір у назві сильніший за «різнобарв'я» з опису
                 found = by_name
+        elif t.startswith("габарити") and code in _HEIGHT_LEAVES:                 # клас розміру за висотою іграшки (див. _toy_height_cm)
+            h = _toy_height_cm(name, free)
+            found = _pick_size_class(opts, h) if h is not None else None
         elif t.startswith("музичний супровід"):                                 # так/ні за ознаками звуку в назві/описі (рішення власника 26.12.2026)
             found = _pick_music(opts, name + " " + free, name)
         elif t.startswith("матеріал"):

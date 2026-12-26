@@ -344,6 +344,21 @@ class TestCategoryRulesAndGates(unittest.TestCase):
         cat, why = g.category_for(mk_item(), self.d)
         self.assertEqual((cat["code"], why), ("782", None))
 
+    def test_expert_cat_fill_overrides_low_confidence_only(self):
+        self.d.attr_sets["777"] = {"title": "Дитячі ігрові набори", "attrs": []}
+        self.d.attr_sets["858"] = {"title": "Дитяче ліплення", "attrs": []}
+        low = mk_item(category_id="11")                                     # категорія conf=low: без експертного листка не йде
+        self.assertEqual(g.category_for(low, self.d), (None, "category_low_confidence"))
+        self.d.cat_fill = {"100": "858"}
+        cat, why = g.category_for(low, self.d)
+        self.assertEqual((cat["code"], cat["name"], cat["conf"], why), ("858", "Дитяче ліплення", "high", None))
+        self.d.cat_fill = {"100": "9999"}                                    # листка нема у словнику -> не йде
+        self.assertEqual(g.category_for(low, self.d), (None, "category_low_confidence"))
+        self.d.cat_fill = {"100": "858"}                                     # високовпевнена категорія: експертний файл її не змінює
+        self.assertEqual(g.category_for(mk_item(), self.d)[0]["code"], "782")
+        self.d.cat_fill = {"100": "858"}
+        self.assertEqual(g.category_for(mk_item(id="101", category_id="11"), self.d), (None, "category_low_confidence"))
+
     def run_one(self, item):
         return g.classify(item, None, self.d, COST, date(2026, 12, 14))[0]
 

@@ -585,7 +585,7 @@ def _age_years(item: dict, specs: dict, free: str = ""):
 # (за звичним маркуванням іграшок з дрібними деталями). Консервативно: нижче 3 не ставимо ніколи. Клас змішаний (м'які іграшки, ляльки, малюки,
 # ігрові набори, фігурки, машинки, електронні) — не ставимо: товар лишається missing_attr.
 _CLASS_MIN_AGE = {"772": 3, "776": 3, "860": 3, "858": 3, "862": 3, "859": 3, "8717": 3}
-_BABY_HINT = re.compile(r"місяц|\bмісяц|народжен|немовл|малюк|найменш|\b0\s*\+|\b[0-2]\s*[-–]\s*[0-3]\s*(?:р|рок|років)|\b[01]\s*\+|від\s+[01]\s*(?:р|рок|рік|років)|1[,.]5\s*(?:р|рок|років)|toddler|baby\b|дошкільн\w*\s+вік\w*\s+до", re.I)
+_BABY_HINT = re.compile(r"\bперш\w*|\bmaxi\b|\bjumbo\b|велик\w*\s+(?:деталей|деталі|блок\w*|елемент\w*|цегл\w*|кубик\w*)|\bдо\s+\d+\s*(?:р\b|рок|років)|\b[2-4]\s*[-–]\s*[2-4]\s*(?:ел|шт|дет)\w*|для\s+маленьких|місяц|\bмісяц|народжен|немовл|малюк|найменш|\b0\s*\+|\b[0-2]\s*[-–]\s*[0-3]\s*(?:р|рок|років)|\b[01]\s*\+|від\s+[01]\s*(?:р|рок|рік|років)|1[,.]5\s*(?:р|рок|років)|toddler|baby\b|дошкільн\w*\s+вік\w*\s+до", re.I)
 _NEUTRAL_GENDER_LEAVES = {"231", "4879", "8717"}                            # дитячі книги, шкільні зошити, розмальовки: стать не ознака товару
 
 
@@ -742,11 +742,11 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
         found = None
         if ac == "2289" or t.startswith("вік дитини"):                          # Вік дитини («від N років»)
             n = _age_years(item, specs, free)
-            if n is None:
-                n = _class_age_years(code, name, free)                          # факту нема — консервативно за класом (≥3 років), див. _CLASS_MIN_AGE
+            if n is None and not (fills and fills.get(ac)):                    # порядок: факт → експертні fills → клас (клас НЕ затирає експерта)
+                n = _class_age_years(code, name, free)                          # факту й експерта нема — консервативно за класом (≥3 років), див. _CLASS_MIN_AGE
             if n is not None:
                 for oc, ua, ru in opts:
-                    m = re.match(r"від\s+(\d+)\s", _norm_opt(ua) + " ")
+                    m = re.match(r"від\s+(\d+)\s+(?:рок|рік|роки|років|року)", _norm_opt(ua))    # лише РОКИ: «від 3 місяців» ≠ «від 3 років»
                     if m and int(m.group(1)) == n:
                         found = [(oc, ua)]
                         break
@@ -756,7 +756,7 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
                 found = [(oc, ua) for oc, ua, ru in opts if _norm_opt(ua) == f"{n}+"][:1] or None
         elif t.startswith("стать"):
             found = ea.pick_gender(opts, name + " " + free)
-            if not found and multi and code in _NEUTRAL_GENDER_LEAVES:         # клас без статі й без унісекс-опції: обидві опції
+            if not found and multi and code in _NEUTRAL_GENDER_LEAVES and not (fills and fills.get(ac)):   # клас без статі й без унісекс-опції: обидві опції; експертні fills мають пріоритет
                 found = ea.pick_gender_neutral(opts, name + " " + free)
         elif t == "мова":
             found = ea.pick_language(opts, name + " " + free)
@@ -882,7 +882,9 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     if miss:
         return miss, None
     free_txt = dp.free_text(item.get("description") or "")
-    est_age = any(a[0] in ("2289", "2037") for a in attrs) and _age_years(item, ua_specs, free_txt) is None      # вік поставлено за класом, а не за фактом
+    est_age = any(a[0] in ("2289", "2037") for a in attrs) and _age_years(item, ua_specs, free_txt) is None      # вік НЕ з прямого факту (клас або експертні fills)
+    pid_fills = (getattr(d, "fills", None) or {}).get(pid) or {}
+    est_age_class = any(a[0] == "2289" for a in attrs) and _age_years(item, ua_specs, free_txt) is None and not pid_fills.get("2289")   # саме за класом
     est_gender = any(a[0] == "2469" for a in attrs) and not ea.gender_explicit((item.get("name") or "") + " " + free_txt)   # стать — «унісекс»/за видом, а не за прямим словом
     comp = ep.competitor_usable(d.market.get(pid), today)
     pr = ep.decide_price(cost, cat["code"], comp)
@@ -894,7 +896,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "no_name", None
     return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
                   "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs,
-                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"], "age": est_age, "gender": est_gender},
+                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"], "age": est_age, "age_class": est_age_class, "gender": est_gender},
                   "dims_from_name": dims_name}
 
 
@@ -1004,6 +1006,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
         est_n["estimated_country"] += bool(e.get("country"))
         est_n["dims_from_name"] += bool(rec.get("dims_from_name"))
         est_n["estimated_age"] += bool(e.get("age"))
+        est_n["estimated_age_class"] += bool(e.get("age_class"))
         est_n["estimated_gender"] += bool(e.get("gender"))
         est_n["estimated_any"] += bool(e.get("dims") or e.get("weight") or e.get("country"))
         offers.append(render_offer(rec, d, hold))
@@ -1014,7 +1017,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     tail = "\n</offers>\n</yml_catalog>\n"
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
               "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
-              "photo_unchecked": unchecked, "photo_promoted": photo_promoted, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country", "estimated_age", "estimated_gender")},
+              "photo_unchecked": unchecked, "photo_promoted": photo_promoted, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country", "estimated_age", "estimated_age_class", "estimated_gender")},
               "dims_from_name": est_n["dims_from_name"]}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 

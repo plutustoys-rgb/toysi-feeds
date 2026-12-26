@@ -48,6 +48,7 @@ DICT_DIRS = [Path(p) for p in (os.environ.get("EPICENTR_DICT_DIR"),) if p] + [HE
 DICT_DIR = DICT_DIRS[0] if os.environ.get("EPICENTR_DICT_DIR") else HERE / "epicentr_dict"
 CATEGORY_MAP_FILE = HERE / "epicentr_category_map.json"
 ATTR_FILL_FILE = HERE / "epicentr_attr_fill.json"      # експертні значення обов'язкових атрибутів {pid: {код_атрибута: valuecode, "src": "expert"}}
+CAT_FILL_FILE = HERE / "epicentr_cat_fill.json"        # експертний листок Епіцентру для товару з низьковпевненої категорії Toysi {pid: код_листка}
 # Ціни конкурентів на Епіцентрі збирає ноутбук (краулер потребує node; щонеділі) і публікує БЕЗ собівартості у приватну-для-людей, але
 # публічну гілку `epicentr-market-data` (лише {наш_id: {min_price,...}} — це публічні ціни чужих карток). VPS тягне звідти й тримає
 # останню вдалу копію поруч із кодом (рядок «Ціни Епіцентру» у SYSTEM_MAP).
@@ -175,6 +176,11 @@ def category_for(item: dict, d: "Dicts"):
     if not cat:
         return None, "category_unmapped"
     if _CONF_RANK.get(cat.get("conf"), 0) < _CONF_RANK.get(MIN_CONFIDENCE, 2):
+        # Категорія Toysi змішана/сумнівна для всього розділу, але конкретний товар може точно відповідати листку: експертна перевірка ЗА ТОВАРОМ
+        # (епітет «за назвою й описом»; epicentr_cat_fill.json). Лише листок зі словником атрибутів, інакше товар не йде.
+        code = str((getattr(d, "cat_fill", None) or {}).get(str(item.get("id") or "")) or "")
+        if code and code in d.attr_sets:
+            return {"code": code, "name": d.attr_sets[code].get("title") or "", "conf": "high", "weapon": bool(cat.get("weapon"))}, None
         return None, "category_low_confidence"
     return cat, None
 
@@ -279,6 +285,8 @@ class Dicts:
         self.category_map: dict = cm.get("map", {})
         fl = load_json(ATTR_FILL_FILE, {}) or {}
         self.fills: dict = fl if isinstance(fl, dict) else {}
+        cf = load_json(CAT_FILL_FILE, {}) or {}
+        self.cat_fill: dict = cf if isinstance(cf, dict) else {}
         leaf = load_dict_json("leaf_paths.json", [], dirs) or []
         self.leaf_title = {str(code): path.split(" > ")[-1] for path, code, deleted in leaf}
 

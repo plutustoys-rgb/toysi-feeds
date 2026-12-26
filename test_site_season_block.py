@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Регрес (SEO 25.11, до Миколая 11 днів): сезонні посилання на головній, у шапці й на хабі подарунків — лише ЗБУДОВАНІ сторінки, звичайні <a href>;
-шапка: «Подарунки на Миколая» до 4.12, з 5.12 (слово власника 05.12) «Новорічні подарунки» + «Подарунок на Різдво» до 31.12; блок 20.11–10.01."""
+шапка: «Подарунки на Миколая» до 4.12, з 5.12 (слово власника 05.12) «Новорічні подарунки» + «Подарунок на Різдво» до 7.01 (з 8.01 — день народження); блок 20.11–10.01."""
 import datetime, re, sys
 from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
@@ -44,7 +44,7 @@ for (y, m, d), want in (((2026, 11, 19), False), ((2026, 11, 20), True), ((2026,
     chk(f"сезонний блок {d:02d}.{m:02d}: {'є' if want else 'нема'}", (bs.season_strip_html() != "") == want)
 
 for (y, m, d), want in (((2026, 11, 25), "podarunok-na-mykolaia.html"), ((2026, 12, 4), "podarunok-na-mykolaia.html"), ((2026, 12, 5), "novorichnyi-podarunok-dytyni.html"), ((2026, 12, 7), "novorichnyi-podarunok-dytyni.html"),
-                        ((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 1), None), ((2026, 10, 15), None)):
+                        ((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 1), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 7), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 8), None), ((2026, 10, 15), None)):
     at(y, m, d)
     h = bs.header_season_html()
     chk(f"шапка {d:02d}.{m:02d}: {want or 'нема посилання'}", (want is None and h == "") or (want is not None and f'href="{want}"' in h and 'class="hseason"' in h))
@@ -71,23 +71,23 @@ chk("7.12, а сторінки «Новорічні подарунки» не з
 at(2026, 11, 25)
 hd = bs.header()
 chk("шапка містить посилання перед пошуком, порядок «логотип → сезон → пошук»", hd.index('class="logo"') < hd.index('class="hseason"') < hd.index('class="search"'))
-# SEO 25.12 (слово власника): з 1.01 до 31.10 — «Подарунок на день народження» (без кінцевої дати); лише коли сторінку збудовано; Миколай/Новий рік у своїх вікнах без змін
+# SEO 25.12/26.12 (слово власника): з 8.01 до 31.10 — «Подарунок на день народження» (без кінцевої дати); лише коли сторінку збудовано; Миколай/Новий рік у своїх вікнах без змін
 _BD = "podarunok-na-den-narodzhennia"
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L"), (_BD, "H", "L")]
-for (y, m, d), want in (((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 1), "podarunok-na-den-narodzhennia.html"), ((2027, 3, 15), "podarunok-na-den-narodzhennia.html"),
+for (y, m, d), want in (((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 1), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 7), "novorichnyi-podarunok-dytyni.html"), ((2027, 1, 8), "podarunok-na-den-narodzhennia.html"), ((2027, 3, 15), "podarunok-na-den-narodzhennia.html"),
                         ((2026, 10, 31), "podarunok-na-den-narodzhennia.html"), ((2026, 11, 1), "podarunok-na-mykolaia.html"), ((2026, 12, 4), "podarunok-na-mykolaia.html"), ((2026, 12, 5), "novorichnyi-podarunok-dytyni.html")):
     at(y, m, d)
     h = bs.header_season_html()
     chk(f"шапка (є сторінка дня народження) {d:02d}.{m:02d}.{y}: {want}", f'href="{want}"' in h and h.count('class="hseason"') == 1)
-at(2027, 1, 1)
-chk("1.01: текст «Подарунок на день народження», без Миколая/Нового року/Різдва", "Подарунок на день народження</a>" in bs.header_season_html() and not re.search(r"mykolaia|novorichn|rizdvo", bs.header_season_html()))
+at(2027, 1, 8)
+chk("8.01: текст «Подарунок на день народження», без Миколая/Нового року/Різдва", "Подарунок на день народження</a>" in bs.header_season_html() and not re.search(r"mykolaia|novorichn|rizdvo", bs.header_season_html()))
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]
 bs.GIFT_BUILT[:] = [(_BD, "H", "L")]
 at(2026, 11, 1)
 chk("1.11, а сторінки Миколая не збудовано, є день народження → в шапці нічого (день народження лише до 31.10)", bs.header_season_html() == "")
-at(2027, 1, 1)
+at(2027, 1, 8)
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]
-chk("1.01, а сторінки дня народження не збудовано → в шапці нічого (не 404)", bs.header_season_html() == "")
+chk("8.01, а сторінки дня народження не збудовано → в шапці нічого (не 404)", bs.header_season_html() == "")
 
 css = (HERE / "site" / "assets" / "styles.css").read_text(encoding="utf-8")
 chk("CSS: .hseason приховано на вузьких екранах, видно від 1100px; .season-strip є", re.search(r"\.hseason\{display:none", css) and "min-width:1100px){.hseason{display:block}" in css and ".season-strip{" in css)

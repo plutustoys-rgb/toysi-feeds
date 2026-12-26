@@ -370,3 +370,23 @@ class TestSoftToyAttrs(unittest.TestCase):
         out, miss = g.fill_required_attrs("775", it, {}, d, fills={"12097": "w1"})
         self.assertIsNone(miss)
         self.assertEqual({a[0]: a[3] for a in out}["78"], "коричневий")                 # а не «корінь/корида…»
+
+    def test_height_audit2_cases(self):
+        f = g._toy_height_cm
+        self.assertIsNone(f("Фігурка", "Розмір 60 см у висоту та 90 см у ширину"))
+        self.assertIsNone(f("Фігурка", "розміри пакування: довжина 19, ширина 23, висота 27 см"))
+        self.assertIsNone(f("Набір одягу для ляльки Baby Born з аксесуарами в наборі, комплект (43 см)", ""))
+        self.assertIsNone(f("Фігурка", "підходить для ляльок висотою 43 см"))
+        self.assertIsNone(f("Іграшка 20 см х 30 см", ""))
+        self.assertEqual(f("Кінь на липучках 22см", ""), 22.0)               # «х» в кінці слова — не ланцюжок
+
+    def test_manufacturer_colour_from_text_via_base_dictionary(self):
+        d = mk_dicts()
+        d.attr_sets["775"] = {"title": "Мʼякі", "attrs": [
+            {"code": "12097", "title": "Базовий колір", "type": "multiselect", "sys": False, "req": True},
+            {"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}
+        d.attr_opts = {("775", "12097"): [["w1", "коричневий", ""], ["w2", "чорний", ""]],
+                       ("775", "78"): [["m0", "коричневий, корида, кориця", ""], ["m1", "коричневий", ""], ["m2", "чорний, чорнильний", ""], ["m3", "чорний", ""]]}
+        it = mk_item(name="Мʼяка іграшка Ведмедик коричневий", description="Мʼяка іграшка.")
+        out, miss = g.fill_required_attrs("775", it, {}, d)
+        self.assertEqual({a[0]: a[3] for a in out}.get("78"), "коричневий")

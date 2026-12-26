@@ -13,7 +13,7 @@ def chk(n, c):
 U = "https://plutustoys.com.ua/product-y49155.html"
 OLD_HOOKS = ("Нова іграшка вже в наявності! 🎉", "Чудова ідея для подарунка! 🎁")
 chk("шаблони «Нова іграшка…» і «Чудова ідея…» прибрано з HOOKS", not any(h in sp.HOOKS for h in OLD_HOOKS))
-chk("є питання до батьків, усі зі знаком питання або закликом до коментаря", len(sp.QUESTIONS) >= 3
+chk("є питання до батьків, усі із закликом до коментаря", len(sp.QUESTIONS) >= 3
     and all("коментар" in q for q in sp.QUESTIONS))
 chk("у питаннях нема обіцянок/фактів про товар («підкажемо», «в наявності»)",
     not any(w in q.lower() for q in sp.QUESTIONS for w in ("підкаж", "наявн", "знижк", "грн")))

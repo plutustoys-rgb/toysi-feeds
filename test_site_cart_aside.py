@@ -74,7 +74,7 @@ chk("app.js: підказки про оплату при отриманні (.pa
 aside = re.search(r'<aside class="cart-aside".*?</aside>', cart, re.S).group(0)
 chk("колонка: «Ваше замовлення» (А), довіра (Б), add-on (В), Плутус (Г)", all(x in aside for x in ('id="aside-order"', 'class="aside-card trust-card"', 'addon-box addon-d', 'class="aside-card pack-card"')))
 chk("довіра: фіскальний чек, повернення 14 днів (посилання на returns.html), оплата при отриманні, рядок про 12:00 — без нових обіцянок («зазвичай»)", "Фіскальний чек" in aside and 'href="returns.html"' in aside and "Повернення протягом 14 днів" in aside
-    and "Оплата при отриманні" in aside and 'id="ship-today">🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня' in aside and "знижк" not in aside.lower() and "безкоштовн" not in aside.lower())
+    and "Оплата при отриманні" in aside and 'id="ship-today" data-off="2027-01-01">🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня' in aside and "знижк" not in aside.lower() and "безкоштовн" not in aside.lower())
 chk("Плутус: статичний ≈80 px із підписом «Плутус пакує вашу посилку»", 'class="mascot" src="assets/plutus_mascot_s.png" alt="Плутус" width="80" height="73"' in aside and "Плутус пакує вашу посилку" in aside)
 chk("підсумок доставки в колонці — «за тарифами оператора» (без орієнтовної суми, власник 21.10) І пояснення (сума залежить від міста/ваги/розмірів, комісія НП за накладений) — десктопний #cart-summary сховано, тож примітка має бути в колонці (аудит #691 F2)", "за тарифами оператора" in aside and "орієнтовно" not in aside and "сума залежить від міста, ваги та розмірів посилки" in aside and "комісія за накладений платіж: 20 ₴ + 2% від суми замовлення" in aside and 'id="aside-delivery"' in aside)
 chk("aside aria-label не вводить в оману на мобільному («Інформація про замовлення»)", 'aria-label="Інформація про замовлення"' in aside)
@@ -115,12 +115,12 @@ function el(id){ const h={}; return {id,value:"",textContent:"",_inner:"",style:
   const cartItems={"1":{id:"1",name:"Картина",price:468,photo:"https://x/1.jpg",qty:2},"2":{id:"2",name:"Дрібничка <b>",price:150,photo:"https://x/2.jpg",qty:1}};
   if(scenario!=="empty") ls.setItem("pt_cart_v1", JSON.stringify(scenario==="inpool"?Object.assign({}, cartItems, {"__": null}) && cartItems : cartItems));
   const E={}; ["cart-body","cart-summary","checkout-form","cart-aside","aside-items","aside-goods","aside-total","ship-today","cart-badge","sum-goods","sum-delivery","sum-total","aside-delivery"].forEach(i=>E[i]=el(i));
-  E["ship-today"].textContent="🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня"; E["cart-addons"]=el("cart-addons"); E["cart-addons"].textContent=poolJson;
+  E["ship-today"].textContent="🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня"; E["ship-today"].getAttribute=k=>(k==="data-off"?(scenario==="holiday"?"2026-10-11,2026-10-12":"2027-01-01"):null); E["cart-addons"]=el("cart-addons"); E["cart-addons"].textContent=poolJson;
   const boxes=[el("m"), el("d")];
   const docH={}; const ready=[];
   const doc={addEventListener(t,f){ if(t==="DOMContentLoaded") ready.push(f); }, getElementById(id){return E[id]||null}, querySelector(){return null}, querySelectorAll(sel){ return sel==="[data-addon]"?boxes:[]; },
     body:{addEventListener(t,f){ (docH[t]=docH[t]||[]).push(f); },appendChild(){}}, createElement(){return {style:{},appendChild(){}}}};
-  const HM={morning:[9,30], evening:[15,30], noon:[12,5], weekend:[9,30]}[scenario]||[9,30];
+  const HM={morning:[9,30], holiday:[9,30], evening:[15,30], noon:[12,5], weekend:[9,30]}[scenario]||[9,30];
   const day = scenario==="weekend" ? 17 : 12;                 // 12.10.2026 — понеділок; 17.10.2026 — субота
   const FIXED=new Date(Date.UTC(2026,9,day,HM[0]-3,HM[1],0));      // Київ = UTC+3 у жовтні 2026
   class FD extends Date{ constructor(...a){ super(...(a.length?a:[FIXED.getTime()])); } static now(){ return FIXED.getTime(); } }
@@ -172,6 +172,9 @@ function el(id){ const h={}; return {id,value:"",textContent:"",_inner:"",style:
     chk("після 12:00: лишається СТАТИЧНИЙ текст політики (нової обіцянки «наступного робочого дня» немає — аудит #691)", ev is not None and ev["ship"] == "🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня" and "наступного" not in ev["ship"])
     nn = run("noon")
     chk("межа: 12:05 вже НЕ «до 12:00» → статичний текст (мутація hh<=12 червоніє)", nn is not None and nn["ship"] == "🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня")
+    ho = run("holiday")
+    chk("будній день до 12:00, але дата в data-off (свято) → статичний текст, «передамо сьогодні» НЕ показується (SEO 26.12; мутація без перевірки off червоніє)", ho is not None and ho["ship"] == "🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня")
+    chk("бейдж у HTML має data-off із SHIP_OFF_DAYS і статичний текст", 'id="ship-today" data-off="2027-01-01">🚚 У робочі дні' in aside)
     we = run("weekend")
     chk("субота 9:30 за Києвом → статичний текст (не обіцяємо «сьогодні» у вихідні)", we is not None and we["ship"] == "🚚 У робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня")
     chk("апостроф у назві add-on екранується (&#39;), сирого «М'яка» в атрибуті нема (аудит #691 F1: ламало кнопку й давало ін'єкцію)", a is not None and "&#39;" in a["boxD"] and "М'яка" not in a["boxD"])

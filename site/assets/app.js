@@ -685,10 +685,11 @@
     var el=document.getElementById("ship-today");
     if(!el) return;
     try{
-      var f=new Intl.DateTimeFormat("en-GB",{hour:"numeric",hour12:false,weekday:"short",timeZone:"Europe/Kyiv"}).formatToParts(new Date());
-      var hh=0, wd="";
-      f.forEach(function(p){ if(p.type==="hour") hh=+p.value; if(p.type==="weekday") wd=p.value; });
-      if(wd && wd!=="Sat" && wd!=="Sun" && hh<12) el.textContent="🚚 Замовте до 12:00 — зазвичай передамо на відправку сьогодні";
+      var f=new Intl.DateTimeFormat("en-GB",{hour:"numeric",hour12:false,weekday:"short",year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Europe/Kyiv"}).formatToParts(new Date());
+      var hh=0, wd="", yy="", mm="", dd="";
+      f.forEach(function(p){ if(p.type==="hour") hh=+p.value; if(p.type==="weekday") wd=p.value; if(p.type==="year") yy=p.value; if(p.type==="month") mm=p.value; if(p.type==="day") dd=p.value; });
+      var off=(el.getAttribute("data-off")||"").split(",");   // свята: у ці дні «сьогодні» не обіцяємо (слово власника 26.12)
+      if(wd && wd!=="Sat" && wd!=="Sun" && hh<12 && off.indexOf(yy+"-"+mm+"-"+dd)<0) el.textContent="🚚 Замовте до 12:00 — зазвичай передамо на відправку сьогодні";
     }catch(e){}
   }
 

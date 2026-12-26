@@ -390,3 +390,13 @@ class TestSoftToyAttrs(unittest.TestCase):
         it = mk_item(name="Мʼяка іграшка Ведмедик коричневий", description="Мʼяка іграшка.")
         out, miss = g.fill_required_attrs("775", it, {}, d)
         self.assertEqual({a[0]: a[3] for a in out}.get("78"), "коричневий")
+
+    def test_height_audit3_cases(self):
+        f = g._toy_height_cm
+        self.assertIsNone(f("Фігурка", "підходить для ляльок BABY born висотою 43 см."))
+        self.assertIsNone(f("Одяг для ляльки (43 см)", ""))
+        self.assertIsNone(f("Набір одягу Baby Born 43 см", ""))
+        self.assertIsNone(f("Іграшка 15 см х 20 см", ""))
+        self.assertEqual(f('Лялька "Русалочка" з аксесуарами 29 см', ""), 29.0)
+        self.assertEqual(f("Фігурка", "Одягнена в гарне вбрання. Висота іграшки 16 см"), 16.0)
+        self.assertEqual(f("Фігурка", "Велика лялечка висотою 27 см"), 27.0)

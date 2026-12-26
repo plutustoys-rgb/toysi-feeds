@@ -223,3 +223,22 @@ class TestDimsFromName(unittest.TestCase):
         self.assertEqual(rec["dims"], (100.0, 100.0, 100.0))
         self.assertTrue(rec["dims_from_name"])
         self.assertFalse(rec["estimated"]["dims"])
+
+    def test_prefix_words_and_mixed_layout_units(self):
+        f = g.dims_from_name
+        for bad in ("Корзина 40х30х20 см", "Корона 30х20х10 см", "Король лев 30х20х10", "Корпус 20*10*5", "Корм 3х4х5"):
+            self.assertIsNone(f(bad), bad)                                              # слова-однокорінні — не мітка коробки
+        self.assertEqual(f("кор. 100х50х20 mм"), (100.0, 50.0, 20.0))                   # латиниця+кирилиця = мм (не ×10)
+        self.assertEqual(f("кор. 10х5х2 cм"), (100.0, 50.0, 20.0))
+        self.assertEqual(f("Поїзд у коробці 30х10х8"), (300.0, 100.0, 80.0))
+
+    def test_ru_name_fallback_and_report_counter(self):
+        d = mk_dicts()
+        d.estimates = {"cat": {"10": {"n": 20, "dens": 0.2, "dims_mm": [300.0, 200.0, 100.0], "wcap": 5000.0}}}
+        it = mk_item(name="Машинка Тест", params=[], description=DESC_UA.split("<br/><br/>")[0])
+        ru_item = {"id": "100", "name": "Машинка в коробке 10х10х10 см"}
+        self.assertEqual(g.dims_from_name(ru_item["name"]), (100.0, 100.0, 100.0))      # «коробке» (рос. форма в назві Toysi) — теж мітка
+        ru_item["name"] = "Машинка кор. 10х10х10 см"
+        why, rec = g.classify(it, ru_item, d, COST, date(2026, 12, 26))
+        self.assertEqual(rec["dims"] if why == "ok" else why, (100.0, 100.0, 100.0))
+        self.assertTrue(rec["dims_from_name"])

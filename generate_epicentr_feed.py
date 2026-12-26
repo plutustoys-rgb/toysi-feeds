@@ -498,8 +498,8 @@ def _dim_params(item: dict) -> tuple[float, float, float] | None:
 
 
 _NUM = r"(\d+(?:[.,]\d+)?)"
-_NAME_BOX_RE = re.compile(r"(?i)(?<![\w])(?:кор\.?|короб\.?|коробц[іи]|коробк[аиуіо]|коробці)[^\d\n]{0,8}" + _NUM + r"\s*[xх×*]\s*" + _NUM
-                          + r"\s*[xх×*]\s*" + _NUM + r"(?:\s*(мм|mm|см|cm)\b)?")
+_NAME_BOX_RE = re.compile(r"(?i)(?<![\w])(?:кор(?![а-яіїєґa-z])\.?|короб(?:\.|(?![а-яіїєґa-z]))|коробц[іи]|коробк[аиуіое])[^\d\n]{0,8}" + _NUM + r"\s*[xх×*]\s*" + _NUM
+                          + r"\s*[xх×*]\s*" + _NUM + r"(?:\s*([мm]{2}|[сc][мm])(?![а-яіїєґa-z]))?")
 
 
 def dims_from_name(name: str) -> tuple[float, float, float] | None:
@@ -514,7 +514,7 @@ def dims_from_name(name: str) -> tuple[float, float, float] | None:
     except ValueError:
         return None
     unit = (m.group(4) or "").lower()
-    if unit in ("мм", "mm"):
+    if len(unit) == 2 and unit[0] in "мm":                               # «мм»/«mm»/«mм» (латиниця+кирилиця) — міліметри; «см»/«cm»/«cм» — сантиметри
         mm = v
     else:
         if not unit and max(v) > 120:

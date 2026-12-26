@@ -31,7 +31,7 @@ SRC_ID_RE = re.compile(r"[0-9]{1,20}")                           # fullmatch; я
 DST_ID_RE = re.compile(r"(?:rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20}|category-[a-z0-9-]{1,80})")
 LINE_RE = re.compile(r"product-[0-9]{1,20} (?:product-(?:y[0-9A-Za-z_]{1,40}|rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20})|category-[a-z0-9-]{1,80})\.html")
 HEADER = ("# АВТО-ЗГЕНЕРОВАНО site_gone_redirects.py з site/gone_redirects.json — Apache RewriteMap txt: знята картка з попитом → 301 на живий аналог.\n"
-          "# Формат: «product-<знята> product-<ціль>.html». Знята сторінка не існує в збірці; ціль існує.\n")
+          "# Формат: «product-<знята> product-<ціль>.html» або «product-<знята> category-<slug>.html». Знята сторінка не існує в збірці; ціль існує.\n")
 
 
 def _warn(msg: str) -> None:

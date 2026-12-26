@@ -153,3 +153,40 @@ class TestColorOptionsMerge(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVerifiedMatches(unittest.TestCase):
+    """Верифіковані вручну збіги -> рівень confirmed у market; map.json має пріоритет; стара знімок -> ігнор; підлога лишається."""
+
+    def _file(self, matches, updated="2026-12-20"):
+        import tempfile, json as _j
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        _j.dump({"_meta": {"updated": updated}, "matches": matches}, f)
+        f.close()
+        return f.name
+
+    def test_adds_confirmed_and_keeps_existing(self):
+        fn = self._file({"1": {"card": "MP1", "competitor_price": 200.0}, "2": {"card": "MP2", "competitor_price": 300.0},
+                         "3": {"card": "MP3", "competitor_price": 0}, "4": {"card": "x", "competitor_price": "abc"}})
+        mk = {"2": {"min_price": 250, "confidence": "likely", "updated": "2026-12-20"},
+              "3": {"min_price": 9, "confidence": "low", "updated": "2026-12-20"}}
+        m = g.load_verified_matches(fn, mk)
+        self.assertEqual(m["1"]["confidence"], "confirmed")
+        self.assertEqual(m["1"]["min_price"], 200.0)
+        self.assertEqual(m["2"]["min_price"], 250)            # likely з map.json не перезаписано
+        self.assertNotIn("4", m)
+        self.assertEqual(m["3"]["confidence"], "low")          # нульова ціна не береться
+        self.assertEqual(g.ep.competitor_usable(m["1"], date(2026, 12, 26)), 200.0)
+        self.assertIsNone(g.ep.competitor_usable(m["1"], date(2027, 1, 20)))   # знімок 20.12 + 21 день -> протух
+
+    def test_price_undercut_and_floor_unchanged(self):
+        m = g.load_verified_matches(self._file({"1": {"card": "MP1", "competitor_price": 400.0}, "2": {"card": "MP2", "competitor_price": 50.0}}), {})
+        hi = g.ep.decide_price(100.0, "782", g.ep.competitor_usable(m["1"], date(2026, 12, 26)))
+        self.assertEqual(hi["category"], "undercut")
+        self.assertEqual(hi["price"], 397.0)                   # конкурент −3
+        lo = g.ep.decide_price(100.0, "782", g.ep.competitor_usable(m["2"], date(2026, 12, 26)))
+        self.assertEqual(lo["category"], "floor")              # −3 нижче підлоги -> підлога, політика не змінена
+        self.assertGreater(lo["price"], 103.0)
+
+    def test_missing_file_is_noop(self):
+        self.assertEqual(g.load_verified_matches("/no/such/file.json", {"5": {"min_price": 1}}), {"5": {"min_price": 1}})

@@ -50,6 +50,7 @@ DICT_DIR = DICT_DIRS[0] if os.environ.get("EPICENTR_DICT_DIR") else HERE / "epic
 CATEGORY_MAP_FILE = HERE / "epicentr_category_map.json"
 ATTR_FILL_FILE = HERE / "epicentr_attr_fill.json"      # експертні значення обов'язкових атрибутів {pid: {код_атрибута: valuecode, "src": "expert"}}
 CAT_FILL_FILE = HERE / "epicentr_cat_fill.json"        # експертний листок Епіцентру для товару з низьковпевненої категорії Toysi {pid: код_листка}
+VERIFIED_FILE = HERE / "epicentr_verified_matches.json"   # вручну верифіковані збіги з картками Епіцентру {_meta:{updated}, matches:{pid:{card,competitor_price}}} -> рівень confirmed
 # Ціни конкурентів на Епіцентрі збирає ноутбук (краулер потребує node; щонеділі) і публікує БЕЗ собівартості у приватну-для-людей, але
 # публічну гілку `epicentr-market-data` (лише {наш_id: {min_price,...}} — це публічні ціни чужих карток). VPS тягне звідти й тримає
 # останню вдалу копію поруч із кодом (рядок «Ціни Епіцентру» у SYSTEM_MAP).
@@ -254,6 +255,29 @@ def load_market(dirs=None, url: str | None = None, cache: Path | None = None) ->
     return cached if isinstance(cached, dict) else {}
 
 
+def load_verified_matches(path=None, market: dict | None = None) -> dict:
+    """Вручну верифіковані збіги наших товарів із картками Епіцентру (epicentr_verified_matches.json: id -> card, competitor_price;
+    знімок ринку `_meta.updated`). Дописує у `market` запис рівня confirmed лише там, де map.json НЕ дав придатного рівня
+    (confirmed/likely) — наявні записи ринку не перезаписуються. Далі діє звичайна політика epicentr_pricing: «конкурент −3», підлога
+    cost·1,03 + комісія, FLOOR_BELOW_COMPETITOR; віковий ліміт MARKET_MAX_AGE_DAYS рахується від `_meta.updated`. Повертає market."""
+    market = {} if market is None else market
+    data = load_json(VERIFIED_FILE if path is None else path, {}) or {}
+    upd = str((data.get("_meta") or {}).get("updated") or "")
+    for pid, rec in (data.get("matches") or {}).items():
+        try:
+            price = float((rec or {}).get("competitor_price"))
+        except (TypeError, ValueError):
+            continue
+        if not (price > 0) or not upd:
+            continue
+        cur = market.get(str(pid))
+        if cur and cur.get("confidence") in ("confirmed", "likely"):
+            continue
+        market[str(pid)] = {"min_price": price, "confidence": "confirmed", "updated": upd, "verified_card": rec.get("card"),
+                            "own_epicentr_price": None, "cards": 1, "sellers": []}
+    return market
+
+
 class Dicts:
     """Словники PIM Епіцентру: коди брендів, країн, міри; обов'язкові атрибути наборів; ціни ринку."""
 
@@ -282,7 +306,7 @@ class Dicts:
                     self.attr_opts[(rec["set"], rec["attr"])] = rec["opts"]
         except ValueError:
             pass
-        self.market: dict = load_market(dirs)
+        self.market: dict = load_verified_matches(None, load_market(dirs))
         cm = load_json(CATEGORY_MAP_FILE, {}) or {}
         self.category_map: dict = cm.get("map", {})
         fl = load_json(ATTR_FILL_FILE, {}) or {}

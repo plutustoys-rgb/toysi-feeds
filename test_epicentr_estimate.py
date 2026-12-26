@@ -190,3 +190,36 @@ class TestVerifiedMatches(unittest.TestCase):
 
     def test_missing_file_is_noop(self):
         self.assertEqual(g.load_verified_matches("/no/such/file.json", {"5": {"min_price": 1}}), {"5": {"min_price": 1}})
+
+
+class TestDimsFromName(unittest.TestCase):
+    """Габарит коробки з назви: лише з явною міткою; факт має пріоритет над груповою оцінкою."""
+
+    def test_labelled_box(self):
+        f = g.dims_from_name
+        self.assertEqual(f("Поїзд на радіокеруванні, в коробці 54х25.5х7 см"), (540.0, 255.0, 70.0))
+        self.assertEqual(f("Трамвай кор.64 * 5 * 24"), (640.0, 50.0, 240.0))
+        self.assertEqual(f("Конструктор IBLOCK короб. 24*16*6"), (240.0, 160.0, 60.0))
+        self.assertEqual(f("Набір у коробці 195x210x20 мм"), (195.0, 210.0, 20.0))
+        self.assertEqual(f("Сміттєвоз (в коробці 19,5х40х13,5 см)"), (195.0, 400.0, 135.0))
+
+    def test_unlabelled_or_ambiguous_rejected(self):
+        f = g.dims_from_name
+        self.assertIsNone(f("Логічна гра (деревʼяна дошка 18х12.5 см, фігурки)"))     # розмір виробу, не коробки
+        self.assertIsNone(f("Блокнот в подар.коробочці з ручкою 195x210х20mm"))        # «коробочці» — не мітка
+        self.assertIsNone(f("Машинка в коробці 150х210х20"))                            # без одиниці й >120 — неоднозначно
+        self.assertIsNone(f("в коробці 5х5"))                                           # лише два числа
+        self.assertIsNone(f(""))
+        self.assertIsNone(f(None))
+        self.assertIsNone(f("в коробці 0х5х5 см"))                                      # нуль поза межами
+
+    def test_name_fact_beats_estimate_in_classify(self):
+        d = mk_dicts()
+        d.estimates = {"cat": {"10": {"n": 20, "dens": 0.2, "dims_mm": [300.0, 200.0, 100.0], "wcap": 5000.0}}}
+        it = mk_item(name='Машинка "Тест" в коробці 10х10х10 см', params=[], description=DESC_UA.split('<br/><br/>')[0])
+        # вага з опису (DESC_UA) може бути; важливо: габарит із назви, не медіанний 300×200×100
+        why, rec = g.classify(it, None, d, COST, date(2026, 12, 26))
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["dims"], (100.0, 100.0, 100.0))
+        self.assertTrue(rec["dims_from_name"])
+        self.assertFalse(rec["estimated"]["dims"])

@@ -343,3 +343,30 @@ class TestSoftToyAttrs(unittest.TestCase):
         # інший листок: висота не береться з назви
         d.attr_sets["999"] = {"title": "Інше", "attrs": [{"code": "110", "title": "Висота", "type": "float", "sys": False, "req": True}]}
         self.assertEqual(g.fill_required_attrs("999", it, {}, d)[1], "missing_attr:110")
+
+    def test_height_rejects_box_chain_range_and_length(self):
+        f = g._toy_height_cm
+        for bad in ("Лялька в коробці 24*6*33 см", "Фігурка (25 х 30 см)", "Іграшка 7-8 см", "Іграшка 15-16 см", "Іграшка довжина 50 см",
+                    "Одяг для ляльки Baby Born (43 см)", "Крісло (44х78х56 см)", "Гілка 200 см", "Підставка 5 см"):
+            self.assertIsNone(f(bad, ""), bad)
+        self.assertIsNone(f("Фігурка", "Висота PODS (блоку) - 4,5 см"))
+        self.assertIsNone(f("Фігурка", "висота будиночка – 15,8 см"))
+        self.assertEqual(f("Лялька Софі 33 см", ""), 33.0)
+        self.assertEqual(f("Фігурка", "Висота ляльки 30 см"), 30.0)
+
+    def test_size_class_boundaries(self):
+        f = g._pick_size_class
+        for h, want in ((20.9, "a"), (21, "b"), (30.5, "b"), (31, "c"), (50, "c"), (51, "d"), (100, "d"), (100.5, "d"), (101, "e")):
+            self.assertEqual(f(self.SIZES, h)[0][0], want, h)
+
+    def test_manufacturer_colour_follows_base_colour_over_prefix_match(self):
+        d = mk_dicts()
+        d.attr_sets["775"] = {"title": "Мʼякі", "attrs": [
+            {"code": "12097", "title": "Базовий колір", "type": "multiselect", "sys": False, "req": True},
+            {"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}
+        d.attr_opts = {("775", "12097"): [["w1", "коричневий", ""], ["w2", "білий", ""]],
+                       ("775", "78"): [["m0", "коричневий, корида, кориця", ""], ["m1", "коричневий", ""], ["m2", "білий", ""]]}
+        it = mk_item(name="Мʼяка іграшка Корівка", description="Мʼяка іграшка.")
+        out, miss = g.fill_required_attrs("775", it, {}, d, fills={"12097": "w1"})
+        self.assertIsNone(miss)
+        self.assertEqual({a[0]: a[3] for a in out}["78"], "коричневий")                 # а не «корінь/корида…»

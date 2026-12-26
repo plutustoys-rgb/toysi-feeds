@@ -45,7 +45,14 @@ def prep(work_dir, cat_pickle):
             continue
         cat, _w = g.category_for(it, d)
         miss = []
-        g.fill_required_attrs(cat["code"], it, dp.parse_specs(it.get("description") or ""), d, missing_out=miss)
+        g.fill_required_attrs(cat["code"], it, dp.parse_specs(it.get("description") or ""), d,
+                              fills=(d.fills.get(pid) or None), missing_out=miss)
+        if any(a["code"] == "78" for a in miss):     # «Колір виробника» (довідник ~1800 опцій — для експерта завеликий) виводиться генератором із «Базового кольору» (≤200 опцій)
+            sib = next((a for a in (d.attr_sets.get(cat["code"]) or {}).get("attrs") or [] if a["code"] == "12097"), None)
+            if sib and d.attr_opts.get((cat["code"], "12097")):
+                if all(a["code"] != "12097" for a in miss):
+                    miss.append(sib)
+                miss = [a for a in miss if a["code"] != "78"]
         if all(a["code"] != "78" and ((a["type"] in ("select", "multiselect") and 0 < len(d.attr_opts.get((cat["code"], a["code"])) or []) <= MAX_OPTS)
                                       or (a["type"] == "float" and a["code"] in FLOAT_OK)) for a in miss):
             bycat[cat["code"]].append((pid, it, miss))

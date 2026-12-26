@@ -294,3 +294,52 @@ class TestMusicAndPhotoPromote(unittest.TestCase):
         i = x.index("<picture>")
         self.assertTrue(x[i:i + 60].startswith("<picture>https://toysi.ua/p/100c.jpg"))   # головне — придатне
         self.assertNotIn("https://toysi.ua/p/100.jpg", x)                       # замале головне прибрано
+
+
+class TestSoftToyAttrs(unittest.TestCase):
+    SIZES = [["a", "до 20 см", ""], ["b", "від 21 до 30 см", ""], ["c", "від 31 до 50 см", ""], ["d", "від 51 до 100 см", ""], ["e", "від 100 см і більше", ""]]
+
+    def test_height_only_from_explicit_fact(self):
+        f = g._toy_height_cm
+        self.assertEqual(f("Мʼяка іграшка Лев Бася 35см", ""), 35.0)
+        self.assertEqual(f("Іграшка Зайчик 22,5 см", ""), 22.5)
+        self.assertIsNone(f("Мʼяка іграшка Мишка", ""))                                # нема числа
+        self.assertIsNone(f("Набір 20 см та 30 см", ""))                                # два різні числа — не вгадуємо
+        self.assertEqual(f("Мʼяка іграшка Мишка", "Висота іграшки: 40 см, вага 300 г"), 40.0)   # з опису лише з «висота»
+        self.assertIsNone(f("Мʼяка іграшка Мишка", "довжина шарфа 40 см"))
+        self.assertIsNone(f("Іграшка 1 см", ""))                                        # поза межами 3–150
+
+    def test_size_class(self):
+        f = g._pick_size_class
+        self.assertEqual(f(self.SIZES, 18)[0][0], "a")
+        self.assertEqual(f(self.SIZES, 20)[0][0], "a")
+        self.assertEqual(f(self.SIZES, 30)[0][0], "b")
+        self.assertEqual(f(self.SIZES, 35)[0][0], "c")
+        self.assertEqual(f(self.SIZES, 75)[0][0], "d")
+        self.assertEqual(f(self.SIZES, 120)[0][0], "e")
+
+    def test_fill_height_size_and_base_colour_to_manufacturer(self):
+        d = mk_dicts()
+        d.attr_sets["775"] = {"title": "Мʼякі", "attrs": [
+            {"code": "110", "title": "Висота", "type": "float", "sys": False, "req": True},
+            {"code": "2263", "title": "Габарити", "type": "select", "sys": False, "req": True},
+            {"code": "12097", "title": "Базовий колір", "type": "multiselect", "sys": False, "req": True},
+            {"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}
+        d.attr_opts = {("775", "2263"): self.SIZES,
+                       ("775", "12097"): [["w1", "рожевий", ""], ["w2", "білий", ""]],
+                       ("775", "78"): [["m1", "рожевий", ""], ["m2", "білий", ""], ["m3", "чорний", ""]]}
+        it = mk_item(name="Мʼяка іграшка Зайка 35 см", description="Мʼяка іграшка.")
+        out, miss = g.fill_required_attrs("775", it, {}, d, fills={"12097": "w1"})
+        self.assertIsNone(miss)
+        got = {a[0]: a for a in out}
+        self.assertEqual(got["110"][3], "35")
+        self.assertEqual(got["2263"][2], "c")
+        self.assertEqual(got["12097"][2], "w1")
+        self.assertEqual(got["78"][3], "рожевий")                                       # 78 виведено з обраного базового кольору
+        # без висоти — не вигадуємо
+        it2 = mk_item(name="Мʼяка іграшка Зайка", description="Мʼяка іграшка.")
+        out2, miss2 = g.fill_required_attrs("775", it2, {}, d, fills={"12097": "w1"})
+        self.assertEqual(miss2, "missing_attr:110")
+        # інший листок: висота не береться з назви
+        d.attr_sets["999"] = {"title": "Інше", "attrs": [{"code": "110", "title": "Висота", "type": "float", "sys": False, "req": True}]}
+        self.assertEqual(g.fill_required_attrs("999", it, {}, d)[1], "missing_attr:110")

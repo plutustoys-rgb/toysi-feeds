@@ -325,7 +325,12 @@ def header_socials_html():
 # Лише ЗБУДОВАНІ сторінки поточної збірки (немає сторінки → нема посилання, 404 не з'являється). Дати — за Києвом (_today()); збірка щодві години, тож перемикання «Миколай → Новий рік» само.
 SEASON_BLOCK_FROM, SEASON_BLOCK_TO = (11, 20), (1, 10)   # сезонний блок на головній і хабі подарунків: 20.11–10.01 (проміжок через Новий рік)
 SEASON_HEADER_MYKOLAI_TO = (12, 4)                        # шапка: «Подарунки на Миколая» до 4.12 включно (слово власника 05.12: «миколай вже ви спізнились, упор на різдво та новий рік» — з 5.12 шапка/блоки ведуть на Новий рік і Різдво; сторінки Миколая лишаються, повернемо на наступний сезон)
-SEASON_HEADER_NY_TO = (12, 31)                            # далі «Новорічні подарунки» до 31.12 включно
+SEASON_HEADER_NY_TO = (1, 7)                              # далі «Новорічні подарунки» і «Подарунок на Різдво» до 7.01 включно (власник 25.12 через SEO 26.12: «після свят, з 8.01» — день народження); вікно через Новий рік, див. _in_ny_header_window
+
+
+def _in_ny_header_window(md):
+    """5.12 → 7.01 включно (через Новий рік): після кінця вікна Миколая (4.12) до SEASON_HEADER_NY_TO у січні."""
+    return md > SEASON_HEADER_MYKOLAI_TO or md <= SEASON_HEADER_NY_TO
 
 
 def season_block_active(today=None):
@@ -410,13 +415,13 @@ def season_strip_html():
 
 
 def header_season_html():
-    """Посилання в шапці: «Подарунки на Миколая» до 4.12, потім «Новорічні подарунки» до 31.12 (SEO 25.11), з 1.01 до 31.10 — «Подарунок на день народження» (SEO 25.12). Лише на широких екранах (див. CSS .hseason)."""
+    """Посилання в шапці: «Подарунки на Миколая» до 4.12, потім «Новорічні подарунки» + «Подарунок на Різдво» до 7.01 (SEO 25.11; слово власника 25.12: після свят, з 8.01), з 8.01 до 31.10 — «Подарунок на день народження» (SEO 25.12). Лише на широких екранах (див. CSS .hseason)."""
     t = _today()
     md = (t.month, t.day)
     gifts = {s for s, _h, _lb in GIFT_BUILT}
     if (11, 1) <= md <= SEASON_HEADER_MYKOLAI_TO and "podarunok-na-mykolaia" in gifts:
         return '<a class="hseason" href="podarunok-na-mykolaia.html">Подарунки на Миколая</a>'
-    if SEASON_HEADER_MYKOLAI_TO < md <= SEASON_HEADER_NY_TO and "novorichnyi-podarunok-dytyni" in gifts:
+    if _in_ny_header_window(md) and "novorichnyi-podarunok-dytyni" in gifts:
         return ('<a class="hseason" href="novorichnyi-podarunok-dytyni.html">Новорічні подарунки</a>'
                 + ('<a class="hseason" href="podarunok-na-rizdvo.html">Подарунок на Різдво</a>' if "podarunok-na-rizdvo" in gifts else ""))
     if md < (11, 1) and "podarunok-na-den-narodzhennia" in gifts:   # SEO 25.12 (слово власника): з 1.01 до 31.10 без кінцевої дати — вічнозелена добірка; лише збудована сторінка
@@ -4805,7 +4810,7 @@ def _ig_top_blocks_html():
     cards = []
     if (11, 1) <= md <= SEASON_HEADER_MYKOLAI_TO and "podarunok-na-mykolaia" in gifts:
         cards.append(("podarunok-na-mykolaia.html", "Подарунок на Миколая", "до 6 грудня — добірка подарунків для дітей", True))
-    elif SEASON_HEADER_MYKOLAI_TO < md <= SEASON_HEADER_NY_TO and "novorichnyi-podarunok-dytyni" in gifts:
+    elif SEASON_HEADER_MYKOLAI_TO < md <= (12, 31) and "novorichnyi-podarunok-dytyni" in gifts:   # ig.html: блок до 31.12 як погоджено з SMM (шапка сайту — до 7.01, окремо)
         cards.append(("novorichnyi-podarunok-dytyni.html", "Новорічний подарунок", "добірка подарунків для дітей", True))
     if any(s == "rozmalovky-novorichni" for s, _h in COLORING_BUILT):
         cards.append(("rozmalovky-novorichni.html", "Безкоштовні розмальовки", "завантажити й роздрукувати", False))

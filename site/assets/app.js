@@ -680,15 +680,16 @@
     });
   }
   function initShipToday(){
-    // Політика сайту каже лише «замовлення до 12:00 зазвичай відправляємо того ж дня» (сторінки «Доставка», «Про нас»). Нових обіцянок не додаємо (аудит #691): рядок «відправимо сьогодні» показуємо ТІЛЬКИ коли зараз
+    // Політика сайту каже лише «у робочі дні замовлення до 12:00 зазвичай передаємо на відправку того ж дня» (слово власника 26.12; сторінки «Доставка», «Про нас»). Нових обіцянок не додаємо (аудит #691): рядок «передамо на відправку сьогодні» показуємо ТІЛЬКИ коли зараз
     // у Києві будній день і до 12:00; після 12:00, у суботу/неділю, без Intl або з невідомою зоною лишається статичний текст політики. Обчислюється один раз при завантаженні.
     var el=document.getElementById("ship-today");
     if(!el) return;
     try{
-      var f=new Intl.DateTimeFormat("en-GB",{hour:"numeric",hour12:false,weekday:"short",timeZone:"Europe/Kyiv"}).formatToParts(new Date());
-      var hh=0, wd="";
-      f.forEach(function(p){ if(p.type==="hour") hh=+p.value; if(p.type==="weekday") wd=p.value; });
-      if(wd && wd!=="Sat" && wd!=="Sun" && hh<12) el.textContent="🚚 Замовте до 12:00 — зазвичай відправимо сьогодні";
+      var f=new Intl.DateTimeFormat("en-GB",{hour:"numeric",hour12:false,weekday:"short",year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Europe/Kyiv"}).formatToParts(new Date());
+      var hh=0, wd="", yy="", mm="", dd="";
+      f.forEach(function(p){ if(p.type==="hour") hh=+p.value; if(p.type==="weekday") wd=p.value; if(p.type==="year") yy=p.value; if(p.type==="month") mm=p.value; if(p.type==="day") dd=p.value; });
+      var off=(el.getAttribute("data-off")||"").split(",");   // свята: у ці дні «сьогодні» не обіцяємо (слово власника 26.12)
+      if(wd && wd!=="Sat" && wd!=="Sun" && hh<12 && off.indexOf(yy+"-"+mm+"-"+dd)<0) el.textContent="🚚 Замовте до 12:00 — зазвичай передамо на відправку сьогодні";
     }catch(e){}
   }
 

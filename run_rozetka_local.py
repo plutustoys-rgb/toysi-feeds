@@ -102,8 +102,8 @@ def _publish(dry_run: bool) -> None:
         g("checkout", "--orphan", FEED_BRANCH, "-q", check=True)
         g("checkout", f"origin/{FEED_BRANCH}", "--", ".", quiet=True, check=True)  # ВІДНОВИТИ УСІ чужі файли
         # Без вигаданих порогів (рішення власника 13.10.2026): після restore у дереві має бути СТІЛЬКИ Ж файлів, скільки в origin/feed-data.
-        want = g("ls-tree", "-r", "--name-only", f"origin/{FEED_BRANCH}", quiet=True).stdout.split()
-        have = g("ls-files", quiet=True).stdout.split()
+        want = g("ls-tree", "-r", "--name-only", f"origin/{FEED_BRANCH}", quiet=True).stdout.splitlines()
+        have = g("ls-files", quiet=True).stdout.splitlines()
         print(f"[RzLocal] restore: у дереві {len(have)} файлів, в origin/{FEED_BRANCH} {len(want)}.")
         if (not want or len(have) < len(want)) and not dry_run:
             raise RuntimeError(f"захист: restore feed-data неповний ({len(have)} з {len(want)} файлів) — push скасовано")

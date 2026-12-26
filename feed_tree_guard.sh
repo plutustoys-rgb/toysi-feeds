@@ -14,14 +14,14 @@ feed_tree_guard() {
         return 0
     fi
     if ! git rev-parse -q --verify refs/remotes/origin/feed-data >/dev/null 2>&1; then
-        echo "[guard] origin/feed-data не отримано (fetch не вдався) — публікацію скасовано, feed-data НЕ чіпаємо" >&2
+        echo "[guard] origin/feed-data не отримано (fetch не вдався) — публікацію скасовано, feed-data НЕ чіпаємо (якщо гілки ще не існує: свідомо FEED_TREE_GUARD_SKIP=1)" >&2
         return 1
     fi
     local want have
     want=$(git ls-tree -r --name-only refs/remotes/origin/feed-data | wc -l | tr -d ' ')
     have=$(git ls-files | wc -l | tr -d ' ')
     if [ "$want" -lt 1 ] || [ "$have" -lt "$want" ]; then
-        echo "[guard] restore неповний: у дереві $have файлів, в origin/feed-data $want — публікацію скасовано" >&2
+        echo "[guard] restore неповний або origin/feed-data порожній: у дереві $have файлів, в origin/feed-data $want — публікацію скасовано (свідомий обхід: FEED_TREE_GUARD_SKIP=1)" >&2
         return 1
     fi
     return 0

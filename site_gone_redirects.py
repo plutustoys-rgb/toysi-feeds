@@ -5,12 +5,13 @@
 ЧОМУ ТАК. Загальне правило сайту (PR #2042): картка без файлу в site/ → 410 Gone. Для вузького списку карток, за якими ще шукають, є справжній аналог (той самий товар/модель/тип) —
 для них 301 на аналог. 301 на невідповідну сторінку Google трактує як soft-404 (Консультант 11.10.2026), тому список КУРОВАНИЙ (site/gone_redirects.json), а не автоматичний.
 
-ДЖЕРЕЛО: site/gone_redirects.json {"redirects": {"<id знятої>": "<id цілі>"}}; id — [0-9]+, ціль ще й rt-[0-9A-Za-z_]+ (публічна адреса rt-X — product-yX.html, якщо ворота SITE_PUBLIC_IDS_LIVE; беремо файл, який є).
-ВИХІД: Apache RewriteMap txt `$APP/site_gone_redirect_apache.map`, рядки «product-<знята> product-<ціль>.html»; правило — deploy/activate_site_apache.sh (до загального 410).
+ДЖЕРЕЛО: site/gone_redirects.json {"redirects": {"<id знятої>": "<id цілі>"}}; id — [0-9]+, ціль ще й rt-[0-9A-Za-z_]+ (публічна адреса rt-X — product-yX.html, якщо ворота SITE_PUBLIC_IDS_LIVE; беремо файл, який є)
+  або category-<slug> (26.12.2026, рішення SEO: знята картка без аналога-картки, але з живою категорією того ж типу → 301 на сторінку категорії; slug — [a-z0-9-]{1,80}, файл site/category-<slug>.html).
+ВИХІД: Apache RewriteMap txt `$APP/site_gone_redirect_apache.map`, рядки «product-<знята> product-<ціль>.html» або «product-<знята> category-<slug>.html»; правило — deploy/activate_site_apache.sh (до загального 410).
 
 ЗАПОБІЖНИКИ (пара пропускається з гучним попередженням, збірка не падає):
   • знята картка ЖИВА в поточній збірці (site/product-<id>.html є) → не редіректимо живу сторінку;
-  • ціль НЕ існує в збірці (немає файлу) → не ведемо на 404/410;
+  • ціль НЕ існує в збірці (немає файлу; для category-<slug> — site/category-<slug>.html) → не ведемо на 404/410;
   • ціль сама є знятою (ланцюжок) або id цілі = id знятої → пропущено;
   • id поза форматом (лише ASCII-цифри; ціль ще rt-…) → пропущено;
   • ВІДСУТНІЙ/зіпсований/нечитний JSON → наявна мапа НЕ перезаписується (exit 1); порожній валідний JSON при непорожній мапі → теж не чіпаємо;
@@ -27,8 +28,8 @@ SITE_DIR = Path(os.environ.get("SITE_DIR", str(BASE / "site")))
 SOURCE_JSON = Path(os.environ.get("SITE_GONE_REDIRECTS_JSON", str(SITE_DIR / "gone_redirects.json")))
 OUT_FILE = Path(os.environ.get("SITE_GONE_REDIRECT_MAP_APACHE", str(BASE / "site_gone_redirect_apache.map")))
 SRC_ID_RE = re.compile(r"[0-9]{1,20}")                           # fullmatch; явний клас, а не \d (той приймає не-ASCII цифри)
-DST_ID_RE = re.compile(r"(?:rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20})")
-LINE_RE = re.compile(r"product-[0-9]{1,20} product-(?:y[0-9A-Za-z_]{1,40}|rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20})\.html")
+DST_ID_RE = re.compile(r"(?:rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20}|category-[a-z0-9-]{1,80})")
+LINE_RE = re.compile(r"product-[0-9]{1,20} (?:product-(?:y[0-9A-Za-z_]{1,40}|rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20})|category-[a-z0-9-]{1,80})\.html")
 HEADER = ("# АВТО-ЗГЕНЕРОВАНО site_gone_redirects.py з site/gone_redirects.json — Apache RewriteMap txt: знята картка з попитом → 301 на живий аналог.\n"
           "# Формат: «product-<знята> product-<ціль>.html». Знята сторінка не існує в збірці; ціль існує.\n")
 
@@ -67,14 +68,18 @@ def load_source(path: Path = None):
 
 
 def target_file(dst: str, site_dir: Path):
-    """Ім'я файлу цілі, що ІСНУЄ в збірці (rt-X: публічний product-yX.html або старий product-rt-X.html), або None."""
-    cands = [f"product-{dst}.html"]
+    """Ім'я файлу цілі, що ІСНУЄ в збірці (rt-X: публічний product-yX.html або старий product-rt-X.html; category-<slug>: category-<slug>.html), або None."""
+    cands = [f"{dst}.html" if dst.startswith("category-") else f"product-{dst}.html"]
     if dst.startswith("rt-"):
         cands.insert(0, f"product-y{dst[3:]}.html")
     for c in cands:
         if (site_dir / c).exists():
             return c
     return None
+
+
+def target_file_name(dst: str) -> str:
+    return f"{dst}.html" if dst.startswith("category-") else f"product-{dst}.html"
 
 
 def build_lines(pairs: dict, site_dir: Path = None) -> list:
@@ -99,9 +104,9 @@ def build_lines(pairs: dict, site_dir: Path = None) -> list:
             continue
         tf = target_file(dst, site_dir)
         if tf is None:
-            _warn(f"{src} → {dst}: цілі нема в збірці (site/product-{dst}.html) — пропущено, лишається 410")
+            _warn(f"{src} → {dst}: цілі нема в збірці (site/{target_file_name(dst)}) — пропущено, лишається 410")
             continue
-        line = f"product-{src} {tf}"
+        line = f"product-{src} {tf}"   # tf — product-….html або category-<slug>.html
         if not LINE_RE.fullmatch(line):
             _warn(f"{src} → {dst}: рядок «{line[:60]}» поза форматом — пропущено")
             continue

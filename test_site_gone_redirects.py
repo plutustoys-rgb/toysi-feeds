@@ -59,7 +59,7 @@ def run_main(m):
 
 # ── 1. джерело ──
 red = SRC.get("redirects", {})
-chk("джерело: непорожнє, id — лише ASCII-цифри, ціль — цифри або rt-…", bool(red) and all(re.fullmatch(r"[0-9]{1,20}", k) and re.fullmatch(r"(?:rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20})", str(v)) for k, v in red.items()))
+chk("джерело: непорожнє, id — лише ASCII-цифри, ціль — цифри, rt-… або category-<slug>", bool(red) and all(re.fullmatch(r"[0-9]{1,20}", k) and re.fullmatch(r"(?:rt-[0-9A-Za-z_]{1,40}|[0-9]{1,20}|category-[a-z0-9-]{1,80})", str(v)) for k, v in red.items()))
 chk("джерело: нема пар «сама на себе» й ланцюжків (ціль не є знятою)", all(k != str(v) for k, v in red.items()) and not (set(red) & {str(v) for v in red.values()}))
 removed = set((REMOVED.get("products") or {}).keys())
 chk("джерело: жодна знята картка не з removed_pages.json (знято назавжди → лишається 410)", not (set(red) & removed))
@@ -120,6 +120,25 @@ with tempfile.TemporaryDirectory() as td:
     g = load_gen(GEN_SRC, tmp)
     rc, _ = run_main(g)
     chk("мапи ще нема, цілей нема: пишемо порожню (exit 0) — Apache configtest не впаде", rc == 0 and (tmp / "out.map").exists())
+
+# ── 2в. ціль-категорія (26.12.2026, SEO): «category-<slug>» → рядок «product-<знята> category-<slug>.html»; файл категорії мусить бути в збірці ──
+with tempfile.TemporaryDirectory() as td:
+    tmp = Path(td); (tmp / "site").mkdir(); site = tmp / "site"
+    for f in ("category-strybuny.html", "product-251737.html"):
+        (site / f).write_text("x", encoding="utf-8")
+    (site / "gone_redirects.json").write_text(json.dumps({"redirects": {
+        "305139": "category-strybuny", "311704": "category-skvishi", "279941": "251737", "901": "category-Bad", "902": "category-", "903": "category-a b", "904": "category-" + "a" * 81}}), encoding="utf-8")
+    g = load_gen(GEN_SRC, tmp)
+    rc, err = run_main(g)
+    lines = [l for l in (tmp / "out.map").read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
+    chk("категорія: жива category-strybuny → «product-305139 category-strybuny.html»; картка-ціль працює як раніше", "product-305139 category-strybuny.html" in lines and "product-279941 product-251737.html" in lines)
+    chk("категорія: файлу категорії нема (skvishi) → пару пропущено, 410 лишається, попередження вказує category-skvishi.html", not any(l.startswith("product-311704 ") for l in lines) and "category-skvishi.html" in err)
+    chk("категорія: slug поза форматом (велика літера, порожній, пробіл, >80 символів) → пропущено", not any(l.startswith(("product-901 ", "product-902 ", "product-903 ", "product-904 ")) for l in lines) and rc == 0)
+    chk("категорія: усі рядки мапи відповідають LINE_RE", all(g.LINE_RE.fullmatch(l) for l in lines))
+    m4 = load_gen(GEN_SRC.replace('|category-[a-z0-9-]{1,80})")\nLINE_RE', ')")\nLINE_RE'), tmp)
+    chk("МУТАЦІЯ «category-<slug> прибрано з формату цілі» → ловиться (рядок для 305139 зникає)", not any(l.startswith("product-305139 ") for l in m4.build_lines({"305139": "category-strybuny"}, site)))
+    (site / "category-strybuny.html").unlink()
+    chk("категорія: файл категорії зник → 301 не ставимо", not any(l.startswith("product-305139 ") for l in g.build_lines({"305139": "category-strybuny"}, site)))
 
 # ── 3. правило Apache і скрипт активації ──
 RULE = re.search(r'RewriteMap sitegoneredir "txt:@APP@/site_gone_redirect_apache\.map"\n(\s*RewriteCond[^\n]+\n){2}\s*RewriteRule[^\n]+\n', SCRIPT_SRC)

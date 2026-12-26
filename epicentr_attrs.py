@@ -93,6 +93,25 @@ def pick_gender(opts: list, text: str):
     return None
 
 
+def gender_explicit(text: str) -> bool:
+    """Є ПРЯМЕ слово про стать («для хлопчиків/дівчаток», «хлопчик», «дівчинка»), а не лише вид товару (лялька, принцеса…)."""
+    t = norm(text)
+    return bool(_BOY.search(t) or _GIRL.search(t))
+
+
+def pick_gender_neutral(opts: list, text: str):
+    """Класи без гендерної ознаки (дитячі книги, зошити, розмальовки), де довідник має ЛИШЕ «для дівчаток»+«для хлопчиків» (унісекс-опції нема, поле multiselect):
+    «унісекс» = обидві опції. Працює тільки коли в тексті нема жодної статевої ознаки (_BOY/_GIRL/_GIRL_KIND); інакше — None (звичайна логіка pick_gender)."""
+    t = norm(text)
+    if _BOY.search(t) or _GIRL.search(t) or _GIRL_KIND.search(t):
+        return None
+    boy = [(c, ua) for c, ua, _ru in opts if "хлопч" in norm(ua) and "дівч" not in norm(ua)]
+    girl = [(c, ua) for c, ua, _ru in opts if "дівч" in norm(ua) and "хлопч" not in norm(ua)]
+    if len(boy) != 1 or len(girl) != 1 or any("уніс" in norm(ua) for _c, ua, _ru in opts):
+        return None
+    return [girl[0], boy[0]]
+
+
 def pick_language(opts: list, text: str):
     """Мова книги/гри: назва мови в тексті; інакше «українська», якщо текст містить суто українські літери (і ї є ґ)."""
     m = match_options(opts, text, multi=True, max_values=2)

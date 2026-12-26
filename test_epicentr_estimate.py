@@ -2,6 +2,7 @@
 import unittest
 from datetime import date
 
+import epicentr_attrs as ea
 import epicentr_estimate as ee
 import generate_epicentr_feed as g
 from test_generate_epicentr_feed import COST, DESC_UA, mk_dicts, mk_item
@@ -87,7 +88,7 @@ class TestClassifyIntegration(unittest.TestCase):
     def test_missing_weight_estimated_and_flagged(self):
         why, rec = self.run_one(mk_item(description="Іграшка.<br/><b>Бренд:</b> Kinsmart<br/><b>Країна виробник:</b> Китай"))
         self.assertEqual(why, "ok")
-        self.assertEqual(rec["estimated"], {"dims": False, "weight": True, "country": False, "rule": "cv"})
+        self.assertEqual(rec["estimated"], {"dims": False, "weight": True, "country": False, "rule": "cv", "age": False, "gender": False})
         self.assertEqual(rec["dims"], (160.0, 80.0, 70.0))
         self.assertEqual(rec["weight"], round(0.2 * 160 * 80 * 70 / 1000.0, 1))
 
@@ -100,7 +101,7 @@ class TestClassifyIntegration(unittest.TestCase):
     def test_facts_are_not_estimated(self):
         why, rec = self.run_one(mk_item())
         self.assertEqual(why, "ok")
-        self.assertEqual(rec["estimated"], {"dims": False, "weight": False, "country": False, "rule": ""})
+        self.assertEqual(rec["estimated"], {"dims": False, "weight": False, "country": False, "rule": "", "age": False, "gender": False})
 
     def test_no_group_no_estimate(self):
         self.d.estimates = {}
@@ -126,7 +127,7 @@ class TestClassifyIntegration(unittest.TestCase):
         items = {"100": mk_item(description="Іграшка.<br/><b>Країна виробник:</b> Китай"), "101": mk_item(id="101")}
         _x, _u, rep = g.build_feed_ex(items, {}, self.d, COST, today=date(2026, 12, 26))
         self.assertEqual(rep["offers"], 2)
-        self.assertEqual(rep["estimated"], {"estimated_any": 1, "estimated_dims": 0, "estimated_weight": 1, "estimated_country": 0})
+        self.assertEqual(rep["estimated"], {"estimated_any": 1, "estimated_dims": 0, "estimated_weight": 1, "estimated_country": 0, "estimated_age": 0, "estimated_gender": 0})
 
 
 class TestColorOptionsMerge(unittest.TestCase):
@@ -400,3 +401,55 @@ class TestSoftToyAttrs(unittest.TestCase):
         self.assertEqual(f('Лялька "Русалочка" з аксесуарами 29 см', ""), 29.0)
         self.assertEqual(f("Фігурка", "Одягнена в гарне вбрання. Висота іграшки 16 см"), 16.0)
         self.assertEqual(f("Фігурка", "Велика лялечка висотою 27 см"), 27.0)
+
+
+class TestClassAgeAndNeutralGender(unittest.TestCase):
+    AGE = [["a1", "від народження", ""], ["a3", "від 3 років", ""], ["a5", "від 5 років", ""], ["a6", "від 6 років", ""]]
+
+    def _dicts(self, leaf, attrs, opts):
+        d = mk_dicts()
+        d.attr_sets[leaf] = {"title": "T", "attrs": [{"code": c, "title": ti, "type": ty, "sys": False, "req": True} for c, ti, ty in attrs]}
+        d.attr_opts = {(leaf, c): o for c, o in opts.items()}
+        return d
+
+    def test_class_age_only_for_listed_classes_and_no_baby_hints(self):
+        f = g._class_age_years
+        self.assertEqual(f("862", "Набір для рукоділля Зайчик", "Створіть іграшку"), 3)
+        self.assertEqual(f("776", "Пазл 100 елементів", ""), 3)
+        for code in ("775", "773", "768", "777", "779", "778", "771", "780", "231", "3393"):
+            self.assertIsNone(f(code, "Іграшка", ""), code)                       # змішані класи — не ставимо
+        for txt in ("Конструктор для малюків", "підходить від 18 місяців", "для найменших", "від народження", "0+", "Іграшка 1+", "для дітей від 1 року", "Baby puzzle"):
+            self.assertIsNone(f("772", txt, ""), txt)
+
+    def test_age_fact_beats_class_and_class_fills_else(self):
+        d = self._dicts("862", [("2289", "Вік дитини", "multiselect")], {"2289": self.AGE})
+        out, miss = g.fill_required_attrs("862", mk_item(name="Набір для рукоділля від 5 років", description=""), {}, d)
+        self.assertIsNone(miss)
+        self.assertEqual(out[0][3], "від 5 років")                                 # факт
+        out, miss = g.fill_required_attrs("862", mk_item(name="Набір для рукоділля Зайчик", description="Створіть іграшку."), {}, d)
+        self.assertEqual(out[0][3], "від 3 років")                                 # клас, ніколи молодше 3
+        out, miss = g.fill_required_attrs("862", mk_item(name="Набір для рукоділля для малюків", description=""), {}, d)
+        self.assertEqual(miss, "missing_attr:2289")                                # натяк на малюків — не ставимо
+        d2 = self._dicts("775", [("2289", "Вік дитини", "multiselect")], {"2289": self.AGE})
+        out, miss = g.fill_required_attrs("775", mk_item(name="Мʼяка іграшка Зайка", description=""), {}, d2)
+        self.assertEqual(miss, "missing_attr:2289")                                # змішаний клас
+
+    def test_class_age_never_below_three(self):
+        for code, n in g._CLASS_MIN_AGE.items():
+            self.assertGreaterEqual(n, 3, code)
+
+    def test_neutral_gender_both_options_only_without_signs(self):
+        gender = [["g", "для дівчаток", ""], ["b", "для хлопчиків", ""]]
+        d = self._dicts("231", [("2469", "Стать", "multiselect")], {"2469": gender})
+        out, miss = g.fill_required_attrs("231", mk_item(name="Книга Казки на ніч", description="Збірка казок."), {}, d)
+        self.assertIsNone(miss)
+        self.assertEqual(out[0][2], "g,b")
+        out, miss = g.fill_required_attrs("231", mk_item(name="Книга для дівчаток Казки", description=""), {}, d)
+        self.assertEqual(out[0][2], "g")                                           # пряме слово — лише одна стать
+        out, miss = g.fill_required_attrs("231", mk_item(name="Книга для хлопчиків Машини", description=""), {}, d)
+        self.assertEqual(out[0][2], "b")
+        d6 = self._dicts("6611", [("2469", "Стать", "multiselect")], {"2469": gender + [["m", "для чоловіків", ""], ["w", "для жінок", ""]]})
+        out, miss = g.fill_required_attrs("6611", mk_item(name="Костюм Вампір", description=""), {}, d6)
+        self.assertEqual(miss, "missing_attr:2469")                                # клас не нейтральний
+        self.assertTrue(ea.gender_explicit("Набір для хлопчиків"))
+        self.assertFalse(ea.gender_explicit("Лялька Барбі"))

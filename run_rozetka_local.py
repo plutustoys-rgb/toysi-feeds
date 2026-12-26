@@ -32,7 +32,6 @@ if hasattr(sys.stdout, "reconfigure"):
 
 BASE_DIR = Path(__file__).parent
 FEED_BRANCH = "feed-data"
-MIN_FOREIGN_FEEDS = 5   # у нормі чужих feeds/* ≈ 12 (VPS-фіди); нижче цього restore явно не вдався
 FEED_FILE = BASE_DIR / "feeds" / "rozetka_feed.xml"
 STATIC_SEL = BASE_DIR / "rozetka_static_selection.json"
 PY = sys.executable
@@ -98,10 +97,16 @@ def _publish(dry_run: bool) -> None:
         g("config", "user.name", "feed-bot")
         g("config", "user.email", "feed-bot@users.noreply.github.com")
         # fetch/checkout БЕЗ check раніше мовчки провалювались (26.12.2026 20:25: дерево feed-data стало з 2 файлів замість 37,
-        # усі чужі фіди й media дали 404). Тепер провал fetch/checkout = помилка ДО push, а нижче стоїть захист за кількістю файлів.
+        # усі чужі фіди й media дали 404). Тепер провал fetch/checkout = помилка ДО push, а нижче стоїть звірка кількості файлів з origin/feed-data.
         g("fetch", "--depth", "1", "origin", FEED_BRANCH, quiet=True, check=True)
         g("checkout", "--orphan", FEED_BRANCH, "-q", check=True)
         g("checkout", f"origin/{FEED_BRANCH}", "--", ".", quiet=True, check=True)  # ВІДНОВИТИ УСІ чужі файли
+        # Без вигаданих порогів (рішення власника 13.10.2026): після restore у дереві має бути СТІЛЬКИ Ж файлів, скільки в origin/feed-data.
+        want = g("ls-tree", "-r", "--name-only", f"origin/{FEED_BRANCH}", quiet=True).stdout.splitlines()
+        have = g("ls-files", quiet=True).stdout.splitlines()
+        print(f"[RzLocal] restore: у дереві {len(have)} файлів, в origin/{FEED_BRANCH} {len(want)}.")
+        if (not want or len(have) < len(want)) and not dry_run:
+            raise RuntimeError(f"захист: restore feed-data неповний ({len(have)} з {len(want)} файлів) — push скасовано")
 
         (Path(work) / "feeds").mkdir(parents=True, exist_ok=True)
         (Path(work) / "feeds" / "rozetka_feed.xml").write_bytes(FEED_FILE.read_bytes())
@@ -113,9 +118,6 @@ def _publish(dry_run: bool) -> None:
         tracked = g("ls-files", quiet=True).stdout.split()
         others = [f for f in tracked if f.startswith("feeds/") and "rozetka_feed.xml" not in f]
         print(f"[RzLocal] у дереві feed-data: {len(tracked)} файлів, чужих feeds/*: {len(others)}.")
-        if len(others) < MIN_FOREIGN_FEEDS and not dry_run:
-            # force-push дерева без чужих фіддів затирає Google/Meta/EVA/Epicentr/media: краще зірвати публікацію й дати алерт.
-            raise RuntimeError(f"захист: у дереві feed-data лише {len(others)} чужих фідів (<{MIN_FOREIGN_FEEDS}) — push скасовано")
         if dry_run:
             print("[RzLocal] --dry-run: push ПРОПУЩЕНО. Дерево підготовлено коректно.")
             return

@@ -50,6 +50,8 @@ git config user.email "eva-feed-bot@users.noreply.github.com"
 git fetch --depth 1 origin feed-data 2>/dev/null || true
 git checkout --orphan feed-data -q
 git checkout origin/feed-data -- . 2>/dev/null || true
+. /opt/plutustoys/feed_tree_guard.sh
+feed_tree_guard || exit 1   # restore має дорівнювати origin/feed-data, інакше force-push затре чужі файли (інцидент 26.12.2026)
 
 mkdir -p feeds
 cp /opt/plutustoys/feeds/eva_feed.xml feeds/eva_feed.xml

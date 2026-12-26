@@ -27,6 +27,8 @@ git config user.email "feed-sync-bot@users.noreply.github.com"
 git fetch --depth 1 origin feed-data
 git checkout --orphan feed-data -q
 git checkout origin/feed-data -- .
+. /opt/plutustoys/feed_tree_guard.sh
+feed_tree_guard || exit 1   # restore має дорівнювати origin/feed-data, інакше force-push затре чужі файли (інцидент 26.12.2026)
 mkdir -p feeds
 
 # Патч (best-effort на рівні файлу всередині скрипта; код 2 = запобіжник/нема індексу → не публікуємо нічого нового)

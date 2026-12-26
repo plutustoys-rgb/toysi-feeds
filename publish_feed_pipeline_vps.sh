@@ -67,6 +67,8 @@ git config user.email "feed-pipeline-bot@users.noreply.github.com"
 git fetch --depth 1 origin feed-data 2>/dev/null || true
 git checkout --orphan feed-data -q
 git checkout origin/feed-data -- . 2>/dev/null || true
+. /opt/plutustoys/feed_tree_guard.sh
+feed_tree_guard || exit 1   # restore має дорівнювати origin/feed-data, інакше force-push затре чужі файли (інцидент 26.12.2026)
 
 # >>> ALLO-RETIRE (02.11.2026, рішення власника: фід ALLO прибрати). Restore вище підтягує ВЕСЬ попередній вміст feed-data, тож без явного видалення
 # старий allo_feed.xml (зі застарілими цінами/залишками) висів би публічно вічно. Ідемпотентно: файла нема → нічого не робить.

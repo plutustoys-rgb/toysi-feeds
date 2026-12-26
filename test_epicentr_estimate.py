@@ -1,0 +1,155 @@
+"""Тести epicentr_estimate: оцінка ваги/габаритів/країни лише там, де фактів нема; факти не перезаписуються (без мережі)."""
+import unittest
+from datetime import date
+
+import epicentr_estimate as ee
+import generate_epicentr_feed as g
+from test_generate_epicentr_feed import COST, DESC_UA, mk_dicts, mk_item
+
+
+def facts(n, dims=(200.0, 100.0, 100.0), w=400.0, cat="10", vendor="Kinsmart", leaf="782", country="Китай"):
+    """n однакових фактичних товарів (щільність = 400 г / 2000 см³ = 0,2 г/см³)."""
+    return [{"cat": cat, "vendor": vendor, "leaf": leaf, "dims": dims, "w": w, "country": country} for _ in range(n)]
+
+
+class TestTable(unittest.TestCase):
+    def test_group_thresholds(self):
+        t = ee.build_table(facts(4) + facts(5, cat="11", vendor="X") + facts(9, cat="12", vendor="Y", leaf="900"))
+        self.assertNotIn("10|kinsmart", t["cv"])            # 4 < MIN_CV_GROUP
+        self.assertIn("11|x", t["cv"])
+        self.assertNotIn("11", t["cat"])                    # 5 < MIN_GROUP
+        self.assertIn("12", t["cat"])
+        self.assertIn("900", t["leaf"])
+
+    def test_density_is_p75_and_dims_median_item(self):
+        rows = [{"cat": "1", "vendor": "v", "leaf": "7", "dims": (100.0, 100.0, 100.0), "w": w, "country": None}
+                for w in (100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0)]
+        t = ee.build_table(rows)
+        self.assertAlmostEqual(t["cat"]["1"]["dens"], 0.7, places=3)           # обʼєм 1000 см³; p75 ваги = 700 г
+        self.assertEqual(t["cat"]["1"]["dims_mm"], [100.0, 100.0, 100.0])
+
+    def test_rows_without_both_facts_not_used(self):
+        rows = facts(9)
+        rows += [{"cat": "10", "vendor": "Kinsmart", "leaf": "782", "dims": (200.0, 100.0, 100.0), "w": None, "country": None}] * 30
+        self.assertEqual(ee.build_table(rows)["cat"]["10"]["n"], 9)
+
+    def test_country_only_if_unanimous(self):
+        rows = [{"cat": "1", "vendor": "Mic", "leaf": None, "dims": None, "w": None, "country": "Китай"}] * 5 + \
+               [{"cat": "1", "vendor": "Mic", "leaf": None, "dims": None, "w": None, "country": "Україна"}]
+        rows += [{"cat": "1", "vendor": "Ideyka", "leaf": None, "dims": None, "w": None, "country": "Україна"}] * 5
+        rows += [{"cat": "1", "vendor": "Rare", "leaf": None, "dims": None, "w": None, "country": "Китай"}] * 4
+        t = ee.build_table(rows)
+        self.assertIsNone(ee.estimate_country(t, "MIC"))                      # змішане походження
+        self.assertEqual(ee.estimate_country(t, " ideyka "), "Україна")
+        self.assertIsNone(ee.estimate_country(t, "Rare"))                     # менше MIN_COUNTRY_FACTS фактів
+
+
+class TestEstimatePack(unittest.TestCase):
+    def setUp(self):
+        self.t = ee.build_table(facts(9))
+
+    def test_facts_never_overwritten(self):
+        e = ee.estimate_pack(self.t, "10", "Kinsmart", "782", (160.0, 80.0, 70.0), 150.0)
+        self.assertEqual((e["dims"], e["weight"], e["est_dims"], e["est_weight"]), ((160.0, 80.0, 70.0), 150.0, False, False))
+
+    def test_weight_from_known_dims(self):
+        e = ee.estimate_pack(self.t, "10", "Kinsmart", "782", (100.0, 100.0, 100.0), None)     # 1000 см³ × 0,2
+        self.assertEqual((e["weight"], e["est_weight"], e["est_dims"], e["rule"]), (200.0, True, False, "cv"))
+
+    def test_dims_only_when_weight_known(self):
+        e = ee.estimate_pack(self.t, "10", "Kinsmart", "782", None, 123.0)
+        self.assertEqual((e["dims"], e["weight"], e["est_dims"], e["est_weight"]), ((200.0, 100.0, 100.0), 123.0, True, False))
+
+    def test_neither_uses_group_dims(self):
+        e = ee.estimate_pack(self.t, "10", "Other", "999", None, None)                       # інший бренд -> група категорії
+        self.assertEqual((e["dims"], e["weight"], e["rule"]), ((200.0, 100.0, 100.0), 400.0, "cat"))
+
+    def test_leaf_fallback_and_none(self):
+        self.assertEqual(ee.estimate_pack(self.t, "77", "Other", "782", None, None)["rule"], "leaf")
+        self.assertIsNone(ee.estimate_pack(self.t, "77", "Other", "000", None, None))
+        self.assertIsNone(ee.estimate_pack({}, "10", "Kinsmart", "782", None, None))
+
+    def test_out_of_range_rejected(self):
+        e = ee.estimate_pack(self.t, "10", "Kinsmart", "782", (2900.0, 2900.0, 2900.0), None)           # щільність × гігантський обʼєм
+        self.assertEqual(e["weight"], 400.0)                                                           # обмежено 95-м процентилем ваги групи (факти групи — 400 г)
+        self.assertIsNone(ee.estimate_pack({"cat": {"10": {"dens": 1e9, "dims_mm": [10, 10, 10], "wcap": 1e9}}}, "10", "x", "782", (1000.0, 1000.0, 1000.0), None))   # без обмеження — поза межами
+
+
+class TestClassifyIntegration(unittest.TestCase):
+    def setUp(self):
+        self.d = mk_dicts()
+        self.d.attr_sets = {"782": {"title": "Моделі", "attrs": []}}
+        self.d.estimates = ee.build_table(facts(9))
+
+    def run_one(self, item, ru=None):
+        return g.classify(item, ru, self.d, COST, date(2026, 12, 26))
+
+    def test_missing_weight_estimated_and_flagged(self):
+        why, rec = self.run_one(mk_item(description="Іграшка.<br/><b>Бренд:</b> Kinsmart<br/><b>Країна виробник:</b> Китай"))
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["estimated"], {"dims": False, "weight": True, "country": False, "rule": "cv"})
+        self.assertEqual(rec["dims"], (160.0, 80.0, 70.0))
+        self.assertEqual(rec["weight"], round(0.2 * 160 * 80 * 70 / 1000.0, 1))
+
+    def test_missing_dims_and_weight_estimated(self):
+        why, rec = self.run_one(mk_item(params=[], description="Іграшка.<br/><b>Країна виробник:</b> Китай"))
+        self.assertEqual(why, "ok")
+        self.assertEqual((rec["estimated"]["dims"], rec["estimated"]["weight"]), (True, True))
+        self.assertEqual(rec["dims"], (200.0, 100.0, 100.0))
+
+    def test_facts_are_not_estimated(self):
+        why, rec = self.run_one(mk_item())
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["estimated"], {"dims": False, "weight": False, "country": False, "rule": ""})
+
+    def test_no_group_no_estimate(self):
+        self.d.estimates = {}
+        self.assertEqual(self.run_one(mk_item(params=[], description="Іграшка"))[0], "no_dimensions")
+        self.assertEqual(self.run_one(mk_item(description="Іграшка.<br/><b>Країна виробник:</b> Китай"))[0], "no_weight")
+
+    def test_country_from_unanimous_brand(self):
+        self.d.estimates["country_by_vendor"] = {"kinsmart": "Китай"}
+        it = mk_item(country="", description="Іграшка.<br/><b>Бренд:</b> Kinsmart<br/><b>Вага з упаковкою:</b> 150 г")
+        why, rec = self.run_one(it)
+        self.assertEqual(why, "ok")
+        self.assertTrue(rec["estimated"]["country"])
+        self.assertEqual(rec["country"], ("chn", "Китай"))
+        self.d.estimates["country_by_vendor"] = {}
+        self.assertEqual(self.run_one(it)[0], "no_country")
+
+    def test_banned_country_estimate_blocked(self):
+        self.d.estimates["country_by_vendor"] = {"kinsmart": "Росія"}
+        it = mk_item(country="", description="Іграшка.<br/><b>Вага з упаковкою:</b> 150 г")
+        self.assertEqual(self.run_one(it)[0], "banned_country")
+
+    def test_report_counters(self):
+        items = {"100": mk_item(description="Іграшка.<br/><b>Країна виробник:</b> Китай"), "101": mk_item(id="101")}
+        _x, _u, rep = g.build_feed_ex(items, {}, self.d, COST, today=date(2026, 12, 26))
+        self.assertEqual(rep["offers"], 2)
+        self.assertEqual(rep["estimated"], {"estimated_any": 1, "estimated_dims": 0, "estimated_weight": 1, "estimated_country": 0})
+
+
+class TestColorOptionsMerge(unittest.TestCase):
+    def test_capped_list_gets_same_attribute_options_from_other_leaves(self):
+        d = mk_dicts()
+        d._merged_opts = {}
+        d.attr_opts = {("A", "78"): [["x%d" % i, "екзотичний %d" % i, ""] for i in range(g._OPTS_CAP)],
+                       ("B", "78"): [["c1", "червоний", "красный"], ["x1", "екзотичний 1", ""]]}
+        merged = d.merged_opts("78", d.attr_opts[("A", "78")])
+        self.assertEqual(len(merged), g._OPTS_CAP + 1)
+        self.assertEqual(merged[-1], ["c1", "червоний", "красный"])
+        self.assertIs(d.merged_opts("78", d.attr_opts[("A", "78")]), merged)       # кеш
+
+    def test_fill_required_attrs_uses_merged_colour(self):
+        d = mk_dicts()
+        d._merged_opts = {}
+        d.attr_sets = {"782": {"title": "Моделі", "attrs": [{"code": "78", "title": "Колір виробника", "type": "multiselect", "sys": False, "req": True}]}}
+        d.attr_opts = {("782", "78"): [["x%d" % i, "екзотичний %d" % i, ""] for i in range(g._OPTS_CAP)],
+                       ("B", "78"): [["c1", "червоний", "красный"]]}
+        out, miss = g.fill_required_attrs("782", mk_item(name="Самоскид (червоний)"), {}, d)
+        self.assertIsNone(miss)
+        self.assertEqual(out[0][2], "c1")
+
+
+if __name__ == "__main__":
+    unittest.main()

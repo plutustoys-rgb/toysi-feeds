@@ -242,3 +242,55 @@ class TestDimsFromName(unittest.TestCase):
         why, rec = g.classify(it, ru_item, d, COST, date(2026, 12, 26))
         self.assertEqual(rec["dims"] if why == "ok" else why, (100.0, 100.0, 100.0))
         self.assertTrue(rec["dims_from_name"])
+
+
+class TestMusicAndPhotoPromote(unittest.TestCase):
+    OPTS = [["dea1", "без музичного супроводу", "без"], ["82e7", "з музичним супроводом", "з"]]
+
+    def test_music_pick(self):
+        f = g._pick_music
+        self.assertEqual(f(self.OPTS, "Піаніно озвучене, грає мелодії")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "Телефон батар.муз.світ.")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "Співає пісні, інтерактивна")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "Конструктор 100 деталей")[0][0], "dea1")
+        self.assertEqual(f(self.OPTS, "Машинка без звуку")[0][0], "dea1")
+        self.assertIsNone(f([["x", "інше", "x"]], "звук"))
+        # хибні «з» за аудитом #3029: назви ігор/персонажів і слова в іншому значенні
+        for bad in ("Спрункі Таннер. Персонаж музичної гри Incredibox Sprunki", "Плюш My Melody Мелоді 30 см",
+                    "Еспресо-Сеньйора завжди грає різні театральні ролі", "Колекція: Мелодійні сни, Соната блакитного місяця",
+                    "любить плавати, співати, грати у бейсбол", "Кролик, який виграє у всіх конкурсах"):
+            self.assertEqual(f(self.OPTS, bad)[0][0], "dea1", bad)
+        # справжні «з»
+        self.assertEqual(f(self.OPTS, "Мʼяка іграшка Лев Бася музичний 35см", "Мʼяка іграшка Лев Бася музичний 35см")[0][0], "82e7")   # «музичний» у назві
+        self.assertEqual(f(self.OPTS, "Санта: кнопка з нотою, працює на батарейках")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "Скарбничка, дракончик починає співати веселу пісеньку")[0][0], "82e7")
+        self.assertEqual(f(self.OPTS, "УКР мова, пісні, вірші, рухає головою")[0][0], "82e7")
+
+    def test_music_attr_in_fill_required(self):
+        d = mk_dicts()
+        d.attr_sets["782"] = {"title": "Моделі", "attrs": [{"code": "11485", "title": "Музичний супровід", "type": "select", "sys": False, "req": True}]}
+        d.attr_opts = {("782", "11485"): self.OPTS}
+        out, miss = g.fill_required_attrs("782", mk_item(name="Машинка зі звуком"), {}, d)
+        self.assertIsNone(miss)
+        self.assertEqual(out[0][2], "82e7")
+        out, miss = g.fill_required_attrs("782", mk_item(name="Машинка", description="Проста машинка."), {}, d)
+        self.assertEqual(out[0][2], "dea1")
+
+    def test_first_suitable_photo_becomes_main(self):
+        d = mk_dicts()
+        d.market = {}
+        cat = {"100": {**mk_item(), "pictures": ["https://toysi.ua/p/enl_100.jpg", "https://toysi.ua/p/enl_100b.jpg", "https://toysi.ua/p/enl_100c.jpg"]},
+               "101": {**mk_item(id="101"), "pictures": ["https://toysi.ua/p/enl_101.jpg", "https://toysi.ua/p/enl_101b.jpg"]}}
+
+        def checker(urls):
+            res = {}
+            for u in urls:
+                res[u] = False if (u.endswith("/100.jpg") or u.endswith("/101.jpg") or u.endswith("/101b.jpg")) else (True if u.endswith("/100c.jpg") else None)
+            return res
+        x, _u, rep = g.build_feed_ex(cat, {}, d, COST, today=date(2026, 12, 26), photo_checker=checker)
+        self.assertEqual(rep["offers"], 1)                                     # 100 врятовано фото c; 101 — придатного нема
+        self.assertEqual(rep["photo_promoted"], 1)
+        self.assertEqual(rep["reasons"].get("photo_too_small"), 1)
+        i = x.index("<picture>")
+        self.assertTrue(x[i:i + 60].startswith("<picture>https://toysi.ua/p/100c.jpg"))   # головне — придатне
+        self.assertNotIn("https://toysi.ua/p/100.jpg", x)                       # замале головне прибрано

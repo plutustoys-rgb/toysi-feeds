@@ -17,7 +17,7 @@ def chk(name, cond):
         fails += 1
 
 
-def run_case(tracked_files, fetch_rc=0):
+def run_case(tracked_files, fetch_rc=0, origin_files=None):
     calls = []
 
     def fake_run(cmd, cwd=None, check=False, quiet=False):
@@ -29,6 +29,8 @@ def run_case(tracked_files, fetch_rc=0):
                 raise RuntimeError("fetch впав")
         if cmd[:2] == ["git", "ls-files"]:
             r.stdout = "\n".join(tracked_files)
+        if cmd[:2] == ["git", "ls-tree"]:
+            r.stdout = "\n".join(origin_files if origin_files is not None else tracked_files)
         return r
 
     tmp = Path(tempfile.mkdtemp())
@@ -46,19 +48,17 @@ def run_case(tracked_files, fetch_rc=0):
     return calls, err
 
 
+origin = ["feeds/rozetka_feed.xml", "rozetka_static_selection.json"] + [f"feeds/f{i}.xml" for i in range(12)] + [f"media/m{i}.mp4" for i in range(21)]
 two = ["feeds/rozetka_feed.xml", "rozetka_static_selection.json"]
-calls, err = run_case(two)
-chk("2 файли в дереві → RuntimeError, push не викликано", err and "захист" in err and "push" not in calls)
-full = two + [f"feeds/f{i}.xml" for i in range(12)]
-calls, err = run_case(full)
-chk("норма (12 чужих) → push викликано, помилки нема", err is None and "push" in calls)
-calls, err = run_case(full + [], fetch_rc=1)
+calls, err = run_case(two, origin_files=origin)
+chk("2 файли проти 35 в origin → RuntimeError, push не викликано", err and "захист" in err and "push" not in calls)
+calls, err = run_case(origin, origin_files=origin)
+chk("повний restore → push викликано", err is None and "push" in calls)
+calls, err = run_case(origin, fetch_rc=1, origin_files=origin)
 chk("fetch впав → помилка до push", err is not None and "push" not in calls)
-four = two + [f"feeds/f{i}.xml" for i in range(4)]
-calls, err = run_case(four)
-chk("4 чужих (<5) → заблоковано", err is not None and "push" not in calls)
-five = two + [f"feeds/f{i}.xml" for i in range(5)]
-calls, err = run_case(five)
-chk("5 чужих → дозволено", err is None and "push" in calls)
+calls, err = run_case(origin[:-1], origin_files=origin)
+chk("не вистачає 1 файла → заблоковано", err is not None and "push" not in calls)
+calls, err = run_case([], origin_files=[])
+chk("порожній origin → заблоковано", err is not None and "push" not in calls)
 print("ALL OK" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

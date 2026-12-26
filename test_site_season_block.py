@@ -39,7 +39,7 @@ hrefs2 = re.findall(r'<a href="([^"]+)"', bs.season_strip_html())
 chk("не збудовані сторінки (порадник, новорічні розмальовки) у блок не потрапляють", hrefs2 == ["podarunok-na-mykolaia.html", "novorichnyi-podarunok-dytyni.html", "advent-kalendari.html"])
 bs.GIFT_ARTICLES_BUILT[:] = [("porady-shcho-podaruvaty-na-mykolaia", "T")]; bs.COLORING_BUILT[:] = [("rozmalovky", "H"), ("rozmalovky-novorichni", "H")]
 
-for (y, m, d), want in (((2026, 11, 19), False), ((2026, 11, 20), True), ((2026, 12, 25), True), ((2027, 1, 10), True), ((2027, 1, 11), False), ((2026, 6, 1), False)):
+for (y, m, d), want in (((2026, 11, 19), False), ((2026, 11, 20), True), ((2026, 12, 25), True), ((2027, 1, 7), True), ((2027, 1, 8), False), ((2027, 1, 10), False), ((2026, 6, 1), False)):
     at(y, m, d)
     chk(f"сезонний блок {d:02d}.{m:02d}: {'є' if want else 'нема'}", (bs.season_strip_html() != "") == want)
 
@@ -78,7 +78,8 @@ for (y, m, d), want in (((2026, 12, 31), "novorichnyi-podarunok-dytyni.html"), (
                         ((2026, 10, 31), "podarunok-na-den-narodzhennia.html"), ((2026, 11, 1), "podarunok-na-mykolaia.html"), ((2026, 12, 4), "podarunok-na-mykolaia.html"), ((2026, 12, 5), "novorichnyi-podarunok-dytyni.html")):
     at(y, m, d)
     h = bs.header_season_html()
-    chk(f"шапка (є сторінка дня народження) {d:02d}.{m:02d}.{y}: {want}", f'href="{want}"' in h and h.count('class="hseason"') == 1)
+    _n_h = 2 if want == "podarunok-na-den-narodzhennia.html" else 1   # SEO 26.12: з 8.01 поруч із днем народження — «Подарунки за віком» → podarunky.html
+    chk(f"шапка (є сторінка дня народження) {d:02d}.{m:02d}.{y}: {want}", f'href="{want}"' in h and h.count('class="hseason"') == _n_h and (_n_h == 1 or 'href="podarunky.html">Подарунки за віком</a>' in h))
 at(2027, 1, 8)
 chk("8.01: текст «Подарунок на день народження», без Миколая/Нового року/Різдва", "Подарунок на день народження</a>" in bs.header_season_html() and not re.search(r"mykolaia|novorichn|rizdvo", bs.header_season_html()))
 bs.GIFT_BUILT[:] = [("podarunok-na-mykolaia", "H", "L"), ("novorichnyi-podarunok-dytyni", "H", "L")]

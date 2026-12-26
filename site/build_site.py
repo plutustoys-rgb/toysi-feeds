@@ -323,7 +323,7 @@ def header_socials_html():
 
 # ── Сезонні посилання (SEO 25.11, до Миколая 11 днів: Миколай/Новий рік мали 0 посилань з головної, позиції 38–67) ──
 # Лише ЗБУДОВАНІ сторінки поточної збірки (немає сторінки → нема посилання, 404 не з'являється). Дати — за Києвом (_today()); збірка щодві години, тож перемикання «Миколай → Новий рік» само.
-SEASON_BLOCK_FROM, SEASON_BLOCK_TO = (11, 20), (1, 10)   # сезонний блок на головній і хабі подарунків: 20.11–10.01 (проміжок через Новий рік)
+SEASON_BLOCK_FROM, SEASON_BLOCK_TO = (11, 20), (1, 7)   # сезонний блок «До свят» на головній: 20.11–7.01 (SEO 26.12: після Різдва свят у ньому нема, разом із шапкою; раніше до 10.01) (проміжок через Новий рік)
 SEASON_HEADER_MYKOLAI_TO = (12, 4)                        # шапка: «Подарунки на Миколая» до 4.12 включно (слово власника 05.12: «миколай вже ви спізнились, упор на різдво та новий рік» — з 5.12 шапка/блоки ведуть на Новий рік і Різдво; сторінки Миколая лишаються, повернемо на наступний сезон)
 SEASON_HEADER_NY_TO = (1, 7)                              # далі «Новорічні подарунки» і «Подарунок на Різдво» до 7.01 включно (власник 25.12 через SEO 26.12: «після свят, з 8.01» — день народження); вікно через Новий рік, див. _in_ny_header_window
 
@@ -349,9 +349,18 @@ def myk_season():
     return (11, 1) <= (t.month, t.day) <= SEASON_HEADER_MYKOLAI_TO
 
 
+_SANTA_GIFT_SLUGS = frozenset(("taiemnyi-santa-do-150-hrn", "taiemnyi-santa-do-200-hrn"))   # SEO 26.12: «Таємний Санта» — сезонний обмін; будуються й лишаються в sitemap завжди, але в списках-навігації й llms.txt — лише 1.11–31.12
+
+
+def santa_season():
+    """True 1.11–31.12: «Таємний Санта до 150/200 грн» у навігації й llms.txt; з 1.01 до 31.10 (до наступного сезону) — без посилань (сторінки лишаються, SEO 26.12)."""
+    t = _today()
+    return (t.month, t.day) >= (11, 1)
+
+
 def gift_nav_built():
-    """GIFT_BUILT для списків-навігації: поза сезоном Миколая без його сторінок."""
-    return [x for x in GIFT_BUILT if myk_season() or x[0] not in _MYK_GIFT_SLUGS]
+    """GIFT_BUILT для списків-навігації: поза сезоном Миколая без його сторінок, поза сезоном «Таємного Санти» без його сторінок."""
+    return [x for x in GIFT_BUILT if (myk_season() or x[0] not in _MYK_GIFT_SLUGS) and (santa_season() or x[0] not in _SANTA_GIFT_SLUGS)]
 
 
 def porady_nav_built():
@@ -425,7 +434,8 @@ def header_season_html():
         return ('<a class="hseason" href="novorichnyi-podarunok-dytyni.html">Новорічні подарунки</a>'
                 + ('<a class="hseason" href="podarunok-na-rizdvo.html">Подарунок на Різдво</a>' if "podarunok-na-rizdvo" in gifts else ""))
     if md < (11, 1) and "podarunok-na-den-narodzhennia" in gifts:   # SEO 25.12 (слово власника; з 26.12 — з 8.01, до того діє вікно Нового року/Різдва) до 31.10 без кінцевої дати — вічнозелена добірка; лише збудована сторінка
-        return '<a class="hseason" href="podarunok-na-den-narodzhennia.html">Подарунок на день народження</a>'
+        return ('<a class="hseason" href="podarunok-na-den-narodzhennia.html">Подарунок на день народження</a>'
+                + (f'<a class="hseason" href="{GIFT_HUB_FILE}">Подарунки за віком</a>' if GIFT_BUILT else ""))   # SEO 26.12: з 8.01 поруч — хаб подарунків («Подарунки за віком»)
     return ""
 
 
@@ -7675,12 +7685,17 @@ LLMS_FACTS = ["Доставка по Україні Новою Поштою — 
               "До кожного замовлення — фіскальний чек."]
 
 
+def _llms_items_visible(items):
+    """Пункти llms.txt: «Таємний Санта» (SEO 26.12) лише в сезон (1.11–31.12); решта як є."""
+    return [(f, l) for f, l in items if santa_season() or f[:-5] not in _SANTA_GIFT_SLUGS]
+
+
 def _llms_base_parts():
     """Заголовок, опис і розділи-посилання (лише збудовані сторінки) — спільне для llms.txt і llms-full.txt."""
     parts = ["# PlutusToys", "",
              "> Інтернет-магазин дитячих іграшок в Україні: конструктори, ляльки, машинки, розвиваючі та творчі набори. Мова сайту — українська.", ""]
     for title, items in LLMS_SECTIONS:
-        lines = [f"- [{label}]({SITE_URL}/{f})" for f, label in items if os.path.exists(os.path.join(OUT, f))]
+        lines = [f"- [{label}]({SITE_URL}/{f})" for f, label in _llms_items_visible(items) if os.path.exists(os.path.join(OUT, f))]
         if lines:
             parts += [f"## {title}", ""] + lines + [""]
     _tl = [(TALES_HUB_FILE, "Казки Плутуса: короткі казки для читання вголос")] + [(f"{s}.html", h) for s, h in TALES_BUILT]   # SEO 20.12: розділ «Казки Плутуса» (список збірки; лише збудовані файли)

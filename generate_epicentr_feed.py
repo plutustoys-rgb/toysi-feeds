@@ -38,6 +38,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 import epicentr_attrs as ea
 import epicentr_desc_parse as dp
+import epicentr_estimate as ee
 import epicentr_pricing as ep
 import epicentr_text as et
 
@@ -63,6 +64,7 @@ OFFER_ID_MAX = 64
 MIN_SUPPLIER_PRICE = 20             # як у Prom/Rozetka/EVA (competitor_pricing.MIN_SUPPLIER_PRICE)
 MIN_CONFIDENCE = os.environ.get("EPICENTR_MIN_CATEGORY_CONF", "medium")   # high|medium|low
 _CONF_RANK = {"high": 3, "medium": 2, "low": 1}
+_OPTS_CAP = 1500                    # ліміт опцій на (листок, атрибут) у дампі довідника (epicentr_dict_build): список такої довжини може бути обрізаний
 
 # Стоп-бренди Епіцентру (їхній файл stop_brands.csv, збережений 07.12.2026): маркетплейс з ними НЕ співпрацює.
 # Звідти ж видно, що LEGO/LOL/Lepin заборонені — не потрапляють у фід за назвою бренду.
@@ -287,8 +289,28 @@ class Dicts:
         self.fills: dict = fl if isinstance(fl, dict) else {}
         cf = load_json(CAT_FILL_FILE, {}) or {}
         self.cat_fill: dict = cf if isinstance(cf, dict) else {}
+        self._merged_opts: dict = {}
+        self.estimates: dict = ee.load_table()                  # оцінки габаритів/ваги/країни (epicentr_estimates.json), лише там, де фактів нема
         leaf = load_dict_json("leaf_paths.json", [], dirs) or []
         self.leaf_title = {str(code): path.split(" > ")[-1] for path, code, deleted in leaf}
+
+    def merged_opts(self, ac: str, base: list) -> list:
+        """Опції атрибута `ac`: власний (обрізаний) список листка + опції цього ж атрибута з усіх листків (код значення один на текст:
+        перевірено на дампі — 0 кодів з >1 текстом). Кеш по `ac`; базовий порядок зберігається першим."""
+        got = self._merged_opts.get(ac)
+        if got is None:
+            seen = {o[0] for o in base}
+            extra = []
+            for (_leaf, a), lst in self.attr_opts.items():
+                if a != ac:
+                    continue
+                for o in lst:
+                    if o[0] not in seen:
+                        seen.add(o[0])
+                        extra.append(o)
+            got = list(base) + extra
+            self._merged_opts[ac] = got
+        return got
 
     def ready(self) -> list[str]:
         miss = []
@@ -542,6 +564,8 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             return None, "missing_attr:" + ac
         multi = typ == "multiselect"
         t = ea.norm(title)
+        if len(opts) >= _OPTS_CAP and t.startswith(("колір", "базовий колір")):
+            opts = d.merged_opts(ac, opts)     # довідник цього листка обрізано ліміту краулера (перші N опцій без звичайних кольорів) — додаємо опції того ж атрибута з інших листків
         found = None
         if ac == "2289" or t.startswith("вік дитини"):                          # Вік дитини («від N років»)
             n = _age_years(item, specs, free)
@@ -644,19 +668,25 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     brand = d.brand.get(_compact_brand(vendor))
     if not brand:
         return "brand_not_in_epicentr", None
+    est_country = False
+    if not country:                                                      # країни в картці нема -> країна бренду, лише якщо всі факти бренду одностайні
+        country = ee.estimate_country(getattr(d, "estimates", None) or {}, vendor) or ""
+        est_country = bool(country)
+        if is_banned_country(country):
+            return "banned_country", None
     c_ent = d.country.get(country.lower()) if country else None
     if not c_ent:
         return ("no_country" if not country else "country_not_in_epicentr"), None
     dims = _dim_params(item) or ua_specs.get("dims_mm") or ru_specs.get("dims_mm")
-    if not dims:
-        return "no_dimensions", None
     weight = ua_specs.get("weight_g") if ua_specs.get("weight_kind") != "nopack" else None
     if weight is None:
         weight = ru_specs.get("weight_g") if ru_specs.get("weight_kind") != "nopack" else None
     if weight is None:
         weight = ua_specs.get("weight_g") or ru_specs.get("weight_g")     # «без упаковки» — лише якщо іншої нема
-    if weight is None:
-        return "no_weight", None
+    est = ee.estimate_pack(getattr(d, "estimates", None) or {}, item.get("category_id"), vendor, cat["code"], dims, weight)
+    if est is None:                                                      # фактів нема, оцінити нема за чим (група замала)
+        return ("no_dimensions" if not dims else "no_weight"), None
+    dims, weight = est["dims"], est["weight"]                            # факти не перезаписуються (див. estimate_pack); лише добудова відсутнього
 
     attrs, miss = fill_required_attrs(cat["code"], item, ua_specs, d, fills=((getattr(d, "fills", None) or {}).get(pid) or None))
     if miss:
@@ -670,7 +700,8 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     if not et.normalize_name(item.get("name") or "", brand[1], pid, "ua"):
         return "no_name", None
     return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
-                  "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs}
+                  "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs,
+                  "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"]}}
 
 
 def render_offer(rec: dict, d: Dicts, hold: bool = False) -> str:
@@ -766,7 +797,13 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
             r["pics"] = [r["pics"][0]] + [u for u in r["pics"][1:] if verdict.get(u) is not False]   # зайві фото, відомо замалі, прибираємо
             keep.append(r)
         recs = keep
+    est_n = Counter()
     for rec in recs:
+        e = rec.get("estimated") or {}
+        est_n["estimated_dims"] += bool(e.get("dims"))
+        est_n["estimated_weight"] += bool(e.get("weight"))
+        est_n["estimated_country"] += bool(e.get("country"))
+        est_n["estimated_any"] += bool(e.get("dims") or e.get("weight") or e.get("country"))
         offers.append(render_offer(rec, d, hold))
         upd.append(render_update_offer(rec, hold))
         pcat[rec["price"]["category"]] += 1
@@ -775,7 +812,7 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     tail = "\n</offers>\n</yml_catalog>\n"
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
               "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
-              "photo_unchecked": unchecked}
+              "photo_unchecked": unchecked, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country")}}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 
 

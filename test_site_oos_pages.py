@@ -86,7 +86,7 @@ _md = re.search(r'<meta name="description" content="([^"]*)"', h)
 chk("OOS: meta description «Немає в наявності: …», ≤160, без ціни й оплати", _md is not None and _md.group(1).startswith("Немає в наявності:") and len(_md.group(1)) <= 160
     and "Ціна" not in _md.group(1) and "оплата" not in _md.group(1).lower())
 chk("OOS: НЕ обіцяє оплату/доставку/повернення (бейджі й блок доставки приховано), але є телефон",
-    all(x not in h.split("<footer")[0] for x in ("Оплата при отриманні", "Повернення 14 днів", "Замовлення до 12:00", "Фіскальний чек")) and "tel:+380730150815" in h)
+    all(x not in h.split("<footer")[0] for x in ("Оплата при отриманні", "Повернення 14 днів", "передаємо на відправку того ж дня", "Фіскальний чек")) and "tel:+380730150815" in h)
 chk("OOS: блок «Схожі товари в наявності» з товарами тієї ж категорії (Машинки)", "Схожі товари в наявності" in h and len(re.findall(r'class="card" href="product-\d+\.html"', h)) >= 1
     and all(int(i) % 2 == 1 for i in re.findall(r'class="card" href="product-(\d+)\.html"', h) if int(i) < 100))
 chk("OOS: canonical на себе і індексується (немає noindex)", 'rel="canonical" href="https://plutustoys.com.ua/product-501.html"' in h and "noindex" not in h)
@@ -97,7 +97,7 @@ h507 = (out / "product-507.html").read_text(encoding="utf-8")
 chk("спецсимволи в назві екрановані (немає літерального <b> у тілі й JSON-LD)", "<b>&\"</b>" not in h507 and "\\u003cb>" in h507)
 h1 = (out / "product-1.html").read_text(encoding="utf-8")
 chk("товар у наявності: InStock, кнопка активна, title «купити», бейджі оплати/доставки на місці", "schema.org/InStock" in h1 and "data-add" in h1 and "— купити | PlutusToys" in h1
-    and 'class="oos-note"' not in h1 and "Оплата при отриманні" in h1.split("<footer")[0] and "Замовлення до 12:00" in h1)
+    and 'class="oos-note"' not in h1 and "Оплата при отриманні" in h1.split("<footer")[0] and "передаємо на відправку того ж дня" in h1)
 chk("OOS без ціни (508) сторінки НЕ має (не публікуємо Offer price 0)", not (out / "product-508.html").exists())
 chk("503 (категорія без наявних) — блоку «Схожі товари» нема", "Схожі товари в наявності" not in h503)
 

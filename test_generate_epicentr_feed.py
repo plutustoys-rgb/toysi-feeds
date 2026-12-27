@@ -1,5 +1,8 @@
 """Тести generate_epicentr_feed: відсів, обов'язкові поля, ціна, валідний XML (без мережі й без файлів словників)."""
+import os
 import unittest
+
+os.environ["EPICENTR_INVENT"] = "0"            # ці тести — про факти й оцінки без запасних значень (рішення власника 27.12.2026: їх тести див. test_epicentr_invent.py)
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path

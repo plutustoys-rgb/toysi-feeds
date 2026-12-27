@@ -104,6 +104,36 @@ def _compact_brand(s: str) -> str:
 _STOP_COMPACT = frozenset(_compact_brand(b) for b in EPICENTR_STOP_BRANDS)
 
 
+# Бренди Toysi, чия назва відрізняється від рядка довідника Епіцентру ЛИШЕ регістром/мовою/транслітерацією/службовим словом
+# (Toys, studios, Plastics) і для яких у довіднику рівно один однозначний рядок (звірено з pim_options.json 27.12.2026).
+# Ключ — vendor Toysi, значення — код рядка довідника (не назва: назва в довіднику може змінитися, код ні). Прямий збіг
+# за назвою має пріоритет; аліас діє лише коли прямого збігу нема й код є в довіднику.
+# НЕ додавати без доказу, що це той самий виробник: Бамсик/Bamsik (довідник «Bamsic», c/k), Play Toys («Play-toy», «s»),
+# Додо («DoDo» і «DoDo Toys»), Руди («Руді» і «RUDY»), Piñata Smashlings (в довіднику «?»), Unika (три рядки: «Уніка», «ЮНІКА»,
+# «Юника»; Епіцентр подає товари цього виробника як «ЮНІКА»), Eco Дерево, Kinder Toys, Big Kids,
+# Dream Group, Mila Baby, Lucky Baby, Union Group тощо — тест `test_brand_alias_excluded_stay_unmatched`.
+EPICENTR_BRAND_ALIASES = {
+    "MOJANG studios": "e260ab5ecdcd42daac3794b4c105aa0e",              # Mojang
+    "Osboo Toys": "05302331db354b8b92b6f59817368335",                  # Osboo (латиниця; є ще «Оsboo» з кирилічною О)
+    "SHENG DA HONG TOYS": "bbe932a0eeed419ba24813b9420ca7f3",          # Sheng da hong
+    "Ідейка": "cz1445500250k5a9",                                      # Ideyka
+    "Идейка": "cz1445500250k5a9",                                      # Ideyka
+    "Торсинг": "d3093208fb3f49088272e8f93139c04c",                     # ТОРСІНГ
+    "\u041c.\u0422oys": "a38685ab6a1640aa88108576f5cb1869",            # «М.Тoys» (кирилічні М і Т, латинські oys) -> MToys
+    "Shantou Jinxing Plastics": "9824f8b7687646a3ad7855174fdfcd26",    # Shantou Jinxing
+    "Ранок Creative": "rcpipietcjfqzacj",                              # Ranok Creative
+    "Technok Toys": "9otxnhe5mcgo6tjl",                                # ТехноК
+    "Levenya": "zpukuzjgj55mv6vy",                                     # Левеня
+    "Linera": "4da6fc133c7241929138c0549d6b2553",                      # Лінера
+    "BO HUI TOYS": "e24ea4bf50d64fafbe9888fe591d750f",                 # Bohui
+    "HTI Toys": "xmlid551",                                            # HTI
+    # Два рядки довідника з однаковою нормалізованою назвою («Сувенір Декор» 6df5d01d… і «Сувенір-декор» f3d52ec9…);
+    # беремо ближчий до написання в Toysi (з дефісом).
+    "Сувенир-Декор": "f3d52ec913404d838446e4a4e272c4ad",               # Сувенір-декор
+}
+_BRAND_ALIAS_BY_COMPACT = {_compact_brand(k): v for k, v in EPICENTR_BRAND_ALIASES.items()}
+
+
 # Бренди, названі власником (LEGO, LOL, JVTOY, Lepin): стоп і тоді, коли вони — ПЕРШЕ слово вендора/назви («L.O.L. Surprise!», «LEGO® Duplo»,
 # «Lego Duplo») — повного збігу назви недостатньо (знахідка аудиту PR 3003).
 _OWNER_STOP_FIRST = frozenset({"lol", "lego", "lepin", "jvtoy"})
@@ -114,6 +144,17 @@ def _first_token(s: str) -> str:
     t = re.sub(r"[^\w\s-]", "", (s or "").lower().replace(".", ""))
     parts = re.split(r"[\s_-]+", t.strip())
     return parts[0] if parts and parts[0] else ""
+
+
+def lookup_brand(d, vendor: str):
+    """Рядок довідника брендів Епіцентру (код, назва) для vendor Toysi або None: спершу прямий збіг за нормалізованою назвою,
+    потім явний аліас EPICENTR_BRAND_ALIASES (за кодом рядка довідника, лише якщо він є)."""
+    c = _compact_brand(vendor)
+    hit = d.brand.get(c)
+    if hit:
+        return hit
+    code = _BRAND_ALIAS_BY_COMPACT.get(c)
+    return getattr(d, "brand_by_code", {}).get(code) if code else None
 
 
 def is_stop_brand(vendor: str) -> bool:
@@ -285,7 +326,9 @@ class Dicts:
         dirs = [Path(x) for x in dict_dirs] if dict_dirs else DICT_DIRS
         opts = load_dict_json("pim_options.json", {}, dirs) or {}
         self.brand: dict[str, tuple[str, str]] = {}       # компактна нормалізована назва -> (код, показана назва)
+        self.brand_by_code: dict[str, tuple[str, str]] = {}   # код рядка довідника -> (код, показана назва); для EPICENTR_BRAND_ALIASES
         for code, ua, ru in opts.get("brand", []):
+            self.brand_by_code.setdefault(code, (code, ua or ru))
             for nm in (ua, ru):
                 if nm:
                     self.brand.setdefault(_compact_brand(nm), (code, ua or ru))
@@ -884,7 +927,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     country = (item.get("country") or ua_specs.get("country") or ru_specs.get("country") or "").strip()
     if is_banned_country(country):
         return "banned_country", None
-    brand = d.brand.get(_compact_brand(vendor))
+    brand = lookup_brand(d, vendor)
     if not brand:
         return "brand_not_in_epicentr", None
     est_country = False

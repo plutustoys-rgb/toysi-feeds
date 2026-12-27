@@ -2,6 +2,7 @@
 import unittest
 import xml.etree.ElementTree as ET
 from datetime import date
+from pathlib import Path
 
 import generate_epicentr_feed as g
 
@@ -600,6 +601,111 @@ class TestTextPhotoWeapon(unittest.TestCase):
     def test_offer_id_alnum_only(self):
         d = mk_dicts()
         self.assertEqual(g.classify(mk_item(id="12_3"), RU.get("100"), d, COST, date(2026, 12, 20))[0], "bad_offer_id")
+
+
+BRAND_ROWS = {   # рядки довідника (код -> показана назва), як у pim_options.json (звірено 27.12.2026)
+    "e260ab5ecdcd42daac3794b4c105aa0e": "Mojang", "05302331db354b8b92b6f59817368335": "Osboo",
+    "bbe932a0eeed419ba24813b9420ca7f3": "Sheng da hong", "cz1445500250k5a9": "Ideyka",
+    "d3093208fb3f49088272e8f93139c04c": "ТОРСІНГ", "f3d52ec913404d838446e4a4e272c4ad": "Сувенір-декор",
+    "6df5d01dfcf44515ad5ee1ef023052b7": "Сувенір Декор",
+    # найближчі рядки довідника до ВИКЛЮЧЕНИХ vendor-ів: аліас на них діяти не має
+    "a6bbf8a64fc4445d94790feae107fb4e": "Bamsic", "3170bf9a4a4f47c5b76acc6269e8e53a": "Play-toy",
+    "uzuwjb3gpwt28wwz": "DoDo", "49d35eef3a094f80acc87083c955ecd3": "DoDo Toys",
+    "ge1446277076j4i9": "Руді", "3e40b49d0b4e446ba0ac4d8d8201da24": "RUDY",
+    "e68227d645024fc4973d171ee2afccb6": "Pi?ata Smashlings", "916d4794a7b54fbcbe8470da998bd9d5": "Дерево",
+    "th1445843105y6d3": "Kinder", "xmlid286": "Big",
+}
+BRAND_EXCLUDED = ["Бамсик", "Bamsik", "Play Toys", "Play-Toys", "Додо", "Руди", "Piñata Smashlings", "Eco Дерево",
+                  "Unika", "Еco Дерево", "Kinder Toys", "Big Kids", "Dream Group", "Mila Baby", "Lucky Baby", "Union Group"]
+
+
+ALIAS_EXPECTED_NAME = {   # vendor Toysi -> назва рядка довідника (ua), на який веде аліас
+    "MOJANG studios": "Mojang", "Osboo Toys": "Osboo", "SHENG DA HONG TOYS": "Sheng da hong", "Ідейка": "Ideyka",
+    "Идейка": "Ideyka", "Торсинг": "ТОРСІНГ", "\u041c.\u0422oys": "MToys", "Shantou Jinxing Plastics": "Shantou Jinxing",
+    "Ранок Creative": "Ranok Creative", "Technok Toys": "ТехноК", "Levenya": "Левеня", "Linera": "Лінера",
+    "BO HUI TOYS": "Bohui", "HTI Toys": "HTI", "Сувенир-Декор": "Сувенір-декор",
+}
+
+
+def mk_alias_dicts():
+    d = mk_dicts()
+    d.brand = {g._compact_brand(nm): (c, nm) for c, nm in BRAND_ROWS.items() if c != "6df5d01dfcf44515ad5ee1ef023052b7"}
+    d.brand["kinsmart"] = ("b1", "Kinsmart")
+    d.brand_by_code = {c: (c, nm) for c, nm in BRAND_ROWS.items()}
+    return d
+
+
+class TestBrandAlias(unittest.TestCase):
+    def test_alias_resolves_to_dictionary_row(self):
+        d = mk_alias_dicts()
+        for vendor, code in (("MOJANG studios", "e260ab5ecdcd42daac3794b4c105aa0e"),
+                             ("mojang STUDIOS", "e260ab5ecdcd42daac3794b4c105aa0e"),
+                             ("Osboo Toys", "05302331db354b8b92b6f59817368335"),
+                             ("SHENG DA HONG TOYS", "bbe932a0eeed419ba24813b9420ca7f3"),
+                             ("Ідейка", "cz1445500250k5a9"), ("Идейка", "cz1445500250k5a9"),
+                             ("Торсинг", "d3093208fb3f49088272e8f93139c04c")):
+            with self.subTest(vendor=vendor):
+                self.assertEqual(g.lookup_brand(d, vendor)[0], code)
+
+    def test_cyrillic_mtoys_alias(self):
+        d = mk_alias_dicts()
+        d.brand_by_code["a38685ab6a1640aa88108576f5cb1869"] = ("a38685ab6a1640aa88108576f5cb1869", "MToys")
+        self.assertEqual(g.lookup_brand(d, "\u041c.\u0422oys")[1], "MToys")     # кирилічні М і Т, як у Toysi
+        self.assertIsNone(g.lookup_brand(d, "M.Toys"))                         # латинська назва — не наш vendor, аліасу нема
+
+    def test_souvenir_decor_takes_hyphen_row(self):
+        d = mk_alias_dicts()
+        self.assertEqual(g.lookup_brand(d, "Сувенир-Декор"), ("f3d52ec913404d838446e4a4e272c4ad", "Сувенір-декор"))
+
+    def test_direct_match_beats_alias(self):
+        d = mk_alias_dicts()
+        d.brand["osbootoys"] = ("direct", "Osboo Toys")
+        self.assertEqual(g.lookup_brand(d, "Osboo Toys"), ("direct", "Osboo Toys"))
+
+    def test_alias_without_row_in_dictionary_is_unmatched(self):
+        d = mk_alias_dicts()
+        d.brand_by_code.pop("e260ab5ecdcd42daac3794b4c105aa0e")
+        self.assertIsNone(g.lookup_brand(d, "MOJANG studios"))
+
+    def test_brand_alias_excluded_stay_unmatched(self):
+        d = mk_alias_dicts()
+        for vendor in BRAND_EXCLUDED:
+            with self.subTest(vendor=vendor):
+                self.assertIsNone(g.lookup_brand(d, vendor))
+                self.assertNotIn(g._compact_brand(vendor), g._BRAND_ALIAS_BY_COMPACT)
+
+    def test_alias_table_has_no_excluded_and_one_code_per_vendor(self):
+        keys = [g._compact_brand(k) for k in g.EPICENTR_BRAND_ALIASES]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(len(g.EPICENTR_BRAND_ALIASES), 15)
+        for vendor in BRAND_EXCLUDED:
+            self.assertNotIn(g._compact_brand(vendor), keys)
+
+    def test_classify_uses_alias_and_keeps_excluded_out(self):
+        d = mk_alias_dicts()
+        why, rec = g.classify(mk_item(vendor="Osboo Toys"), RU.get("100"), d, COST, date(2026, 12, 27))
+        self.assertEqual(why, "ok")
+        self.assertEqual(rec["brand"], ("05302331db354b8b92b6f59817368335", "Osboo"))
+        for vendor in ("Бамсик", "Play Toys", "Piñata Smashlings"):
+            with self.subTest(vendor=vendor):
+                self.assertEqual(g.classify(mk_item(vendor=vendor), RU.get("100"), d, COST, date(2026, 12, 27))[0],
+                                 "brand_not_in_epicentr")
+
+    def test_real_dictionary_every_alias_has_one_row_and_excluded_stay_out(self):
+        here = Path(g.__file__).resolve().parent
+        if not (here / "epicentr_dict" / "pim_options.json.gz").exists():
+            self.skipTest("довідник PIM у репо відсутній")
+        d = g.Dicts(dict_dirs=[here / "epicentr_dict"])
+        self.assertGreater(len(d.brand_by_code), 1000)            # довідник є, але не прочитався -> тест має падати, не пропускатись
+        self.assertEqual(set(ALIAS_EXPECTED_NAME), set(g.EPICENTR_BRAND_ALIASES))
+        for vendor, code in g.EPICENTR_BRAND_ALIASES.items():
+            with self.subTest(vendor=vendor):
+                self.assertIn(code, d.brand_by_code)
+                self.assertEqual(g.lookup_brand(d, vendor)[0], code)
+                self.assertEqual(d.brand_by_code[code][1], ALIAS_EXPECTED_NAME[vendor])   # назва рядка закріплена окремо від коду
+        for vendor in BRAND_EXCLUDED:
+            with self.subTest(vendor=vendor):
+                self.assertIsNone(g.lookup_brand(d, vendor))
 
 
 if __name__ == "__main__":

@@ -67,9 +67,22 @@ MIN_MODE_SHARE = 0.5                # частка значення серед �
 
 _NEUTRAL_OPT = re.compile(
     r"^(?:інш(?:е|ий|а|і|их)|універсальн\w*|різнокольоров\w*|без тематики|змішан\w*|асорті|мікс|різні|не вказан\w*)$")
-_YES_NO = {"так", "ні", "є", "немає", "є немає"}
+_YES_NO = {"так", "ні", "є", "немає", "наявний", "наявна", "наявне", "відсутній", "відсутня", "відсутнє", "присутній", "присутня", "yes", "no"}
 
 _ADULT = re.compile(r"доросл|18\+|16\+|14\+|12\+|для двох|для пар|подарунок для (?:нього|неї)|еротич|жартівлив\w* для дорослих")
+_COLOUR_WORD = re.compile(
+    r"(?<![а-яіїєґ'])(?:червон|син[іьєяю]|синій|зелен|жовт|біл[иоаі]|чорн|рожев|фіолет|помаранч|оранж|сір[иоаі]|сірий|коричн|беж|золот|срібн|срібл|блакит|голуб|бірюз|"
+    r"бузков|лілов|лаванд|малинов|бордов|вишнев|коралов|графіт|хакі|м'ятн|мятн|салатов|персиков|лимонн|жовтогар|теракот|кремов|молочн|пудров|фуксі|гірчич|оливков|"
+    r"смарагд|рубін|аквамарин|мідн|бронзов|платинов|прозор|нержавіюч)", re.I)
+_MATERIAL_NOT_MODE = re.compile(r"малюк|прорізувач|брязкальц|немовл|новонарод|м'як|мʼяк|текстильн|плюш|м'ягк|для малюків", re.I)
+_SIZE_NUM = re.compile(r"\d+(?:[.,]\d+)?\s*(?:см|мм|cm|mm)\b", re.I)
+MODE_SHARE_STRICT = {"тип": 0.8}      # для окремих характеристик мода потребує вищої частки (аудит #3039, С2: «Тип» у м'яких іграшках 0.25—0.55)
+
+
+def has_colour_word(text: str) -> bool:
+    return bool(_COLOUR_WORD.search(_n(text)))
+
+
 _HAZARD = re.compile(r"дрібн\w*\s+(?:дета\w*|елемент\w*|частин\w*|предмет\w*)|магніт|гостр\w+|небезпечн\w+|проковт\w+")
 _MATERIAL_FAMILIES = {
     "plastic": ("пластик", "поліетилен", "пвх", "полістирол", "акрил", "абс"),
@@ -156,9 +169,27 @@ def _opt_years(text: str):
     return None
 
 
+# Будь-який віковий маркер у тексті («8+», «від 8 років», «8-12 років», «до 3 років», «10 років і старше», «3-х років», «14+», «6 міс.»), а також ознаки малюків/підлітків:
+# при ньому запасний вік НЕ вигадується (аудит #3039, К1): явний вік читає _age_years, а невпізнану форму ми не вгадуємо.
+_AGE_MARK = re.compile(r"(?<![\d.,])\d{1,2}\s*(?:\+|-?\s*(?:х|ти)?\s*(?:рок|рік|р\.|р\b|років|роки)|міс)|(?:від|до|старш\w*|віком)\s+\d{1,2}\b", re.I)
+_AGE_WORDS = re.compile(r"малюк|немовл|новонарод|від народження|прорізувач|брязкальц|підліт|школяр|дорослих|вік:", re.I)
+
+
+def has_age_marker(text: str) -> bool:
+    t = _n(text)
+    return bool(_AGE_MARK.search(t) or _AGE_WORDS.search(t))
+
+
+def plain(html_text) -> str:
+    """Текст без тегів (опис картки як є, разом із блоком характеристик)."""
+    return " ".join(re.sub(r"<[^>]+>", " ", html.unescape(str(html_text or ""))).split())
+
+
 def pick_age(opts, text: str, explicit_years):
     """[(код, ua)] опції «Вік дитини»/«Вікові рекомендації» -> [(код, ua)] або None. Ціль = max(3, явний вік у картці), при дрібних деталях — не нижче 6;
     береться опція з НАЙМЕНШИМ віком, що ≥ цілі; опції, нижчі за ціль, не беруться ніколи."""
+    if explicit_years is None and has_age_marker(text):
+        return None                                                  # в тексті є віковий маркер, який не розібрано як факт — не вигадуємо
     target = float(MIN_AGE_YEARS)
     if explicit_years is not None:
         target = max(target, float(explicit_years))
@@ -185,8 +216,8 @@ def pick_select(opts, title: str, ac: str, leaf: str, text: str, table: dict, mu
         if "діти" in texts and not _ADULT.search(_n(text)):
             return [(oc, ua) for oc, ua, _ru in opts if _n(ua) == "діти"][:1], "logic"
         return None
-    if texts and texts <= _YES_NO | {"так", "ні"}:
-        return None                                              # так/ні — твердження про властивість товару; не вигадуємо
+    if texts & _YES_NO:
+        return None                                              # хоч одна опція так/ні/є/немає — це твердження про властивість товару; не вигадуємо
     colour = t.startswith(("колір", "базовий колір"))
     fams = material_families(text) if t.startswith("матеріал") else set()
     # 1) нейтральне значення
@@ -198,8 +229,10 @@ def pick_select(opts, title: str, ac: str, leaf: str, text: str, table: dict, mu
     # 2) найчастіше значення листка серед фактично заповнених карток (не для характеристик, де це вигадування специфіки товару)
     if colour or not _MODE_OK_TITLE.match(t):
         return None
+    if t.startswith("матеріал") and _MATERIAL_NOT_MODE.search(_n(text)):
+        return None                                                  # малюкові/прорізувачі/м'які/текстильні: матеріал за модою не вигадуємо (аудит #3039, С1)
     m = ((table.get("mode") or {}).get(str(leaf)) or {}).get(str(ac))
-    if m and m["k"] / m["n"] >= MIN_MODE_SHARE:
+    if m and m["k"] / m["n"] >= max(MIN_MODE_SHARE, MODE_SHARE_STRICT.get(t, 0)):
         for oc, ua, _ru in opts:
             if oc == m["v"]:
                 if fams:
@@ -213,9 +246,10 @@ def pick_select(opts, title: str, ac: str, leaf: str, text: str, table: dict, mu
 _NUM_TITLE = re.compile(r"^(?:висота|ширина|довжина|глибина|діаметр|товщина)\b")
 
 
-def pick_number(title: str, ac: str, leaf: str, table: dict):
-    """Float/int без довідника: медіана фактичних значень листка — лише для лінійних розмірів. Повертає (число, спосіб) або None."""
-    if not _NUM_TITLE.match(_n(title)) or title_is_never(title):
+def pick_number(title: str, ac: str, leaf: str, table: dict, text: str = ""):
+    """Float/int без довідника: медіана фактичних значень листка — лише для лінійних розмірів. Повертає (число, спосіб) або None.
+    Якщо в тексті (назва/опис) є число з «см/мм» — розмір не вигадуємо (аудит #3039, С3)."""
+    if not _NUM_TITLE.match(_n(title)) or title_is_never(title) or _SIZE_NUM.search(_n(text)):
         return None
     m = ((table.get("num") or {}).get(str(leaf)) or {}).get(str(ac))
     if m and m.get("med") and m["med"] > 0:
@@ -238,26 +272,35 @@ def pick_text(title: str, name: str):
 # ───────────────────── країна ─────────────────────
 
 def country_default(vendor_countries: dict | None, vendor: str):
-    """Країна «за замовчуванням» для товару без країни й без одностайної країни бренду. None, якщо вимкнено або відомі факти бренду не містять Китаю."""
-    if not enabled():
-        return None
-    known = {c.strip().lower() for c in ((vendor_countries or {}).get(_n(vendor)) or ())}
-    if known and COUNTRY_DEFAULT.lower() not in known:
-        return None
-    return COUNTRY_DEFAULT
+    """Країна «за замовчуванням» для товару без явної країни й без одностайної країни бренду (рішення аудиту #3039, К2):
+    є факти країни по бренду → НАЙЧАСТІША країна за фактами (мода; без порогу; нічия без Китаю → не вигадуємо); фактів нема зовсім → «Китай».
+    Повертає (країна, джерело): ("…", "facts") | ("Китай", "no_facts") | (None, "")."""
+    if not enabled() or vendor_countries is None:                # None = факти країн за брендами не пораховано (не build_feed_ex) — ніякого запасу
+        return None, ""
+    counts = vendor_countries.get(_n(vendor)) or {}
+    if not counts:
+        return COUNTRY_DEFAULT, "no_facts"
+    top = max(counts.values())
+    leaders = sorted(c for c, k in counts.items() if k == top)
+    if len(leaders) == 1:
+        return leaders[0], "facts"
+    for c in leaders:
+        if c.strip().lower() == COUNTRY_DEFAULT.lower():
+            return c, "facts"
+    return None, ""
 
 
 def vendor_countries_of(catalog_ua: dict, catalog_ru: dict, parse_specs) -> dict:
-    """{vendor_norm: {країна, …}} за фактами каталогу (поле country картки/опису)."""
-    out = defaultdict(set)
+    """{vendor_norm: {країна: кількість товарів}} за фактами каталогу (поле country картки/опису)."""
+    out = defaultdict(Counter)
     for pid, it in catalog_ua.items():
         s1 = parse_specs(it.get("description") or "")
         s2 = parse_specs((catalog_ru.get(pid) or {}).get("description") or "")
         c = (it.get("country") or s1.get("country") or s2.get("country") or "").strip()
         v = _n(it.get("vendor"))
         if c and v:
-            out[v].add(c)
-    return {k: sorted(v) for k, v in out.items()}
+            out[v][c] += 1
+    return {k: dict(v) for k, v in out.items()}
 
 
 # ───────────────────── побудова таблиці ─────────────────────

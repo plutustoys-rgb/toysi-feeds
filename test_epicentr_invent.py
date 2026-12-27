@@ -3,6 +3,7 @@ import os
 import unittest
 from datetime import date
 from unittest import mock
+import xml.etree.ElementTree as ET
 
 import epicentr_invent as ei
 import generate_epicentr_feed as g
@@ -50,6 +51,17 @@ class TestAgeSafeguard(unittest.TestCase):                                   # �
         self.assertEqual(ei.pick_age(opts, "x", None), [("b", "3+")])
         self.assertEqual(ei.pick_age(opts, "x", 5), [("c", "6+")])
 
+    def test_any_age_marker_blocks_invented_age(self):                       # аудит #3039, К1: невпізнана форма віку в тексті — не вигадуємо «від 3 років»
+        for txt in ("Вік: 8+", "Подарунок дітям 8-12 років", "для хлопчика від 8 років", "підліткам 14+", "для дітей 10 років і старше",
+                    "Рекомендовано для діток до 3 років", "від 3-х років", "6 міс.", "Брязкальце", "Прорізувач для малюка", "для немовлят",
+                    "Для дорослих 18+"):
+            with self.subTest(txt=txt):
+                self.assertTrue(ei.has_age_marker(txt))
+                self.assertIsNone(ei.pick_age(AGE_OPTS, "Іграшка " + txt, None))
+        for txt in ("Іграшка", "Набір 12 предметів", "Машинка 1:32", "Розмір 15 см"):
+            with self.subTest(txt=txt):
+                self.assertFalse(ei.has_age_marker(txt))
+
     def test_months_options_never_chosen(self):
         self.assertIsNone(ei.pick_age([["m", "від 6 місяців", ""], ["n", "від народження", ""]], "x", None))
 
@@ -67,8 +79,15 @@ class TestNeverInvented(unittest.TestCase):                                  # �
                 self.assertIsNone(ei.pick_number(title, "1", "L", self.TABLE))
 
     def test_yes_no_attributes_not_invented(self):
-        for opts in ([["a", "так", ""], ["b", "ні", ""]], [["a", "є", ""], ["b", "немає", ""]]):
-            self.assertIsNone(ei.pick_select(opts, "Музичний супровід", "1", "L", "x", self.TABLE, False, False))
+        """аудит #3039, С6: усі форми так/ні (і з доданою нейтральною опцією, і multiselect) — ніколи не вигадуються."""
+        forms = [["так", "ні"], ["Так", "Ні"], ["є", "немає"], ["ні", "так"], ["наявний", "відсутній"], ["присутній", "відсутній"],
+                 ["так", "ні", "інше"], ["так", "ні", "не вказано"], ["є", "немає", "універсальний"], ["yes", "no"], ["так", "ні", "різнокольоровий"]]
+        for form in forms:
+            opts = [[f"o{i}", t, ""] for i, t in enumerate(form)]
+            for multi in (False, True):
+                for title in ("Музичний супровід", "Тип", "Базовий колір", "Матеріал", "Таймер"):
+                    with self.subTest(form=form, multi=multi, title=title):
+                        self.assertIsNone(ei.pick_select(opts, title, "1", "L", "x", self.TABLE, multi, False))
 
     def test_neutral_option_for_generic_attribute(self):
         got = ei.pick_select([["o1", "тварини", ""], ["o9", "Інше", ""]], "Тип", "7", "L", "x", {}, False, False)
@@ -81,7 +100,7 @@ class TestNeverInvented(unittest.TestCase):                                  # �
         self.assertIsNone(ei.pick_select(opts, "Тип", "7", "L", "x", {}, False, False))                       # не колір — «різнокольоровий» не підходить
 
     def test_mode_used_only_with_enough_facts_and_generic_titles(self):
-        t = {"mode": {"L": {"7": {"v": "o1", "n": 30, "k": 20}}}}
+        t = {"mode": {"L": {"7": {"v": "o1", "n": 30, "k": 27}}}}
         self.assertEqual(ei.pick_select([["o1", "тварини", ""], ["o2", "x", ""]], "Тип", "7", "L", "x", t, False, False)[1], "mode")
         self.assertIsNone(ei.pick_select([["o1", "тварини", ""]], "Тип", "7", "OTHER", "x", t, False, False))   # інший листок — нема опори
         self.assertIsNone(ei.pick_select([["o1", "кругла", ""]], "Форма", "7", "L", "x", t, False, False))      # форма — специфіка товару, лише нейтральне
@@ -90,6 +109,28 @@ class TestNeverInvented(unittest.TestCase):                                  # �
         weak = {"mode": {"L": {"7": {"v": "o1", "n": 40, "k": 12}}}}                                              # частка 0.3 < MIN_MODE_SHARE
         self.assertIsNone(ei.pick_select([["o1", "тварини", ""]], "Тип", "7", "L", "x", weak, False, False))
         self.assertIsNone(ei.pick_select([["o1", "жовтий", ""]], "Колір виробника", "7", "L", "x", t, False, False))   # конкретний колір не вгадуємо
+
+    def test_material_mode_not_for_baby_and_soft(self):                      # аудит #3039, С1
+        t = {"mode": {"L": {"52": {"v": "pl", "n": 30, "k": 25}}}}
+        opts = [["pl", "пластик", ""], ["tx", "текстиль", ""]]
+        for txt in ("Прорізувач для малюка", "Брязкальце", "М'яка іграшка", "Мʼяка іграшка Зайчик", "Текстильна лялька", "Іграшки для малюків", "Плюшевий ведмідь"):
+            with self.subTest(txt=txt):
+                self.assertIsNone(ei.pick_select(opts, "Матеріал", "52", "L", txt, t, False, False))
+        self.assertEqual(ei.pick_select(opts, "Матеріал", "52", "L", "Конструктор", t, False, False)[1], "mode")
+
+    def test_type_mode_needs_share_080(self):                                # аудит #3039, С2
+        opts = [["o1", "тварини", ""]]
+        mid = {"mode": {"L": {"7": {"v": "o1", "n": 100, "k": 79}}}}
+        high = {"mode": {"L": {"7": {"v": "o1", "n": 100, "k": 80}}}}
+        self.assertIsNone(ei.pick_select(opts, "Тип", "7", "L", "x", mid, False, False))
+        self.assertEqual(ei.pick_select(opts, "Тип", "7", "L", "x", high, False, False)[1], "mode")
+
+    def test_colour_words_detected(self):                                    # аудит #3039, С4
+        for txt in ("Крила БУЗКОВИЙ спідниця", "ліловий", "Рюкзак бірюзовий", "хакі", "золота корона", "коричневий ведмідь", "срібло"):
+            with self.subTest(txt=txt):
+                self.assertTrue(ei.has_colour_word(txt))
+        for txt in ("Іграшка", "Набір з 3 предметів", "Лялька Барбі"):
+            self.assertFalse(ei.has_colour_word(txt))
 
     def test_material_never_against_text(self):
         t = {"mode": {"L": {"52": {"v": "wood", "n": 30, "k": 20}}}}
@@ -115,6 +156,9 @@ class TestNeverInvented(unittest.TestCase):                                  # �
         self.assertEqual(ei.pick_number("Висота", "110", "L", t), (25.0, "median"))
         self.assertIsNone(ei.pick_number("Висота", "110", "OTHER", t))
         self.assertIsNone(ei.pick_number("Кількість елементів", "9", "L", t))
+        self.assertIsNone(ei.pick_number("Висота", "110", "L", t, "М'яка іграшка 28 см"))                 # аудит #3039, С3: у тексті вже є розмір із «см/мм»
+        self.assertIsNone(ei.pick_number("Висота", "110", "L", t, "Фігурка 120 мм"))
+        self.assertEqual(ei.pick_number("Висота", "110", "L", t, "Фігурка без розмірів"), (25.0, "median"))
 
     def test_text_size_only_from_name(self):
         self.assertEqual(ei.pick_text("Розмір", "Мозаїка 12 см")[0], "12 см")
@@ -137,17 +181,20 @@ class TestTableBuild(unittest.TestCase):
 class TestCountryDefault(unittest.TestCase):
     def test_china_when_no_facts(self):
         with mock.patch.dict(os.environ, ON):
-            self.assertEqual(ei.country_default({}, "Невідомий"), "Китай")
-            self.assertEqual(ei.country_default({"mic": ["Китай", "Україна"]}, "MIC"), "Китай")        # змішані факти, що містять Китай
+            self.assertEqual(ei.country_default({}, "Невідомий"), ("Китай", "no_facts"))
+            self.assertEqual(ei.country_default({"mic": {"Китай": 90, "Україна": 5}}, "MIC"), ("Китай", "facts"))    # мода за фактами: Китай найчастіший
 
     def test_not_against_known_facts(self):
         with mock.patch.dict(os.environ, ON):
-            self.assertIsNone(ei.country_default({"ранок": ["Україна"]}, "Ранок"))                 # факти бренду без Китаю — не вигадуємо
-            self.assertIsNone(ei.country_default({"trefl": ["Польща", "Україна"]}, "Trefl"))
+            self.assertEqual(ei.country_default({"ранок": {"Україна": 40}}, "Ранок"), ("Україна", "facts"))   # факти без Китаю — країна за фактами, не Китай
+            self.assertEqual(ei.country_default({"strateg": {"Україна": 30, "Китай": 14}}, "Strateg"), ("Україна", "facts"))   # мода
+            self.assertEqual(ei.country_default({"trefl": {"Польща": 7, "Україна": 7}}, "Trefl"), (None, ""))     # нічия без Китаю — не вигадуємо
+            self.assertEqual(ei.country_default({"x": {"Польща": 5, "Китай": 5}}, "X"), ("Китай", "facts"))      # нічия з Китаєм — Китай
+            self.assertEqual(ei.country_default(None, "Будь-який"), (None, ""))                                 # факти не пораховано — ніякого запасу
 
     def test_off_flag(self):
         with mock.patch.dict(os.environ, OFF):
-            self.assertIsNone(ei.country_default({}, "Невідомий"))
+            self.assertEqual(ei.country_default({}, "Невідомий"), (None, ""))
 
 
 class TestClassifyIntegration(unittest.TestCase):
@@ -208,20 +255,49 @@ class TestClassifyIntegration(unittest.TestCase):
             why, rec = self.run_one(d)
         self.assertEqual(why, "ok")
         self.assertEqual(rec["country"], ("chn", "Китай"))
-        self.assertTrue(rec["country_default"])
+        self.assertEqual(rec["country_default"], "no_facts")
 
     def test_explicit_country_not_overwritten(self):
         with mock.patch.dict(os.environ, ON):
             why, rec = self.run_one(mk_item(country="Україна", description=DESC_UA.replace("Китай", "Україна")))
         self.assertEqual(rec["country"], ("ukr", "Україна"))
-        self.assertFalse(rec["country_default"])
+        self.assertEqual(rec["country_default"], "")
 
-    def test_country_default_blocked_by_facts_without_china(self):
-        self.d.vendor_countries = {"kinsmart": ["Україна"]}
+    def test_country_from_brand_facts_not_china(self):
+        self.d.vendor_countries = {"kinsmart": {"Україна": 3, "Китай": 1}}
+        d = mk_item(description=DESC_UA.replace("<b>Країна виробник:</b> Китай", ""), country="")
+        with mock.patch.dict(os.environ, ON):
+            why, rec = self.run_one(d)
+        self.assertEqual(why, "ok")
+        self.assertEqual((rec["country"], rec["country_default"]), (("ukr", "Україна"), "facts"))
+
+    def test_build_feed_ex_computes_brand_facts_guard(self):
+        """аудит #3039, С5: build_feed_ex сам рахує факти країн за брендами з каталогу; без цього бренд з фактами «Україна» отримав би Китай."""
+        self.d.vendor_countries = None
+        others = {str(200 + i): mk_item(id=str(200 + i), name=f"Інша {i}", country="Україна",
+                                        description=DESC_UA.replace("Китай", "Україна")) for i in range(3)}
+        mine = mk_item(description=DESC_UA.replace("<b>Країна виробник:</b> Китай", ""), country="")
+        with mock.patch.dict(os.environ, ON):
+            xml, upd, rep = g.build_feed_ex({"100": mine, **others}, {}, self.d, COST, today=date(2026, 12, 27))
+        o = [x for x in ET.fromstring(xml).findall("offers/offer") if x.get("id") == "100"][0]
+        self.assertEqual([p.text for p in o.findall("param") if p.get("paramcode") == "country_of_origin"], ["Україна"])
+        inv = rep["invented"]
+        self.assertEqual((inv["country_default_from_facts"], inv["country_default_china_no_facts"]), (1, 0))
+
+    def test_country_default_needs_computed_facts(self):
+        self.d.vendor_countries = None
         d = mk_item(description=DESC_UA.replace("<b>Країна виробник:</b> Китай", ""), country="")
         with mock.patch.dict(os.environ, ON):
             why, _ = self.run_one(d)
-        self.assertEqual(why, "no_country")
+        self.assertEqual(why, "no_country")                      # не build_feed_ex: ніякого запасу «Китай для всіх»
+
+    def test_age_marker_forms_not_invented_end_to_end(self):
+        for tail in ("<b>Вік:</b> 8+", "Дітям 8-12 років.", "Для хлопчика від 8 років.", "Підліткам 14+.", "Дітям 10 років і старше.",
+                     "Рекомендовано для діток до 3 років.", "Подарунок хлопчику чи дівчинці від 8 років, приємним доповненням до колекції"):
+            with self.subTest(tail=tail):
+                with mock.patch.dict(os.environ, ON):
+                    why, _ = self.run_one(mk_item(description=DESC_UA + "<br/>" + tail))
+                self.assertEqual(why, "missing_attr:2289")
 
     def test_country_rollback(self):
         d = mk_item(description=DESC_UA.replace("<b>Країна виробник:</b> Китай", ""), country="")

@@ -1,4 +1,6 @@
 """Тести epicentr_invent: запасні значення обов'язкових характеристик і країна (рішення власника 27.12.2026) — і запобіжники до них."""
+import contextlib
+import io
 import os
 import unittest
 from datetime import date
@@ -386,6 +388,78 @@ class TestSurvivedMutations(unittest.TestCase):
                     t = {"mode": {"L": {"7": {"v": "o1", "n": 100, "k": k}}}}
                     got = ei.pick_select([["o1", "щось", ""]], title, "7", "L", "x", t, False, False)
                     self.assertEqual(got and got[1], want)
+
+
+class TestBannedCountryAndNormalization(unittest.TestCase):
+    """Аудит #3042: запасна країна проходить ту саму перевірку заборонених країн; нормалізація країн наскрізно через build_feed_ex."""
+
+    def setUp(self):
+        self.d = mk_dicts()
+        self.d.attr_sets = {"782": {"title": "Моделі", "attrs": []}}
+        self.d.country["украина"] = ("ukr", "Україна")
+        self.d.country["іран"] = ("irn", "Іран")                              # Іран є в довіднику Епіцентру, але заборонений політикою
+        self.d.vendor_countries = None
+
+    def feed(self, items):
+        self.d.vendor_countries = None                                       # факти країн build_feed_ex кешує в Dicts на один прогін — кожен прогін тесту рахує свої
+        with mock.patch.dict(os.environ, ON):
+            return g.build_feed_ex(items, {}, self.d, COST, today=date(2026, 12, 27))
+
+    def mine(self, vendor):
+        return mk_item(vendor=vendor, description=DESC_UA.replace("<b>Країна виробник:</b> Китай", "").replace("Kinsmart", vendor), country="")
+
+    def facts(self, vendor, country, n):
+        return {str(300 + i): mk_item(id=str(300 + i), vendor=vendor, name=f"Факт {vendor} {i}", country=country,
+                                      description=DESC_UA.replace("Китай", country).replace("Kinsmart", vendor)) for i in range(n)}
+
+    def test_banned_fact_leader_country_not_set(self):
+        for vendor, country in (("Golden Gun", "Іран"), ("Fancy", "Білорусь"), ("Genio Kids", "Білорусь")):
+            with self.subTest(vendor=vendor):
+                self.d.brand[g._compact_brand(vendor)] = ("b1", vendor)       # бренд є в довіднику, інакше відсів раніше на бренді
+                items = {"100": self.mine(vendor), **self.facts(vendor, country, 3)}
+                xml, upd, rep = self.feed(items)
+                self.assertNotIn('id="100"', xml)
+                self.assertGreaterEqual(rep["reasons"].get("banned_country", 0), 1)
+                self.assertEqual(rep["invented"]["country_default_offers"], 0)
+
+    def test_non_banned_leader_still_set(self):
+        self.d.brand[g._compact_brand("Okbrand")] = ("b2", "Okbrand")
+        xml, upd, rep = self.feed({"100": self.mine("Okbrand"), **self.facts("Okbrand", "Україна", 3)})
+        self.assertIn('id="100"', xml)
+        self.assertEqual(rep["invented"]["country_default_from_facts"], 1)
+
+    def test_country_normalization_end_to_end(self):
+        """«Украина» ×2 + «Україна» ×2 проти «Китай» ×3: з нормалізацією лідер Україна (4), без неї Китай (3) — мутація lambda c: c має падати."""
+        self.d.brand[g._compact_brand("Normbrand")] = ("b3", "Normbrand")
+        items = {"100": self.mine("Normbrand"), **self.facts("Normbrand", "Украина", 2)}
+        more = self.facts("Normbrand", "Україна", 2)
+        china = self.facts("Normbrand", "Китай", 3)
+        for k, (grp, base) in enumerate(((more, 400), (china, 500))):
+            for i, it in enumerate(grp.values()):
+                it = dict(it, id=str(base + i), name=f"Факт N {base + i}")
+                items[it["id"]] = it
+        xml, upd, rep = self.feed(items)
+        o = [x for x in ET.fromstring(xml).findall("offers/offer") if x.get("id") == "100"][0]
+        self.assertEqual([p.text for p in o.findall("param") if p.get("paramcode") == "country_of_origin"], ["Україна"])
+
+    def test_build_restores_env_flag(self):
+        import pickle
+        import tempfile
+        seen = []
+        for before in ("1", None):
+            with tempfile.TemporaryDirectory() as tmp:
+                pk = os.path.join(tmp, "c.pkl")
+                pickle.dump(({"1": {"id": "1"}}, {}), open(pk, "wb"))
+                env = {k: v for k, v in os.environ.items() if k != "EPICENTR_INVENT"}
+                if before is not None:
+                    env["EPICENTR_INVENT"] = before
+                with mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(g, "Dicts", lambda: object()), \
+                        mock.patch.object(g, "classify", lambda *a, **k: (seen.append(os.environ.get("EPICENTR_INVENT")) or ("no_name", None))):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        ei.main(["build", "--cat-pickle", pk, "--out", os.path.join(tmp, "o.json")])
+                    self.assertEqual(os.environ.get("EPICENTR_INVENT"), before)
+        self.assertEqual(seen, ["0", "0"])                                    # під час побудови запасні значення вимкнено
 
 
 if __name__ == "__main__":

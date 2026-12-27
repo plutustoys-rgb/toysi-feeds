@@ -315,18 +315,25 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=str(TABLE_FILE))
     ap.add_argument("--today", default=None, help="YYYY-MM-DD для classify (за замовч. сьогодні)")
     a = ap.parse_args(argv)
-    os.environ[ENV_FLAG] = "0"                      # таблиця — ЛИШЕ за фактами/експертом, без запасних значень
-    import datetime as _dt
-    import generate_epicentr_feed as g
-    from competitor_pricing import real_toysi_cost
-    ua, ru = pickle.load(open(a.cat_pickle, "rb"))
-    d = g.Dicts()
-    today = _dt.date.fromisoformat(a.today) if a.today else None
-    recs = []
-    for pid, it in ua.items():
-        why, rec = g.classify(it, ru.get(pid), d, real_toysi_cost, today)
-        if why == "ok":
-            recs.append({"leaf": rec["cat"]["code"], "attrs": rec["attrs"]})
+    env_old = os.environ.get(ENV_FLAG)
+    os.environ[ENV_FLAG] = "0"                      # таблиця — ЛИШЕ за фактами/експертом, без запасних значень (на час побудови; нижче відновлюється)
+    try:
+        import datetime as _dt
+        import generate_epicentr_feed as g
+        from competitor_pricing import real_toysi_cost
+        ua, ru = pickle.load(open(a.cat_pickle, "rb"))
+        d = g.Dicts()
+        today = _dt.date.fromisoformat(a.today) if a.today else None
+        recs = []
+        for pid, it in ua.items():
+            why, rec = g.classify(it, ru.get(pid), d, real_toysi_cost, today)
+            if why == "ok":
+                recs.append({"leaf": rec["cat"]["code"], "attrs": rec["attrs"]})
+    finally:
+        if env_old is None:
+            os.environ.pop(ENV_FLAG, None)
+        else:
+            os.environ[ENV_FLAG] = env_old
     table = build_table(recs)
     Path(a.out).write_text(json.dumps(table, ensure_ascii=False, sort_keys=True, separators=(",", ":")), encoding="utf-8")
     print({"ok_offers": len(recs), "leaves_mode": len(table["mode"]), "leaves_num": len(table["num"])})

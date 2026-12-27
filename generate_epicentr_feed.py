@@ -109,12 +109,12 @@ _STOP_COMPACT = frozenset(_compact_brand(b) for b in EPICENTR_STOP_BRANDS)
 # Ключ — vendor Toysi, значення — код рядка довідника (не назва: назва в довіднику може змінитися, код ні). Прямий збіг
 # за назвою має пріоритет; аліас діє лише коли прямого збігу нема й код є в довіднику.
 # НЕ додавати без доказу, що це той самий виробник: Бамсик/Bamsik (довідник «Bamsic», c/k), Play Toys («Play-toy», «s»),
-# Додо («DoDo» і «DoDo Toys»), Руди («Руді» і «RUDY»), Piñata Smashlings (в довіднику «?»), Unika (три рядки: «Уніка», «ЮНІКА»,
+# Додо («DoDo» і «DoDo Toys»), Руди («Руді» і «RUDY»), Piñata Smashlings (в довіднику «Pi?ata Smashlings» e68227d6… зі знаком «?» і «Pinata Smashlings» e45ecbdb… без діакритики — два рядки), Unika (три рядки: «Уніка», «ЮНІКА»,
 # «Юника»; Епіцентр подає товари цього виробника як «ЮНІКА»), Eco Дерево, Kinder Toys, Big Kids,
 # Dream Group, Mila Baby, Lucky Baby, Union Group тощо — тест `test_brand_alias_excluded_stay_unmatched`.
 EPICENTR_BRAND_ALIASES = {
     "MOJANG studios": "e260ab5ecdcd42daac3794b4c105aa0e",              # Mojang
-    "Osboo Toys": "05302331db354b8b92b6f59817368335",                  # Osboo (латиниця; є ще «Оsboo» з кирилічною О)
+    "Osboo Toys": "05302331db354b8b92b6f59817368335",                  # Osboo (ЛАТИНИЦЯ — свідомий вибір; є ще дублікат 5e75ef09… «Оsboo» з кирилічною О, тест test_osboo_alias_is_latin_row)
     "SHENG DA HONG TOYS": "bbe932a0eeed419ba24813b9420ca7f3",          # Sheng da hong
     "Ідейка": "cz1445500250k5a9",                                      # Ideyka
     "Идейка": "cz1445500250k5a9",                                      # Ideyka

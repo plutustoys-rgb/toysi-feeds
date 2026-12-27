@@ -82,13 +82,14 @@ def make_session():
     return AuthorizedSession(creds)
 
 
-def run_report(session, prop: str, start: str, end: str, rows_max: int = ROWS_MAX, dims: list = None, mets: list = None, flt: dict = None) -> list:
-    """runReport з пагінацією offset → список {dimensionValues:[…], metricValues:[…]}. flt — необов'язковий dimensionFilter (за замовчуванням нема → поведінка не змінена)."""
+def run_report(session, prop: str, start: str, end: str, rows_max: int = ROWS_MAX, dims: list = None, mets: list = None, flt: dict = None, order_dims: list = None) -> list:
+    """runReport з пагінацією offset → список {dimensionValues:[…], metricValues:[…]}. flt — необов'язковий dimensionFilter (за замовчуванням нема → поведінка не змінена).
+    order_dims — необов'язковий повний порядок за вимірами для стабільної пагінації offset (без нього — лише за date, як було; для звітів із понад ROW_LIMIT рядків передавати всі виміри запиту)."""
     url = f"{API}/properties/{prop}:runReport"
     out, offset = [], 0
     while len(out) < rows_max:
         body = {"dateRanges": [{"startDate": start, "endDate": end}], "dimensions": [{"name": n} for n in (dims or DIMENSIONS)], "metrics": [{"name": n} for n in (mets or METRICS)],
-                "limit": ROW_LIMIT, "offset": offset, "orderBys": [{"dimension": {"dimensionName": "date"}}]}
+                "limit": ROW_LIMIT, "offset": offset, "orderBys": [{"dimension": {"dimensionName": n}} for n in (order_dims or ["date"])]}
         if flt:
             body["dimensionFilter"] = flt
         d = gsc._check(session.post(url, json=body, timeout=120))
@@ -189,12 +190,34 @@ def landing_rows(session_rows: list, event_rows: list) -> list:
 
 def fetch_landing(session, prop: str, start: str, end: str) -> list:
     """Два runReport (сеанси; події з dimensionFilter по eventName ∈ LANDING_EVENTS) → злиті рядки. Обрізання на ROWS_MAX → RuntimeError (мовчки неповні дані гірші за збій)."""
-    ses = run_report(session, prop, start, end, dims=LANDING_DIMENSIONS, mets=LANDING_SESSION_METRICS)
+    ses = run_report(session, prop, start, end, dims=LANDING_DIMENSIONS, mets=LANDING_SESSION_METRICS, order_dims=LANDING_DIMENSIONS)
     flt = {"filter": {"fieldName": "eventName", "inListFilter": {"values": LANDING_EVENTS}}}
-    ev = run_report(session, prop, start, end, dims=LANDING_DIMENSIONS + ["eventName"], mets=LANDING_EVENT_METRICS, flt=flt)
+    ev_dims = LANDING_DIMENSIONS + ["eventName"]
+    ev = run_report(session, prop, start, end, dims=ev_dims, mets=LANDING_EVENT_METRICS, flt=flt, order_dims=ev_dims)
     if len(ses) >= ROWS_MAX or len(ev) >= ROWS_MAX:
         raise RuntimeError(f"звіт сторінок входу впёрся в ліміт {ROWS_MAX} рядків (сеанси {len(ses)}, події {len(ev)}): дані неповні, файл не записано")
     return landing_rows(ses, ev)
+
+
+def _landing_probe(argv: list, prop: str) -> int:
+    """Пробний запуск 3-го звіту (--landing-probe ФАЙЛ): лише у вказаний файл, БЕЗ алертів (збій probe не має приглушувати справжній алерт throttle-ом 24 год). Збій → stderr (тип + ≤140 символів, без секретів), код 1."""
+    i = argv.index("--landing-probe")
+    if i + 1 >= len(argv):
+        print("[ga4_report] --landing-probe потребує шлях файлу", file=sys.stderr)
+        return 2
+    target = Path(argv[i + 1])
+    try:
+        session = make_session()
+        today = datetime.now()
+        end = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+        start = (today - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
+        ld = fetch_landing(session, prop, start, end)
+        gsc.write_csv(target, LANDING_FIELDS, ld)
+    except Exception as e:  # noqa: BLE001      # без _alert; текст винятку обрізано (може містити URL/ідентифікатори)
+        print(f"[ga4_report] проба не вдалась: {type(e).__name__}: {str(e)[:140]}", file=sys.stderr)
+        return 1
+    print(f"[ga4_report] проба {target.name}: {len(ld)} рядків ({start}…{end})")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -204,6 +227,8 @@ def main(argv=None) -> int:
     if not prop:
         print("[ga4_report] GA4_PROPERTY_ID / ga4_config.json не задано — пропуск (ще не налаштовано власником)")
         return 0
+    if "--landing-probe" in argv:
+        return _landing_probe(argv, prop)
     try:
         session = make_session()
         today = datetime.now()
@@ -212,15 +237,6 @@ def main(argv=None) -> int:
         if "--check" in argv:
             rows = run_report(session, prop, end, end, rows_max=1)
             print(f"[ga4_report] доступ є, ресурс {prop}, рядків за {end}: {len(rows)}")
-            return 0
-        if "--landing-probe" in argv:     # пробний запуск 3-го звіту: лише у вказаний файл, без алертів і без інших звітів (перевірка доступності полів/доступу)
-            i = argv.index("--landing-probe")
-            if i + 1 >= len(argv):
-                print("[ga4_report] --landing-probe потребує шлях файлу", file=sys.stderr)
-                return 2
-            ld = fetch_landing(session, prop, start, end)
-            gsc.write_csv(Path(argv[i + 1]), LANDING_FIELDS, ld)
-            print(f"[ga4_report] проба {Path(argv[i + 1]).name}: {len(ld)} рядків ({start}…{end})")
             return 0
         data = to_csv_rows(run_report(session, prop, start, end))
         p = OUT_DIR / f"ga4_channels_{today:%Y-%m-%d}.csv"

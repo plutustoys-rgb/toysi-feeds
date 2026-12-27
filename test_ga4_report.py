@@ -157,5 +157,90 @@ import daily_files_to_shared as _dfs
 chk("доставка в SEO_метрики: шаблон ga4_events_ у PATTERNS і latest_per_pattern бере найновіший файл",
     "ga4_events_" in _dfs.PATTERNS and "ga4_events_2026-11-28.csv" in _dfs.latest_per_pattern(["ga4_events_2026-11-27.csv", "ga4_events_2026-11-28.csv"]))
 
+# --- 3-й звіт: сторінка входу × канал/джерело → воронка (27.12.2026) ------------------------------
+def srow(d, land, ch, src, med, s):
+    return {"dimensionValues": [{"value": v} for v in (d, land, ch, src, med)], "metricValues": [{"value": str(s)}]}
+
+
+def lrow(d, land, ch, src, med, ev, n):
+    return {"dimensionValues": [{"value": v} for v in (d, land, ch, src, med, ev)], "metricValues": [{"value": str(n)}]}
+
+
+ses_rows = [srow("20261226", "/product-1.html", "Organic Search", "google", "organic", 30), srow("20261226", "/product-1.html?fbclid=ABC&email=a@b.c", "Organic Search", "google", "organic", 5),
+            srow("20261225", "/", "Direct", "(direct)", "(none)", 40), srow("20261225", "", "Direct", "(direct)", "(none)", 2), {"dimensionValues": [{"value": "x"}], "metricValues": []}, "сміття"]
+ev_rows = [lrow("20261226", "/product-1.html", "Organic Search", "google", "organic", "view_item", 20), lrow("20261226", "/product-1.html?x=1", "Organic Search", "google", "organic", "add_to_cart", 2),
+           lrow("20261225", "/", "Direct", "(direct)", "(none)", "begin_checkout", 1), lrow("20261225", "/", "Direct", "(direct)", "(none)", "page_view", 99),
+           lrow("20261224", "(not set)", "Direct", "(direct)", "(none)", "purchase", 1), {"dimensionValues": [{"value": "x"}], "metricValues": [{"value": "1"}]}]
+lr = ga.landing_rows(ses_rows, ev_rows)
+chk("злиття: шапка LANDING_FIELDS і 10 колонок у рядку", ga.LANDING_FIELDS == ["date", "landing_page", "channel_group", "source", "medium", "sessions", "view_item", "add_to_cart", "begin_checkout", "purchase"] and all(len(x) == 10 for x in lr))
+p1 = next(x for x in lr if x[0] == "2026-12-26")
+chk("query/fragment зрізано (персональні дані), збіглі рядки сумуються: сеанси 30+5=35, view_item 20, add_to_cart 2",
+    p1[1] == "/product-1.html" and p1[5:] == [35, 20, 2, 0, 0] and not any("?" in x[1] or "@" in x[1] for x in lr))
+chk("порожній шлях → (not set), сума з наявним: «/» сеанси 40, begin_checkout 1; (not set) сеанси 2", next(x for x in lr if x[1] == "/")[5:] == [40, 0, 0, 1, 0] and any(x[1] == "(not set)" and x[0] == "2026-12-25" and x[5] == 2 for x in lr))
+chk("подія поза списком (page_view) і некоректні рядки ігноруються; ключ лише з подій (purchase) лишається з sessions=0", all(sum(x[6:]) < 90 for x in lr) and next(x for x in lr if x[0] == "2026-12-24")[5:] == [0, 0, 0, 0, 1] and len(lr) == 4)
+chk("сортування: дата зростає, всередині — за сеансами спадно", [x[0] for x in lr] == sorted(x[0] for x in lr) and lr[1][5] >= lr[2][5] if len(lr) > 2 else True)
+
+pg = Sess([Resp(200, {"rows": [srow("20261226", "/", "Direct", "(direct)", "(none)", 3)]}), Resp(200, {"rows": [lrow("20261226", "/", "Direct", "(direct)", "(none)", "view_item", 2)]})])
+fl = ga.fetch_landing(pg, "123", "2026-11-29", "2026-12-26")
+b_s, b_e = pg.calls[0][1], pg.calls[1][1]
+chk("fetch_landing: 2 запити; сеанси без eventName і без фільтра; події з eventName і inListFilter по 4 подіях",
+    len(pg.calls) == 2 and [d["name"] for d in b_s["dimensions"]] == ga.LANDING_DIMENSIONS and "eventName" not in [d["name"] for d in b_s["dimensions"]] and "dimensionFilter" not in b_s
+    and [d["name"] for d in b_e["dimensions"]] == ga.LANDING_DIMENSIONS + ["eventName"] and b_e["dimensionFilter"]["filter"]["inListFilter"]["values"] == ["view_item", "add_to_cart", "begin_checkout", "purchase"]
+    and [m["name"] for m in b_s["metrics"]] == ["sessions"] and [m["name"] for m in b_e["metrics"]] == ["eventCount"] and fl == [["2026-12-26", "/", "Direct", "(direct)", "(none)", 3, 2, 0, 0, 0]])
+chk("виміри: landingPage (не PlusQueryString), канал, source, medium, date", ga.LANDING_DIMENSIONS == ["date", "landingPage", "sessionDefaultChannelGroup", "sessionSource", "sessionMedium"])
+s_plain = Sess([Resp(200, {"rows": []})])
+ga.run_report(s_plain, "123", "x", "y")
+chk("run_report без flt: dimensionFilter у тілі нема (існуючі звіти не змінено)", "dimensionFilter" not in s_plain.calls[0][1])
+_orig_rm = ga.ROWS_MAX
+ga.ROWS_MAX = 1
+try:
+    try:
+        ga.fetch_landing(Sess([Resp(200, {"rows": [srow("20261226", "/", "Direct", "(direct)", "(none)", 3)]}), Resp(200, {"rows": []})]), "1", "x", "y")
+        trunc = False
+    except RuntimeError as e:
+        trunc = "неповні" in str(e)
+finally:
+    ga.ROWS_MAX = _orig_rm
+chk("ліміт рядків: обрізання → RuntimeError (не пишемо неповні дані мовчки)", trunc)
+
+# main: файл пишеться; збій 3-го звіту не валить інші
+os.environ["GA4_PROPERTY_ID"] = "555"
+ga.OUT_DIR = td / "out3"
+alerts.clear()
+ga.make_session = lambda: Sess([Resp(200, {"rows": [row("20261226", "a", "b", "c", 1, 1, 0, 0)]}), Resp(200, {"rows": [erow("20261226", "begin_checkout", 5, 4)]}),
+                                Resp(200, {"rows": [srow("20261226", "/product-1.html", "Organic Search", "google", "organic", 7)]}), Resp(200, {"rows": [lrow("20261226", "/product-1.html", "Organic Search", "google", "organic", "add_to_cart", 1)]})])
+code3 = ga.main([])
+lf = list((td / "out3").glob("ga4_landing_*.csv"))
+rl = list(csv.reader(open(lf[0], encoding="utf-8-sig"))) if lf else []
+chk("main: ga4_landing_<дата>.csv з шапкою й рядком; канали й події теж записано; алертів нема",
+    code3 == 0 and rl and rl[0] == ga.LANDING_FIELDS and rl[1][1] == "/product-1.html" and rl[1][5] == "7" and rl[1][7] == "1" and list((td / "out3").glob("ga4_channels_*.csv")) and list((td / "out3").glob("ga4_events_*.csv")) and not alerts)
+
+
+class FailOnLanding(Sess):
+    def post(self, url, json=None, timeout=0):
+        n = len(self.calls)
+        self.calls.append((url, json))
+        if n >= 2:
+            return Resp(500, {"error": {"message": "backend error"}})
+        return Resp(200, {"rows": [row("20261226", "a", "b", "c", 1, 1, 0, 0)]}) if n == 0 else Resp(200, {"rows": [erow("20261226", "begin_checkout", 5, 4)]})
+
+
+ga.OUT_DIR = td / "out4"
+alerts.clear()
+ga.make_session = lambda: FailOnLanding([])
+code4 = ga.main([])
+chk("збій звіту сторінок входу: канали й події записано, код 0, алерт ga4_landing_fail, файлу landing нема",
+    code4 == 0 and list((td / "out4").glob("ga4_channels_*.csv")) and list((td / "out4").glob("ga4_events_*.csv")) and not list((td / "out4").glob("ga4_landing_*.csv")) and alerts and alerts[0][0] == "ga4_landing_fail")
+
+ga.OUT_DIR = td / "out5"
+pf = td / "probe.csv"
+alerts.clear()
+ga.make_session = lambda: Sess([Resp(200, {"rows": [srow("20261226", "/", "Direct", "(direct)", "(none)", 3)]}), Resp(200, {"rows": []})])
+chk("--landing-probe ФАЙЛ: пише лише у файл (не в OUT_DIR), код 0", ga.main(["--landing-probe", str(pf)]) == 0 and pf.exists() and not (td / "out5").exists() and not alerts)
+import daily_files_to_shared as _dfs2
+chk("доставка: ga4_landing_ у PATTERNS (SEO_метрики/<дата>/), latest_per_pattern бере найновіший; не плутається з ga4_channels_",
+    "ga4_landing_" in _dfs2.PATTERNS and _dfs2.latest_per_pattern(["ga4_landing_2026-12-26.csv", "ga4_landing_2026-12-27.csv", "ga4_landing_2026-12-27.csv.tmp"]) == ["ga4_landing_2026-12-27.csv"])
+
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

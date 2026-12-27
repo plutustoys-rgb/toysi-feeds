@@ -9,7 +9,8 @@
 ВИХІД (приватна папка reports/gmc/, не публікується): ga4_channels_YYYY-MM-DD.csv — за останні WINDOW_DAYS діб (до вчора): date, source, medium, campaign, sessions, users, transactions, revenue.
 Доставляється на ПК у SEO_метрики/ (daily_files_to_shared.PATTERNS). Одиниця — рядок = (доба × source × medium × campaign); сесії/покупки з utm_source=tiktok відфільтровує читач файлу.
 Збій (не «не налаштовано») — Telegram-алерт з throttle 24 год. Секретів у виводі й винятках нема.
-CLI: python ga4_report.py [--check]    # --check: один мінімальний запит, нічого не пише
+ВИХІД 3 (27.12.2026): ga4_landing_YYYY-MM-DD.csv — date, landing_page, channel_group, source, medium, sessions, view_item, add_to_cart, begin_checkout, purchase (див. коментар біля LANDING_FIELDS).
+CLI: python ga4_report.py [--check] [--landing-probe ФАЙЛ]    # --check: один мінімальний запит, нічого не пише; --landing-probe: лише звіт сторінок входу → вказаний файл (без алертів)
 """
 import json
 import os
@@ -39,6 +40,15 @@ METRICS = ["sessions", "activeUsers", "transactions", "purchaseRevenue"]
 EVENT_FIELDS = ["date", "event", "events", "users"]
 EVENT_DIMENSIONS = ["date", "eventName"]
 EVENT_METRICS = ["eventCount", "totalUsers"]
+# 3-й звіт (27.12.2026, запит SEO): «сторінка входу × канал/джерело → сеанси і кроки воронки» — які сторінки входу й джерела продають, а які дають порожній трафік.
+# Одиниця — рядок = (доба × сторінка входу × канал × source × medium). Два запити (подія — вимір eventName, сеанси — без нього) зливаються за ключем.
+# Сторінка входу = landingPage (шлях); запит/фрагмент ще раз відрізаємо в коді (fbclid/gclid/e-mail у query — персональні/шумові), рядки, що зійшлись, сумуємо.
+# eventCount = КІЛЬКІСТЬ ПОДІЙ (не людей). purchase від серверного Measurement Protocol (ga4_mp_purchase) не має сторінки входу → лишається в рядку «(not set)».
+LANDING_FIELDS = ["date", "landing_page", "channel_group", "source", "medium", "sessions", "view_item", "add_to_cart", "begin_checkout", "purchase"]
+LANDING_DIMENSIONS = ["date", "landingPage", "sessionDefaultChannelGroup", "sessionSource", "sessionMedium"]
+LANDING_SESSION_METRICS = ["sessions"]
+LANDING_EVENTS = ["view_item", "add_to_cart", "begin_checkout", "purchase"]
+LANDING_EVENT_METRICS = ["eventCount"]
 
 
 def property_id(env=None, config_file: Path = None) -> str | None:
@@ -72,13 +82,15 @@ def make_session():
     return AuthorizedSession(creds)
 
 
-def run_report(session, prop: str, start: str, end: str, rows_max: int = ROWS_MAX, dims: list = None, mets: list = None) -> list:
-    """runReport з пагінацією offset → список {dimensionValues:[…], metricValues:[…]}."""
+def run_report(session, prop: str, start: str, end: str, rows_max: int = ROWS_MAX, dims: list = None, mets: list = None, flt: dict = None) -> list:
+    """runReport з пагінацією offset → список {dimensionValues:[…], metricValues:[…]}. flt — необов'язковий dimensionFilter (за замовчуванням нема → поведінка не змінена)."""
     url = f"{API}/properties/{prop}:runReport"
     out, offset = [], 0
     while len(out) < rows_max:
         body = {"dateRanges": [{"startDate": start, "endDate": end}], "dimensions": [{"name": n} for n in (dims or DIMENSIONS)], "metrics": [{"name": n} for n in (mets or METRICS)],
                 "limit": ROW_LIMIT, "offset": offset, "orderBys": [{"dimension": {"dimensionName": "date"}}]}
+        if flt:
+            body["dimensionFilter"] = flt
         d = gsc._check(session.post(url, json=body, timeout=120))
         rows = d.get("rows") or []
         out.extend(rows)
@@ -126,6 +138,65 @@ def to_event_rows(rows: list) -> list:
     return data
 
 
+def _clean_landing(v: str) -> str:
+    """Шлях сторінки входу без query/fragment (персональні дані й шум). Порожнє → «(not set)»."""
+    v = (v or "").split("?", 1)[0].split("#", 1)[0].strip()
+    return v or "(not set)"
+
+
+def _norm_date(d: str) -> str:
+    return f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 and d.isdigit() else d
+
+
+def _num(x) -> int:
+    try:
+        return int(float(x))
+    except (TypeError, ValueError):
+        return 0
+
+
+def landing_rows(session_rows: list, event_rows: list) -> list:
+    """Зливає сеанси (5 вимірів×1 метрика) і події (6 вимірів: …, eventName ×1 метрика) у рядки LANDING_FIELDS.
+    Ключ = (дата, шлях входу без query, канал, source, medium); рядки, що збіглись після зрізання query, сумуються. Некоректні рядки відкидаються.
+    Подія поза LANDING_EVENTS ігнорується; ключ, що є лише в подіях, лишається з sessions=0 (факт GA4, не губимо)."""
+    acc = {}
+
+    def key_of(dv):
+        return (_norm_date(dv[0]), _clean_landing(dv[1]), dv[2], dv[3], dv[4])
+
+    for r in session_rows:
+        try:
+            dv = [x.get("value", "") for x in r["dimensionValues"]]
+            mv = [x.get("value", "") for x in r["metricValues"]]
+        except (KeyError, TypeError, AttributeError):
+            continue
+        if len(dv) != 5 or len(mv) != 1:
+            continue
+        acc.setdefault(key_of(dv), dict.fromkeys(["sessions"] + LANDING_EVENTS, 0))["sessions"] += _num(mv[0])
+    for r in event_rows:
+        try:
+            dv = [x.get("value", "") for x in r["dimensionValues"]]
+            mv = [x.get("value", "") for x in r["metricValues"]]
+        except (KeyError, TypeError, AttributeError):
+            continue
+        if len(dv) != 6 or len(mv) != 1 or dv[5] not in LANDING_EVENTS:
+            continue
+        acc.setdefault(key_of(dv), dict.fromkeys(["sessions"] + LANDING_EVENTS, 0))[dv[5]] += _num(mv[0])
+    out = [[k[0], k[1], k[2], k[3], k[4], v["sessions"]] + [v[e] for e in LANDING_EVENTS] for k, v in acc.items()]
+    out.sort(key=lambda x: (x[0], -x[5], x[1], x[2], x[3], x[4]))
+    return out
+
+
+def fetch_landing(session, prop: str, start: str, end: str) -> list:
+    """Два runReport (сеанси; події з dimensionFilter по eventName ∈ LANDING_EVENTS) → злиті рядки. Обрізання на ROWS_MAX → RuntimeError (мовчки неповні дані гірші за збій)."""
+    ses = run_report(session, prop, start, end, dims=LANDING_DIMENSIONS, mets=LANDING_SESSION_METRICS)
+    flt = {"filter": {"fieldName": "eventName", "inListFilter": {"values": LANDING_EVENTS}}}
+    ev = run_report(session, prop, start, end, dims=LANDING_DIMENSIONS + ["eventName"], mets=LANDING_EVENT_METRICS, flt=flt)
+    if len(ses) >= ROWS_MAX or len(ev) >= ROWS_MAX:
+        raise RuntimeError(f"звіт сторінок входу впёрся в ліміт {ROWS_MAX} рядків (сеанси {len(ses)}, події {len(ev)}): дані неповні, файл не записано")
+    return landing_rows(ses, ev)
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     _load_env()
@@ -142,6 +213,15 @@ def main(argv=None) -> int:
             rows = run_report(session, prop, end, end, rows_max=1)
             print(f"[ga4_report] доступ є, ресурс {prop}, рядків за {end}: {len(rows)}")
             return 0
+        if "--landing-probe" in argv:     # пробний запуск 3-го звіту: лише у вказаний файл, без алертів і без інших звітів (перевірка доступності полів/доступу)
+            i = argv.index("--landing-probe")
+            if i + 1 >= len(argv):
+                print("[ga4_report] --landing-probe потребує шлях файлу", file=sys.stderr)
+                return 2
+            ld = fetch_landing(session, prop, start, end)
+            gsc.write_csv(Path(argv[i + 1]), LANDING_FIELDS, ld)
+            print(f"[ga4_report] проба {Path(argv[i + 1]).name}: {len(ld)} рядків ({start}…{end})")
+            return 0
         data = to_csv_rows(run_report(session, prop, start, end))
         p = OUT_DIR / f"ga4_channels_{today:%Y-%m-%d}.csv"
         gsc.write_csv(p, FIELDS, data)
@@ -154,6 +234,14 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             gsc._alert("ga4_events_fail", f"⚠️ ga4_report: звіт подій не вдався ({type(e).__name__}: {str(e)[:140]}); канали записано.")
             print(f"[ga4_report] збій звіту подій: {type(e).__name__}: {str(e)[:140]}", file=sys.stderr)
+        try:    # 3-й звіт (сторінка входу × джерело → воронка): збій не валить попередні (канали/події вже записано) і наступний тижневий
+            ld = fetch_landing(session, prop, start, end)
+            pl = OUT_DIR / f"ga4_landing_{today:%Y-%m-%d}.csv"
+            gsc.write_csv(pl, LANDING_FIELDS, ld)
+            print(f"[ga4_report] {pl.name}: {len(ld)} рядків ({start}…{end})")
+        except Exception as e:  # noqa: BLE001
+            gsc._alert("ga4_landing_fail", f"⚠️ ga4_report: звіт сторінок входу не вдався ({type(e).__name__}: {str(e)[:140]}); канали й події записано.")
+            print(f"[ga4_report] збій звіту сторінок входу: {type(e).__name__}: {str(e)[:140]}", file=sys.stderr)
         try:    # щопонеділка — тижневий звіт для SMM (ga4_weekly_report.py); збій не валить попередні звіти
             if datetime.now().weekday() == 0:
                 import ga4_weekly_report as gw

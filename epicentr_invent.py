@@ -290,13 +290,16 @@ def country_default(vendor_countries: dict | None, vendor: str):
     return None, ""
 
 
-def vendor_countries_of(catalog_ua: dict, catalog_ru: dict, parse_specs) -> dict:
-    """{vendor_norm: {країна: кількість товарів}} за фактами каталогу (поле country картки/опису)."""
+def vendor_countries_of(catalog_ua: dict, catalog_ru: dict, parse_specs, norm=None) -> dict:
+    """{vendor_norm: {країна: кількість товарів}} за фактами каталогу (поле country картки/опису).
+    norm — необовʼязкова нормалізація назви країни (напр. «Украина»/«Україна», «Польша»/«Польща» -> одна назва за довідником Епіцентру), інакше рахується як є."""
     out = defaultdict(Counter)
     for pid, it in catalog_ua.items():
         s1 = parse_specs(it.get("description") or "")
         s2 = parse_specs((catalog_ru.get(pid) or {}).get("description") or "")
         c = (it.get("country") or s1.get("country") or s2.get("country") or "").strip()
+        if c and norm:
+            c = norm(c) or c
         v = _n(it.get("vendor"))
         if c and v:
             out[v][c] += 1

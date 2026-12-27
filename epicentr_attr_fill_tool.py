@@ -33,6 +33,7 @@ def _clean(t, n=260):
 
 def prep(work_dir, cat_pickle, skip_pids=()):
     sys.path.insert(0, HERE)
+    os.environ["EPICENTR_INVENT"] = "0"        # інструмент збирає питання до експерта: лише відсів за ФАКТАМИ, без запасних значень epicentr_invent (інакше «заповнене» вигадкою не потрапить до експерта)
     import epicentr_desc_parse as dp
     import generate_epicentr_feed as g
     from competitor_pricing import real_toysi_cost

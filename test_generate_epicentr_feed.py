@@ -2,7 +2,6 @@
 import os
 import unittest
 
-os.environ["EPICENTR_INVENT"] = "0"            # ці тести — про факти й оцінки без запасних значень (рішення власника 27.12.2026: їх тести див. test_epicentr_invent.py)
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
@@ -40,6 +39,20 @@ def mk_item(**kw):
 
 COST = lambda it: 100.0
 RU = {"100": {"id": "100", "name": 'Машинка "Тест" ру', "description": DESC_RU}}
+
+
+_ENV_OLD = os.environ.get("EPICENTR_INVENT")
+
+
+def setUpModule():
+    os.environ["EPICENTR_INVENT"] = "0"  # ці тести — про факти й оцінки без запасних значень (рішення власника 27.12.2026: їх тести див. test_epicentr_invent.py)
+
+
+def tearDownModule():
+    if _ENV_OLD is None:
+        os.environ.pop("EPICENTR_INVENT", None)
+    else:
+        os.environ["EPICENTR_INVENT"] = _ENV_OLD
 
 
 class TestClassify(unittest.TestCase):

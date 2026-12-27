@@ -1084,7 +1084,8 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     reasons: Counter = Counter()
     pcat: Counter = Counter()
     if ei.enabled() and getattr(d, "vendor_countries", None) is None:         # факти країн за брендами з усього каталогу — охорона «Китай за замовч.» (epicentr_invent.country_default)
-        d.vendor_countries = ei.vendor_countries_of(catalog_ua, catalog_ru, dp.parse_specs)
+        d.vendor_countries = ei.vendor_countries_of(catalog_ua, catalog_ru, dp.parse_specs,
+                                                    norm=lambda c: (d.country.get(c.strip().lower()) or (None, c))[1])      # «Украина»/«Україна» -> одна назва за довідником країн
     offers, upd = [], []
     n_seen = 0
     recs = []

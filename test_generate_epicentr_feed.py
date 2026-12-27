@@ -616,7 +616,15 @@ BRAND_ROWS = {   # рядки довідника (код -> показана н�
     "th1445843105y6d3": "Kinder", "xmlid286": "Big",
 }
 BRAND_EXCLUDED = ["Бамсик", "Bamsik", "Play Toys", "Play-Toys", "Додо", "Руди", "Piñata Smashlings", "Eco Дерево",
-                  "Еco Дерево", "Kinder Toys", "Big Kids", "Dream Group", "Mila Baby", "Lucky Baby", "Union Group"]
+                  "Unika", "Еco Дерево", "Kinder Toys", "Big Kids", "Dream Group", "Mila Baby", "Lucky Baby", "Union Group"]
+
+
+ALIAS_EXPECTED_NAME = {   # vendor Toysi -> назва рядка довідника (ua), на який веде аліас
+    "MOJANG studios": "Mojang", "Osboo Toys": "Osboo", "SHENG DA HONG TOYS": "Sheng da hong", "Ідейка": "Ideyka",
+    "Идейка": "Ideyka", "Торсинг": "ТОРСІНГ", "\u041c.\u0422oys": "MToys", "Shantou Jinxing Plastics": "Shantou Jinxing",
+    "Ранок Creative": "Ranok Creative", "Technok Toys": "ТехноК", "Levenya": "Левеня", "Linera": "Лінера",
+    "BO HUI TOYS": "Bohui", "HTI Toys": "HTI", "Сувенир-Декор": "Сувенір-декор",
+}
 
 
 def mk_alias_dicts():
@@ -669,7 +677,7 @@ class TestBrandAlias(unittest.TestCase):
     def test_alias_table_has_no_excluded_and_one_code_per_vendor(self):
         keys = [g._compact_brand(k) for k in g.EPICENTR_BRAND_ALIASES]
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertEqual(len(g.EPICENTR_BRAND_ALIASES), 16)
+        self.assertEqual(len(g.EPICENTR_BRAND_ALIASES), 15)
         for vendor in BRAND_EXCLUDED:
             self.assertNotIn(g._compact_brand(vendor), keys)
 
@@ -685,13 +693,16 @@ class TestBrandAlias(unittest.TestCase):
 
     def test_real_dictionary_every_alias_has_one_row_and_excluded_stay_out(self):
         here = Path(g.__file__).resolve().parent
+        if not (here / "epicentr_dict" / "pim_options.json.gz").exists():
+            self.skipTest("довідник PIM у репо відсутній")
         d = g.Dicts(dict_dirs=[here / "epicentr_dict"])
-        if len(d.brand_by_code) < 1000:
-            self.skipTest("повний довідник брендів недоступний")
+        self.assertGreater(len(d.brand_by_code), 1000)            # довідник є, але не прочитався -> тест має падати, не пропускатись
+        self.assertEqual(set(ALIAS_EXPECTED_NAME), set(g.EPICENTR_BRAND_ALIASES))
         for vendor, code in g.EPICENTR_BRAND_ALIASES.items():
             with self.subTest(vendor=vendor):
                 self.assertIn(code, d.brand_by_code)
                 self.assertEqual(g.lookup_brand(d, vendor)[0], code)
+                self.assertEqual(d.brand_by_code[code][1], ALIAS_EXPECTED_NAME[vendor])   # назва рядка закріплена окремо від коду
         for vendor in BRAND_EXCLUDED:
             with self.subTest(vendor=vendor):
                 self.assertIsNone(g.lookup_brand(d, vendor))

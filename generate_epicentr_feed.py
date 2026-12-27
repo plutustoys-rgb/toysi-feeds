@@ -109,7 +109,8 @@ _STOP_COMPACT = frozenset(_compact_brand(b) for b in EPICENTR_STOP_BRANDS)
 # Ключ — vendor Toysi, значення — код рядка довідника (не назва: назва в довіднику може змінитися, код ні). Прямий збіг
 # за назвою має пріоритет; аліас діє лише коли прямого збігу нема й код є в довіднику.
 # НЕ додавати без доказу, що це той самий виробник: Бамсик/Bamsik (довідник «Bamsic», c/k), Play Toys («Play-toy», «s»),
-# Додо («DoDo» і «DoDo Toys»), Руди («Руді» і «RUDY»), Piñata Smashlings (в довіднику «?»), Eco Дерево, Kinder Toys, Big Kids,
+# Додо («DoDo» і «DoDo Toys»), Руди («Руді» і «RUDY»), Piñata Smashlings (в довіднику «?»), Unika (три рядки: «Уніка», «ЮНІКА»,
+# «Юника»; Епіцентр подає товари цього виробника як «ЮНІКА»), Eco Дерево, Kinder Toys, Big Kids,
 # Dream Group, Mila Baby, Lucky Baby, Union Group тощо — тест `test_brand_alias_excluded_stay_unmatched`.
 EPICENTR_BRAND_ALIASES = {
     "MOJANG studios": "e260ab5ecdcd42daac3794b4c105aa0e",              # Mojang
@@ -118,7 +119,6 @@ EPICENTR_BRAND_ALIASES = {
     "Ідейка": "cz1445500250k5a9",                                      # Ideyka
     "Идейка": "cz1445500250k5a9",                                      # Ideyka
     "Торсинг": "d3093208fb3f49088272e8f93139c04c",                     # ТОРСІНГ
-    "Unika": "hg1445843105v2u8",                                       # Уніка
     "\u041c.\u0422oys": "a38685ab6a1640aa88108576f5cb1869",            # «М.Тoys» (кирилічні М і Т, латинські oys) -> MToys
     "Shantou Jinxing Plastics": "9824f8b7687646a3ad7855174fdfcd26",    # Shantou Jinxing
     "Ранок Creative": "rcpipietcjfqzacj",                              # Ranok Creative

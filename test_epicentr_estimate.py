@@ -2,7 +2,6 @@
 import os
 import unittest
 
-os.environ["EPICENTR_INVENT"] = "0"            # ці тести — про факти й оцінки без запасних значень (рішення власника 27.12.2026: їх тести див. test_epicentr_invent.py)
 from datetime import date
 
 import epicentr_attrs as ea
@@ -14,6 +13,20 @@ from test_generate_epicentr_feed import COST, DESC_UA, mk_dicts, mk_item
 def facts(n, dims=(200.0, 100.0, 100.0), w=400.0, cat="10", vendor="Kinsmart", leaf="782", country="Китай"):
     """n однакових фактичних товарів (щільність = 400 г / 2000 см³ = 0,2 г/см³)."""
     return [{"cat": cat, "vendor": vendor, "leaf": leaf, "dims": dims, "w": w, "country": country} for _ in range(n)]
+
+
+_ENV_OLD = os.environ.get("EPICENTR_INVENT")
+
+
+def setUpModule():
+    os.environ["EPICENTR_INVENT"] = "0"  # ці тести — про факти й оцінки без запасних значень (рішення власника 27.12.2026: їх тести див. test_epicentr_invent.py)
+
+
+def tearDownModule():
+    if _ENV_OLD is None:
+        os.environ.pop("EPICENTR_INVENT", None)
+    else:
+        os.environ["EPICENTR_INVENT"] = _ENV_OLD
 
 
 class TestTable(unittest.TestCase):

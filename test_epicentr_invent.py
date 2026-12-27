@@ -319,5 +319,74 @@ class TestClassifyIntegration(unittest.TestCase):
         self.assertFalse(rep["invented"]["enabled"])
 
 
+class TestSurvivedMutations(unittest.TestCase):
+    """Наскрізні тести на мутації, що вижили в аудиті #3039: явний вік через фід, висота з «см» у назві, колір в описі, поріг 0.5 для білого списку."""
+
+    def setUp(self):
+        self.d = mk_dicts()
+        self.d.attr_sets = {"782": {"title": "Моделі", "attrs": [
+            {"code": "2289", "title": "Вік дитини", "type": "multiselect", "sys": False, "req": True},
+            {"code": "110", "title": "Висота", "type": "float", "sys": False, "req": True},
+            {"code": "12097", "title": "Базовий колір", "type": "multiselect", "sys": False, "req": True}]}}
+        self.d.attr_opts = {("782", "2289"): [["a3", "від 3 років", ""], ["a5", "від 5 років", ""], ["a8", "від 8 років", ""]],
+                            ("782", "12097"): [["c1", "рожевий", ""], ["c9", "різнокольоровий", ""]]}
+        self.d.invent_table = {"num": {"782": {"110": {"med": 18.0, "n": 40}}}}
+        self.d.vendor_countries = {}
+
+    def run_one(self, item):
+        return g.classify(item, None, self.d, COST, date(2026, 12, 27))
+
+    def attrs(self, rec):
+        return {a[0]: (a[2], a[3]) for a in rec["attrs"]}
+
+    def test_explicit_age_through_feed_wins_over_default(self):
+        """Явний вік «від 4 років» є в картці, але опції «від 4 років» нема: запасний вік не нижчий за явний -> «від 5 років», а не мінімальні «від 3»."""
+        item = mk_item(name="Машинка від 4 років", description=DESC_UA + "<br/><b>Колір:</b> Рожевий")
+        with mock.patch.dict(os.environ, ON):
+            xml, upd, rep = g.build_feed_ex({"100": item}, {}, self.d, COST, today=date(2026, 12, 27))
+        o = ET.fromstring(xml).find("offers/offer")
+        p = {x.get("paramcode"): x for x in o.findall("param")}
+        self.assertEqual(p["2289"].get("valuecode"), "a5")
+        self.assertEqual(rep["invented"]["by_method"].get("age_min"), 1)
+
+    def test_height_not_invented_when_name_has_size(self):
+        for name in ("Фігурка 28 см", "Фігурка 120 мм"):
+            with self.subTest(name=name):
+                with mock.patch.dict(os.environ, ON):
+                    why, _ = self.run_one(mk_item(name=name, description=DESC_UA + "<br/><b>Вік:</b> 3 роки<br/><b>Колір:</b> Рожевий"))
+                self.assertEqual(why, "missing_attr:110")
+        with mock.patch.dict(os.environ, ON):
+            why, rec = self.run_one(mk_item(name="Фігурка", description=DESC_UA + "<br/><b>Вік:</b> 3 роки<br/><b>Колір:</b> Рожевий"))
+        self.assertEqual((why, self.attrs(rec)["110"]), ("ok", (None, "18")))
+
+    def test_colour_in_description_blocks_multicolour(self):
+        desc = DESC_UA + "<br/><b>Вік:</b> 3 роки"
+        with mock.patch.dict(os.environ, ON):
+            why, rec = self.run_one(mk_item(name="Фігурка 5 різновидів", description=desc.replace("Іграшка тест.", "Іграшка тест. Приємного бузкового відтінку.") + "<br/><b>Колір:</b> Бузковий"))
+        self.assertEqual(why, "missing_attr:12097")                              # колір є в тексті, довідник його не має — «різнокольоровий» не ставимо
+        with mock.patch.dict(os.environ, ON):
+            why, rec = self.run_one(mk_item(name="Фігурка", description=desc.replace("Іграшка тест.", "Іграшка тест. Милий бузковий дракон.")))
+        self.assertEqual(why, "missing_attr:12097")                              # колір лише в описі (не в блоці характеристик)
+        with mock.patch.dict(os.environ, ON):
+            why, rec = self.run_one(mk_item(name="Фігурка", description=desc))
+        self.assertEqual((why, self.attrs(rec)["12097"][0]), ("ok", "c9"))       # кольору в тексті нема — різнокольоровий
+
+    def test_vendor_countries_normalized(self):
+        cat = {"1": {"vendor": "Brand", "country": "Украина", "description": ""}, "2": {"vendor": "Brand", "country": "Україна", "description": ""},
+               "3": {"vendor": "Brand", "country": "Польша", "description": ""}}
+        norm = {"украина": "Україна", "україна": "Україна", "польша": "Польща"}
+        got = ei.vendor_countries_of(cat, {}, lambda _d: {}, norm=lambda c: norm.get(c.lower()))
+        self.assertEqual(got, {"brand": {"Україна": 2, "Польща": 1}})
+        self.assertEqual(ei.vendor_countries_of(cat, {}, lambda _d: {}), {"brand": {"Украина": 1, "Україна": 1, "Польша": 1}})
+
+    def test_mode_threshold_half_for_whitelist(self):
+        for title in ("Матеріал", "Призначення", "Для кого", "Полотно"):
+            for k, want in ((49, None), (50, "mode")):
+                with self.subTest(title=title, k=k):
+                    t = {"mode": {"L": {"7": {"v": "o1", "n": 100, "k": k}}}}
+                    got = ei.pick_select([["o1", "щось", ""]], title, "7", "L", "x", t, False, False)
+                    self.assertEqual(got and got[1], want)
+
+
 if __name__ == "__main__":
     unittest.main()

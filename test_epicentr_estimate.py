@@ -1,5 +1,8 @@
 """Тести epicentr_estimate: оцінка ваги/габаритів/країни лише там, де фактів нема; факти не перезаписуються (без мережі)."""
+import os
 import unittest
+
+os.environ["EPICENTR_INVENT"] = "0"            # ці тести — про факти й оцінки без запасних значень (рішення власника 27.12.2026: їх тести див. test_epicentr_invent.py)
 from datetime import date
 
 import epicentr_attrs as ea

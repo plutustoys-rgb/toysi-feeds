@@ -39,6 +39,7 @@ from xml.sax.saxutils import escape, quoteattr
 import epicentr_attrs as ea
 import epicentr_desc_parse as dp
 import epicentr_estimate as ee
+import epicentr_invent as ei
 import epicentr_pricing as ep
 import epicentr_text as et
 
@@ -332,6 +333,8 @@ class Dicts:
             for nm in (ua, ru):
                 if nm:
                     self.brand.setdefault(_compact_brand(nm), (code, ua or ru))
+        self.invent_table = ei.load_table()                 # найчастіші значення/медіани за фактами (epicentr_attr_modes.json), див. epicentr_invent
+        self.vendor_countries: dict | None = None                    # {vendor_norm: [країни за фактами каталогу]} — ставить build_feed_ex (охорона «Китай за замовч.»)
         self.country: dict[str, tuple[str, str]] = {}      # нижній регістр (ua/ru) -> (код, назва ua)
         for code, ua, ru in opts.get("country", []):
             for nm in (ua, ru):
@@ -777,14 +780,19 @@ def _base_colour_for_78(d, code: str, opts: list, specs: dict, name: str):
     return _find_option(opts, picked[0][1])
 
 
-def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: dict | None = None, missing_out: list | None = None):
+def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: dict | None = None, missing_out: list | None = None,
+                        invented: list | None = None):
     """Повертає (список (paramcode, назва_атрибута, код_значення, текст_значення), None) або (None, 'missing_attr:<код>').
     Лише обов'язкові несистемні характеристики select/multiselect із довідника; значення — з даних постачальника, а коли явного значення нема —
     з експертного файлу `fills` ({код_атрибута: valuecode | [valuecode…]}, див. epicentr_attr_fill.json); кожен valuecode мусить бути в довіднику
-    категорії (інакше ігнорується). missing_out (список) — режим збору: замість раннього виходу додає сюди кожен незаповнений атрибут."""
+    категорії (інакше ігнорується). missing_out (список) — режим збору: замість раннього виходу додає сюди кожен незаповнений атрибут.
+    invented (список) — сюди додаються (код, текст, спосіб) для запасних значень (epicentr_invent: рішення власника 27.12.2026); None або EPICENTR_INVENT=0 — запасних значень нема."""
     out = []
+    use_inv = invented is not None and ei.enabled()
+    inv_table = (getattr(d, "invent_table", None) or {}) if use_inv else {}
     name = item.get("name") or ""
     free = dp.free_text(item.get("description") or "")
+    raw_desc = ei.plain(item.get("description")) if use_inv else ""      # опис разом з блоком характеристик — для пошуку вікових/кольорових/розмірних маркерів перед запасним значенням
     for a in (d.attr_sets.get(code) or {}).get("attrs") or []:
         if not a.get("req") or a.get("sys"):
             continue
@@ -804,6 +812,17 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
                 out.append((ac, title, None, f"{int(num) if typ == 'int' or num == int(num) else num:.10g}"))
                 continue
         if not opts or typ not in ("select", "multiselect"):
+            if use_inv and not opts and typ in ("float", "int", "text"):
+                if typ == "text":
+                    got = ei.pick_text(title, name)
+                    val = got and got[0]
+                else:
+                    got = ei.pick_number(title, ac, code, inv_table, name + " " + free)
+                    val = got and (f"{int(got[0])}" if (typ == "int" or got[0] == int(got[0])) else f"{got[0]:.10g}")
+                if got:
+                    out.append((ac, title, None, val))
+                    invented.append((ac, val, got[1]))
+                    continue
             if missing_out is not None:
                 missing_out.append(a)
                 continue
@@ -866,6 +885,19 @@ def fill_required_attrs(code: str, item: dict, specs: dict, d: "Dicts", fills: d
             exp = [(w, by_code[w]) for w in dict.fromkeys(str(x) for x in want) if w in by_code]
             if exp and (multi or len(exp) == 1):
                 packed = _pack(exp, multi)
+        if not packed and use_inv:
+            fb = None
+            if ac == "2289" or t.startswith(("вік дитини", "вікові рекомендації")):
+                ag = ei.pick_age(opts, name + " " + free + " " + raw_desc + " " + (specs.get("age") or ""), _age_years(item, specs, free))
+                fb = (ag, "age_min") if ag else None
+            else:
+                colour_text = name + " " + free + " " + raw_desc + " " + (specs.get("color") or "")
+                fb = ei.pick_select(opts, title, ac, code, name + " " + free + " " + (d.attr_sets.get(code) or {}).get("title", ""), inv_table, multi,
+                                    bool(_ONE_COLOUR.search(_norm_opt(colour_text))) or ei.has_colour_word(colour_text))
+            if fb and fb[0]:
+                packed = _pack(fb[0], multi)
+                if packed:
+                    invented.append((ac, packed[1], fb[1]))
         if not packed:
             if missing_out is not None:
                 missing_out.append(a)
@@ -936,6 +968,10 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         est_country = bool(country)
         if is_banned_country(country):
             return "banned_country", None
+    country_dflt = ""
+    if not country:                                                      # країни нема й одностайної за брендом нема: найчастіша за фактами бренду, а без фактів — Китай (рішення власника 27.12.2026 + аудит #3039)
+        country, country_dflt = ei.country_default(getattr(d, "vendor_countries", None), vendor)
+        country = country or ""
     c_ent = d.country.get(country.lower()) if country else None
     if not c_ent:
         return ("no_country" if not country else "country_not_in_epicentr"), None
@@ -954,7 +990,8 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return ("no_dimensions" if not dims else "no_weight"), None
     dims, weight = est["dims"], est["weight"]                            # факти не перезаписуються (див. estimate_pack); лише добудова відсутнього
 
-    attrs, miss = fill_required_attrs(cat["code"], item, ua_specs, d, fills=((getattr(d, "fills", None) or {}).get(pid) or None))
+    invented: list = []                                                   # запасні значення (код, текст, спосіб) — окремо від фактів, див. epicentr_invent
+    attrs, miss = fill_required_attrs(cat["code"], item, ua_specs, d, fills=((getattr(d, "fills", None) or {}).get(pid) or None), invented=invented)
     if miss:
         return miss, None
     free_txt = dp.free_text(item.get("description") or "")
@@ -973,6 +1010,7 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
         return "no_name", None
     return "ok", {"item": item, "ru_item": ru_item, "cat": cat, "pics": pics, "cost": cost, "brand": brand, "country": c_ent,
                   "dims": dims, "weight": weight, "price": pr, "attrs": attrs, "ua_specs": ua_specs, "ru_specs": ru_specs,
+                  "invented": invented, "country_default": country_dflt,
                   "estimated": {"dims": est["est_dims"], "weight": est["est_weight"], "country": est_country, "rule": est["rule"], "age": est_age, "age_class": est_age_class, "color": est_color, "gender": est_gender},
                   "dims_from_name": dims_name}
 
@@ -1045,6 +1083,8 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     """Повертає (повний_xml, xml_автооновлення, report). catalog_*: {id: item}. Без побічних ефектів."""
     reasons: Counter = Counter()
     pcat: Counter = Counter()
+    if ei.enabled() and getattr(d, "vendor_countries", None) is None:         # факти країн за брендами з усього каталогу — охорона «Китай за замовч.» (epicentr_invent.country_default)
+        d.vendor_countries = ei.vendor_countries_of(catalog_ua, catalog_ru, dp.parse_specs)
     offers, upd = [], []
     n_seen = 0
     recs = []
@@ -1076,7 +1116,17 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
             keep.append(r)
         recs = keep
     est_n = Counter()
+    inv_method, inv_attr, cdef_vendor = Counter(), Counter(), Counter()
     for rec in recs:
+        for iac, _ival, imeth in (rec.get("invented") or []):
+            inv_method[imeth] += 1
+            inv_attr[iac] += 1
+        est_n["invented_offers"] += bool(rec.get("invented"))
+        est_n["invented_values"] += len(rec.get("invented") or [])
+        if rec.get("country_default"):
+            est_n["country_default_offers"] += 1
+            est_n["country_default_" + rec["country_default"]] += 1
+            cdef_vendor[(rec["country_default"], (rec["item"].get("vendor") or "").strip())] += 1
         e = rec.get("estimated") or {}
         est_n["estimated_dims"] += bool(e.get("dims"))
         est_n["estimated_weight"] += bool(e.get("weight"))
@@ -1096,7 +1146,11 @@ def build_feed_ex(catalog_ua: dict, catalog_ru: dict, d: Dicts, cost_fn, limit: 
     report = {"generated": datetime.now().isoformat(timespec="seconds"), "catalog_items": n_seen, "offers": len(offers),
               "hold": hold, "price_paths": dict(pcat), "reasons": dict(reasons.most_common()),
               "photo_unchecked": unchecked, "photo_promoted": photo_promoted, "estimated": {k: est_n[k] for k in ("estimated_any", "estimated_dims", "estimated_weight", "estimated_country", "estimated_age", "estimated_age_class", "estimated_color", "estimated_gender")},
-              "dims_from_name": est_n["dims_from_name"]}
+              "dims_from_name": est_n["dims_from_name"],
+              "invented": {"enabled": ei.enabled(), "offers": est_n["invented_offers"], "values": est_n["invented_values"], "by_method": dict(inv_method),
+                           "by_attr": dict(inv_attr.most_common()), "country_default_offers": est_n["country_default_offers"],
+                           "country_default_from_facts": est_n["country_default_facts"], "country_default_china_no_facts": est_n["country_default_no_facts"],
+                           "country_default_top_vendors": {f"{s}:{v}": n for (s, v), n in cdef_vendor.most_common(20)}}}
     return head + "\n".join(offers) + tail, head + "\n".join(upd) + tail, report
 
 

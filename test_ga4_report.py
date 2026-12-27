@@ -242,5 +242,70 @@ chk("доставка: ga4_landing_ у PATTERNS (SEO_метрики/<дата>/)
     "ga4_landing_" in _dfs2.PATTERNS and _dfs2.latest_per_pattern(["ga4_landing_2026-12-26.csv", "ga4_landing_2026-12-27.csv", "ga4_landing_2026-12-27.csv.tmp"]) == ["ga4_landing_2026-12-27.csv"])
 
 
+# --- зауваження аудиту PR #3040: probe без алертів, стабільна пагінація, тести на мутації -----------------------
+# 1) --landing-probe: збій → stderr, код 1, БЕЗ _alert, файлу нема
+import contextlib  # noqa: E402
+import io  # noqa: E402
+ga.OUT_DIR = td / "out6"
+pf2 = td / "probe_fail.csv"
+alerts.clear()
+ga.make_session = lambda: Sess([Resp(400, {"error": {"message": "Field landingPage is not a valid dimension https://secret.example/x?key=ABC", "errors": [{"reason": "badRequest"}]}})])
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    rc_pf = ga.main(["--landing-probe", str(pf2)])
+chk("--landing-probe: HTTP 400 → код 1, алерт НЕ викликано, файлу нема, OUT_DIR не створено", rc_pf == 1 and not alerts and not pf2.exists() and not (td / "out6").exists())
+chk("--landing-probe: у stderr тип винятку і обрізане повідомлення (≤140 символів тексту)", "RuntimeError" in err.getvalue() and len(err.getvalue().split(": ", 2)[-1].strip()) <= 140 + 1)
+ga.make_session = lambda: (_ for _ in ()).throw(RuntimeError("збій авторизації"))
+alerts.clear()
+with contextlib.redirect_stderr(io.StringIO()):
+    rc_pf2 = ga.main(["--landing-probe", str(pf2)])
+chk("--landing-probe: збій створення сесії → код 1 без алерту", rc_pf2 == 1 and not alerts and not pf2.exists())
+with contextlib.redirect_stderr(io.StringIO()):
+    rc_pf3 = ga.main(["--landing-probe"])
+chk("--landing-probe без шляху → код 2, без алерту", rc_pf3 == 2 and not alerts)
+
+# 2) стабільна пагінація: повний порядок за всіма вимірами лише для звіту сторінок входу
+_pg = Sess([Resp(200, {"rows": []}), Resp(200, {"rows": []})])
+ga.fetch_landing(_pg, "123", "2026-11-29", "2026-12-26")
+_ord = lambda b: [o["dimension"]["dimensionName"] for o in b["orderBys"]]  # noqa: E731
+chk("landing: сеанси — orderBys за date, landingPage, sessionDefaultChannelGroup, sessionSource, sessionMedium", _ord(_pg.calls[0][1]) == ["date", "landingPage", "sessionDefaultChannelGroup", "sessionSource", "sessionMedium"])
+chk("landing: події — ті самі п'ять + eventName; порядок = виміри запиту", _ord(_pg.calls[1][1]) == ["date", "landingPage", "sessionDefaultChannelGroup", "sessionSource", "sessionMedium", "eventName"]
+    and _ord(_pg.calls[1][1]) == [d["name"] for d in _pg.calls[1][1]["dimensions"]] and _ord(_pg.calls[0][1]) == [d["name"] for d in _pg.calls[0][1]["dimensions"]])
+_ch, _evs = Sess([Resp(200, {"rows": []})]), Sess([Resp(200, {"rows": []})])
+ga.run_report(_ch, "123", "2026-10-18", "2026-11-14")
+ga.run_report(_evs, "123", "2026-10-18", "2026-11-14", dims=ga.EVENT_DIMENSIONS, mets=ga.EVENT_METRICS)
+chk("канали: тіло запиту ідентичне master (orderBys лише date, без dimensionFilter)", _ch.calls[0][1] == {"dateRanges": [{"startDate": "2026-10-18", "endDate": "2026-11-14"}], "dimensions": [{"name": n} for n in ["date", "sessionSource", "sessionMedium", "sessionCampaignName"]],
+    "metrics": [{"name": n} for n in ["sessions", "activeUsers", "transactions", "purchaseRevenue"]], "limit": 10000, "offset": 0, "orderBys": [{"dimension": {"dimensionName": "date"}}]})
+chk("події: тіло запиту ідентичне master (orderBys лише date)", _evs.calls[0][1] == {"dateRanges": [{"startDate": "2026-10-18", "endDate": "2026-11-14"}], "dimensions": [{"name": "date"}, {"name": "eventName"}],
+    "metrics": [{"name": "eventCount"}, {"name": "totalUsers"}], "limit": 10000, "offset": 0, "orderBys": [{"dimension": {"dimensionName": "date"}}]})
+chk("тижневий звіт не користується run_report (його запити не змінено)", "run_report" not in (Path(__file__).resolve().parent / "ga4_weekly_report.py").read_text(encoding="utf-8"))
+
+# 3) тести, що ловлять мутації
+_ev2 = [lrow("20261226", "/p.html?a=1", "Organic Search", "google", "organic", "view_item", 7), lrow("20261226", "/p.html?b=2", "Organic Search", "google", "organic", "view_item", 5),
+        lrow("20261226", "/p.html", "Organic Search", "google", "organic", "view_item", 3)]
+_lr = ga.landing_rows([], _ev2)
+chk("події: три рядки одного ключа після зрізання query СКЛАДАЮТЬСЯ (7+5+3=15), не перезаписуються", len(_lr) == 1 and _lr[0][6] == 15 and _lr[0][5] == 0)
+_lr2 = ga.landing_rows([srow("20261226", "/a.html#frag?x=1", "Direct", "(direct)", "(none)", 4), srow("20261226", "/a.html#other", "Direct", "(direct)", "(none)", 6), srow("20261226", "#only", "Direct", "(direct)", "(none)", 1)],
+                       [lrow("20261226", "/a.html#frag", "Direct", "(direct)", "(none)", "add_to_cart", 2)])
+chk("fragment (#) зрізано: «/a.html#…» → один рядок сеанси 10, add_to_cart 2; «#only» → (not set)",
+    len(_lr2) == 2 and next(x for x in _lr2 if x[1] == "/a.html")[5:] == [10, 0, 2, 0, 0] and any(x[1] == "(not set)" for x in _lr2) and not any("#" in x[1] for x in _lr2))
+_orig_rm2 = ga.ROWS_MAX
+ga.ROWS_MAX = 2
+try:
+    _ev_full = [lrow("20261226", "/", "Direct", "(direct)", "(none)", "view_item", 1), lrow("20261226", "/b", "Direct", "(direct)", "(none)", "view_item", 1)]
+    _pf4 = td / "probe_ev_limit.csv"
+    ga.make_session = lambda: Sess([Resp(200, {"rows": [srow("20261226", "/", "Direct", "(direct)", "(none)", 3)]}), Resp(200, {"rows": _ev_full})])
+    alerts.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as _e4:
+        rc4 = ga.main(["--landing-probe", str(_pf4)])
+    chk("ліміт лише на подіях (сеансів 1 < ROWS_MAX, подій 2 = ROWS_MAX): помилка «неповні», файл не пишеться, код 1, алерту нема", rc4 == 1 and "неповні" in _e4.getvalue() and not _pf4.exists() and not alerts)
+    _pf5 = td / "probe_under_limit.csv"
+    ga.make_session = lambda: Sess([Resp(200, {"rows": [srow("20261226", "/", "Direct", "(direct)", "(none)", 3)]}), Resp(200, {"rows": _ev_full[:1]})])
+    rc5 = ga.main(["--landing-probe", str(_pf5)])
+    chk("контроль: подій на одну менше за ліміт → файл пишеться, код 0", rc5 == 0 and _pf5.exists())
+finally:
+    ga.ROWS_MAX = _orig_rm2
+
+
 print("\nFAIL:" if F else "\nOK: усі перевірки пройдені", *F, sep="\n")
 sys.exit(1 if F else 0)

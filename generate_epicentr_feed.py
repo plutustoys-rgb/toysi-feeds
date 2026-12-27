@@ -972,6 +972,8 @@ def classify(item: dict, ru_item: dict | None, d: Dicts, cost_fn, today=None) ->
     if not country:                                                      # країни нема й одностайної за брендом нема: найчастіша за фактами бренду, а без фактів — Китай (рішення власника 27.12.2026 + аудит #3039)
         country, country_dflt = ei.country_default(getattr(d, "vendor_countries", None), vendor)
         country = country or ""
+        if is_banned_country(country):                                   # лідер за фактами бренду — заборонена країна: товар не йде (як з явною країною картки)
+            return "banned_country", None
     c_ent = d.country.get(country.lower()) if country else None
     if not c_ent:
         return ("no_country" if not country else "country_not_in_epicentr"), None

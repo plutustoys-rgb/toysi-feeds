@@ -616,7 +616,8 @@ BRAND_ROWS = {   # рядки довідника (код -> показана н�
     "th1445843105y6d3": "Kinder", "xmlid286": "Big",
 }
 BRAND_EXCLUDED = ["Бамсик", "Bamsik", "Play Toys", "Play-Toys", "Додо", "Руди", "Piñata Smashlings", "Eco Дерево",
-                  "Unika", "Еco Дерево", "Kinder Toys", "Big Kids", "Dream Group", "Mila Baby", "Lucky Baby", "Union Group"]
+                  "Unika", "Еco Дерево", "Kinder Toys", "Big Kids", "Dream Group", "Mila Baby", "Lucky Baby", "Union Group",
+                  "Synergy Trading Company", "Insect World", "Baby bath toys", "TOY LAND", "Limo Toys", "LKC", "Ledi"]
 
 
 ALIAS_EXPECTED_NAME = {   # vendor Toysi -> назва рядка довідника (ua), на який веде аліас
@@ -661,6 +662,13 @@ class TestBrandAlias(unittest.TestCase):
         d = mk_alias_dicts()
         d.brand["osbootoys"] = ("direct", "Osboo Toys")
         self.assertEqual(g.lookup_brand(d, "Osboo Toys"), ("direct", "Osboo Toys"))
+
+    def test_osboo_alias_is_latin_row(self):
+        # у довіднику два дублі: 0530… «Osboo» (латиниця) і 5e75ef09… «Оsboo» (перша літера кирилична); аліас — лише на латинський
+        self.assertEqual(g.EPICENTR_BRAND_ALIASES["Osboo Toys"], "05302331db354b8b92b6f59817368335")
+        self.assertEqual(g.lookup_brand(mk_alias_dicts(), "Osboo Toys")[1], "Osboo")
+        self.assertTrue(g.lookup_brand(mk_alias_dicts(), "Osboo Toys")[1].isascii())
+        self.assertNotIn("5e75ef09006e442888002b3f2dd1f731", g.EPICENTR_BRAND_ALIASES.values())
 
     def test_alias_without_row_in_dictionary_is_unmatched(self):
         d = mk_alias_dicts()

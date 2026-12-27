@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """daily_files_to_shared.py — щоденна доставка файлів VPS → спільна тека для SEO (лише читання з VPS; замість ручного копіювання Кодом; запит SEO 16.10).
 
-З /opt/plutustoys/reports/gmc/ беремо НАЙНОВІШИЙ набір кожного типу (gmc_status_*.csv, gmc_summary_*.txt, gmc_account_settings_*.json, gmc_settings_changes_*.txt, googlebot_daily_*.csv, googlebot_summary_*.txt, gsc_*.csv) і кладемо в
+З /opt/plutustoys/reports/gmc/ беремо НАЙНОВІШИЙ набір кожного типу (gmc_status_*.csv, gmc_summary_*.txt, gmc_account_settings_*.json, gmc_settings_changes_*.txt, googlebot_daily_*.csv, googlebot_summary_*.txt, gsc_*.csv, ga4_*.csv) і кладемо в
 `SEO_метрики/<дата>/` спільної теки (перекачуємо щоразу: файли невеликі, актуальність важливіша). Якщо в gmc_summary є рядок «🚩» (approved упав / нова причина) — один запис `## [Автомат → SEO] GMC: прапорець <дата>` угорі SEO_CHANNEL.md (вставка перед першим рядком, що ПОЧИНАЄТЬСЯ з «## »; один на добу; без Telegram).
 Доступ: ssh-ключ плутустойс (як у сесій Коду), BatchMode, timeout; недоступно → повідомлення й код 0 (не валить MarketplaceActions). Крок 5 у run_marketplace_actions.py."""
 import os
@@ -18,7 +18,7 @@ SHARED = Path(os.environ.get("SHARED_DIR", r"C:\Users\smach\Claude\Projects\Plut
 KEY = Path(os.environ.get("VPS_SSH_KEY", str(Path.home() / ".ssh" / "plutustoys_vps")))
 HOST = "root@45.94.157.4"
 REMOTE_DIR = "/opt/plutustoys/reports/gmc"
-PATTERNS = ("gmc_status_", "gmc_summary_", "gmc_account_settings_", "gmc_settings_changes_", "googlebot_daily_", "googlebot_summary_", "ai_bots_daily_", "ai_bots_summary_", "gsc_query_page_", "gsc_daily_", "gsc_90d_query_page_", "gsc_90d_by_page_", "gsc_90d_queries_", "ga4_channels_", "ga4_events_", "ga4_weekly_", "gmc_price_detail_", "gsc_sitemaps_", "gsc_inspect_", "eva_full_import_", "gsc_weekly_summary_", "gsc_inspect_summary_", "gsc_verification_", "trend_radar_", "trend_radar_queries_")
+PATTERNS = ("gmc_status_", "gmc_summary_", "gmc_account_settings_", "gmc_settings_changes_", "googlebot_daily_", "googlebot_summary_", "ai_bots_daily_", "ai_bots_summary_", "gsc_query_page_", "gsc_daily_", "gsc_90d_query_page_", "gsc_90d_by_page_", "gsc_90d_queries_", "ga4_channels_", "ga4_events_", "ga4_landing_", "ga4_weekly_", "gmc_price_detail_", "gsc_sitemaps_", "gsc_inspect_", "eva_full_import_", "gsc_weekly_summary_", "gsc_inspect_summary_", "gsc_verification_", "trend_radar_", "trend_radar_queries_")
 MARK = "[Автомат → SEO] GMC: прапорець"
 MARK_GSC = "[Автомат → SEO] GSC: прапорець"
 FIXED_FILES = ("gsc_inspect_history.csv",)          # накопичувальні файли без дати в імені (історія «перший день проіндексовано»)

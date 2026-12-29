@@ -366,6 +366,29 @@ t._SENDER_CACHE_KV.clear()
 t.with_supplier_dims = lambda o, *a, **k: o
 _ok_kv = t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="kv-1"), dict(_B, toysi_code="kv-2")]), apply=True, now=NOW, sender_kind="kv")
 chk("create_ttn (KV, live): шлях KIDDISVIT без змін — по місцю на позицію (SeatsAmount=2)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "2" and len(_saved[0]["OptionsSeat"]) == 2)
+# --- ПОШТОМАТ (28.12.2026, eva_8-087791343): НП приймає лише ОДНЕ пакувальне місце → create_ttn сам ставить one_seat, якщо пункт видачі — поштомат ---
+_prev_wbr = np_.warehouse_by_ref
+np_.warehouse_by_ref = lambda ref: {"city_ref": "CITY", "number": "5", "description": 'Поштомат "Нова Пошта" №5: вул. Тестова'} if ref == "WH-5" else None
+_saved.clear()
+t._SENDER_CACHE_KV.clear()
+t.with_supplier_dims = lambda o, *a, **k: o
+t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="rt-1"), dict(_B, toysi_code="rt-2")]), apply=True, now=NOW)
+chk("create_ttn (RT, live, ПОШТОМАТ): різний формат → ОДНЕ місце (SeatsAmount=1)", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "1" and len(_saved[0]["OptionsSeat"]) == 1)
+_saved.clear()
+t._SENDER_CACHE_KV.clear()
+t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="kv-1"), dict(_B, toysi_code="kv-2")]), apply=True, now=NOW, sender_kind="kv")
+chk("create_ttn (KV, live, ПОШТОМАТ): теж одне місце", len(_saved) == 1 and _saved[0]["SeatsAmount"] == "1" and len(_saved[0]["OptionsSeat"]) == 1)
+np_.warehouse_by_ref = lambda r: {"description": "Відділення №5"}
+chk("is_postomat: опис «Відділення №5» → False", t.is_postomat("WH-5") is False)
+np_.warehouse_by_ref = lambda r: None
+chk("is_postomat: довідник мовчить (None) → False", t.is_postomat("WH-5") is False)
+np_.warehouse_by_ref = lambda r: {"description": "Почтомат №1"}
+chk("is_postomat: «Почтомат» → True", t.is_postomat("WH-5") is True)
+def _wbr_boom(r):
+    raise RuntimeError("довідник недоступний")
+np_.warehouse_by_ref = _wbr_boom
+chk("is_postomat: збій довідника → False (не ламає, поведінка як раніше)", t.is_postomat("WH-5") is False)
+np_.warehouse_by_ref = _prev_wbr
 t.with_supplier_dims = _orig_wsd
 np_._call = _orig_call
 os.environ.pop(t.APPLY_ENV, None)

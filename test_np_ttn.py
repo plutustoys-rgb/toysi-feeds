@@ -389,6 +389,61 @@ def _wbr_boom(r):
 np_.warehouse_by_ref = _wbr_boom
 chk("is_postomat: збій довідника → False (не ламає, поведінка як раніше)", t.is_postomat("WH-5") is False)
 np_.warehouse_by_ref = _prev_wbr
+# --- 29.12.2026: TtnError.not_created_certain — коли ТТН ТОЧНО не створена, раннер сам повторює крок (інакше лишається STUCK до ручного скидання) ---
+def _ttn_flag(call_impl, **kw):
+    np_._call = call_impl
+    try:
+        t.create_ttn(dict(ORDER, items=[dict(_A, toysi_code="rt-1")]), apply=True, now=NOW, **kw)
+    except t.TtnError as e:
+        return e.not_created_certain
+    finally:
+        np_._call = _cap
+    return "no-error"
+def _rej(model, method, props):
+    if model == "InternetDocument" and method == "save":
+        e = np_.NovaPoshtaAPIError("API повернув помилку: ['SeatsAmount must be 1']"); e.rejected = True; raise e
+    return _orig_call(model, method, props)
+def _conn(model, method, props):
+    if model == "InternetDocument" and method == "save":
+        raise np_.NovaPoshtaAPIError("помилка з'єднання: timeout")
+    return _orig_call(model, method, props)
+def _nonum(model, method, props):
+    if model == "InternetDocument" and method == "save":
+        return [{}]
+    return _orig_call(model, method, props)
+t._SENDER_CACHE_KV.clear()
+chk("save: явна відмова НП (success:false → rejected) → not_created_certain=True", _ttn_flag(_rej) is True)
+chk("save: збій з'єднання/таймаут (результат невідомий) → not_created_certain=False", _ttn_flag(_conn) is False)
+chk("save: НП не повернула номер → not_created_certain=False (могла створити)", _ttn_flag(_nonum) is False)
+try:
+    np_.NovaPoshtaAPIError("x").rejected
+    _def_rej = np_.NovaPoshtaAPIError("x").rejected is False
+except AttributeError:
+    _def_rej = False
+chk("NovaPoshtaAPIError: rejected за замовчуванням False", _def_rej)
+chk("до save: відправник kv не відповідає позиціям → TtnError з not_created_certain=True", _ttn_flag(_cap, sender_kind="kv") is True)
+import importlib.util as _ilu
+_sp = _ilu.spec_from_file_location("nova_poshta_real", os.path.join(os.path.dirname(os.path.abspath(__file__)), "nova_poshta.py"))
+_real = _ilu.module_from_spec(_sp); _sp.loader.exec_module(_real)      # справжній _call (у тесті np_._call підмінено фейком)
+class _Resp:
+    def __init__(self, js): self._js = js; self.text = str(js)
+    def raise_for_status(self): pass
+    def json(self): return self._js
+_real_post = _real.requests.post      # requests — спільний модуль: після перевірки повертаємо як було
+_real.requests.post = lambda *a, **k: _Resp({"success": False, "errors": ["boom"]})
+try:
+    _real._call("InternetDocument", "save", {}, api_key="k"); _rj = None
+except _real.NovaPoshtaAPIError as e:
+    _rj = e.rejected
+def _down(*a, **k):
+    raise _real.requests.exceptions.ConnectionError("down")
+_real.requests.post = _down
+try:
+    _real._call("InternetDocument", "save", {}, api_key="k"); _tr = None
+except _real.NovaPoshtaAPIError as e:
+    _tr = e.rejected
+chk("nova_poshta._call: success:false → rejected=True; збій з'єднання → rejected=False", _rj is True and _tr is False)
+_real.requests.post = _real_post
 t.with_supplier_dims = _orig_wsd
 np_._call = _orig_call
 os.environ.pop(t.APPLY_ENV, None)

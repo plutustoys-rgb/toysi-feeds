@@ -19,7 +19,11 @@ class NovaPoshtaAPIError(Exception):
     невалідна відповідь, або success:false — зламаний/протермінований ключ,
     ліміт запитів, некоректний запит). На відміну від порожнього результату
     пошуку (місто/відділення дійсно не знайдено), це не нормальний стан —
-    виклик вище має повідомити про проблему з API, а не "не знайдено"."""
+    виклик вище має повідомити про проблему з API, а не "не знайдено".
+
+    rejected=True — НП ЯВНО відхилила запит (відповідь success:false): дію вона не виконала. rejected=False (за замовчуванням) — результат дії невідомий
+    (збій з'єднання/таймаут, не-JSON відповідь): запит міг дійти й виконатись. Це розрізнення потрібне створенню ТТН (автоповтор лише коли ТТН точно нема)."""
+    rejected = False
 
 
 def _call(model_name: str, called_method: str, method_properties: dict, api_key: str | None = None) -> list:
@@ -50,7 +54,9 @@ def _call(model_name: str, called_method: str, method_properties: dict, api_key:
 
     if not data.get("success"):
         errors = data.get("errors") or data.get("errorCodes") or []
-        raise NovaPoshtaAPIError(f"API повернув помилку: {errors}")
+        _rej = NovaPoshtaAPIError(f"API повернув помилку: {errors}")
+        _rej.rejected = True        # success:false — НП відмовила явно, дію не виконано
+        raise _rej
 
     return data.get("data", [])
 

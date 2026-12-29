@@ -902,6 +902,19 @@ def claim_rt_state(conn: sqlite3.Connection, internal_order_id: str, from_state:
     return cur.rowcount == 1
 
 
+def release_rt_claim(conn: sqlite3.Connection, internal_order_id: str, from_state: str) -> bool:
+    """Повернути claim у «стан не задано» (rt_state=NULL), коли крок ТОЧНО не виконано (напр. НП явно відмовила в створенні ТТН) — наступний цикл повторить його сам.
+    Атомарно: UPDATE ... WHERE rt_state = from_state; True — повернули; False — стан уже інший (нічого не чіпаємо). Лише для ttn_creating (інші кроки мають власні відкоти)."""
+    if from_state != "ttn_creating":
+        raise ValueError(f"release_rt_claim: дозволено лише ttn_creating, не {from_state!r}")
+    cur = conn.execute(
+        "UPDATE orders SET rt_state = NULL, rt_updated_at = ? WHERE internal_order_id = ? AND rt_state = ?",
+        (datetime.now().isoformat(timespec="seconds"), internal_order_id, from_state),
+    )
+    conn.commit()
+    return cur.rowcount == 1
+
+
 def get_kv_orders_pending(conn: sqlite3.Connection) -> list:
     """Оплачені (prepaid, підтверджено) замовлення САЙТУ з товарами KIDDISVIT (kv-/kvu-), створені не раніше KV_RECEIPT_SINCE, не скасовані/не повернені, kv_state НЕ термінальний (delivered/returned/manual).
     Ті самі умови скасування/повернення, що в get_kv_orders_needing_receipt (аудит #1728/#1933). Замовлення в стані kv_unknown/kv_creating ТУТ ЛИШАЮТЬСЯ (раннер їх лише сигналить)."""

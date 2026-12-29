@@ -304,6 +304,17 @@ def resolve_recipient_address(order: dict) -> tuple:
     raise TtnError(f"відділення №{num} у місті {city}: знайдено {len(whs)} (потрібно рівно 1)")
 
 
+def is_postomat(wh_ref: str) -> bool:
+    """Чи пункт видачі отримувача — ПОШТОМАТ (за довідником НП: опис «Поштомат …»). НП приймає на поштомат лише ОДНЕ пакувальне місце (відмова save: «SeatsAmount must be 1 for delivery to Po…», eva_8-087791343, 28.12.2026:
+    два товари різних габаритів → два пакувальні місця → ТТН не створено, замовлення застрягло в ttn_creating). Довідник мовчить/збій → False (поведінка як раніше: НП сама відхилить, нічого не створюється)."""
+    try:
+        info = np_.warehouse_by_ref(wh_ref)
+    except Exception:  # noqa: BLE001
+        return False
+    desc = str((info or {}).get("description") or "").lower()
+    return "поштомат" in desc or "почтомат" in desc
+
+
 def create_recipient(fio: str, phone: str, apply: bool = False) -> dict:
     """РЕАЛЬНА дія (створює контрагента-отримувача в НП): власні ворота (apply=True і NP_TTN_APPLY=1), без них TtnError."""
     if not _apply_allowed(apply):
@@ -386,6 +397,8 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
         raise TtnError("у замовлення вже є ТТН (ttn_ref/ttn_number): повторне створення коштувало б грошей — ідемпотентність на стороні виклику")
     sender = resolve_sender(sender_kind)
     city_ref, wh_ref = resolve_recipient_address(order)
+    if not one_seat and is_postomat(wh_ref):
+        one_seat = True     # поштомат приймає лише одне пакувальне місце (усі товари в одну коробку) — для RT і KV однаково
     recipient = {"ref": "DRY-RUN", "contact_ref": "DRY-RUN", "phone": order.get("phone"), "city_ref": city_ref, "address_ref": wh_ref}
     props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
     if live:

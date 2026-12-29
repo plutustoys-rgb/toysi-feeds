@@ -49,7 +49,9 @@ _GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 
 
 class TtnError(Exception):
-    pass
+    """not_created_certain=True — ТТН ТОЧНО не створена (збій ДО запиту save або явна відмова НП success:false): виклик може безпечно повторити крок.
+    False (за замовчуванням) — результат невідомий (таймаут/обрив під час save, НП не повернула номер): повторювати не можна без звірки з кабінетом НП."""
+    not_created_certain = False
 
 
 def normalize_phone(phone: str) -> str:
@@ -387,25 +389,29 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
     """dry_run (за замовчуванням): payload із ПЛЕЙСХОЛДЕРАМИ отримувача + вартість доставки з НП (getDocumentPrice); нічого не створює.
     apply=True і NP_TTN_APPLY=1: створює отримувача й накладну; повертає {'dry_run': False, 'number', 'ref', 'cost'}.
     ІДЕМПОТЕНТНІСТЬ — на стороні виклику: зберегти number/ref у замовленні одразу після створення і передавати їх як order['ttn_ref'|'ttn_number'] (тоді live-виклик відмовить); повторний виклик без цього створить другу платну ТТН."""
-    _codes = [str((i or {}).get("toysi_code") or "").strip().lower() for i in (order.get("items") or [])]
-    _kv_n = sum(1 for c in _codes if c.startswith(("kv-", "kvu-")))
-    if not ((sender_kind == "kv" and _codes and _kv_n == len(_codes)) or (sender_kind != "kv" and _kv_n == 0)):
-        raise TtnError(f"відправник «{sender_kind}» не відповідає позиціям замовлення (kv-позицій {_kv_n} з {len(_codes)}) — ТТН не створюємо (аудит #1940, знахідка 4)")
-    order = with_supplier_dims(order)    # rt-позиції: габарити з картки постачальника (fail-closed без них)
-    live = _apply_allowed(apply)
-    if live and (order.get("ttn_ref") or order.get("ttn_number")):
-        raise TtnError("у замовлення вже є ТТН (ttn_ref/ttn_number): повторне створення коштувало б грошей — ідемпотентність на стороні виклику")
-    sender = resolve_sender(sender_kind)
-    city_ref, wh_ref = resolve_recipient_address(order)
-    if not one_seat and is_postomat(wh_ref):
-        one_seat = True     # поштомат приймає лише одне пакувальне місце (усі товари в одну коробку) — для RT і KV однаково
-    recipient = {"ref": "DRY-RUN", "contact_ref": "DRY-RUN", "phone": order.get("phone"), "city_ref": city_ref, "address_ref": wh_ref}
-    props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
-    if live:
-        split_fio(order.get("customer_name"))
-        rcp = create_recipient(order.get("customer_name"), order.get("phone"), apply=True)
-        recipient.update(rcp)
-        props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)
+    try:        # усе до запиту save: ТТН тут ще не існує за будь-якого збою → позначаємо, що повтор безпечний
+        _codes = [str((i or {}).get("toysi_code") or "").strip().lower() for i in (order.get("items") or [])]
+        _kv_n = sum(1 for c in _codes if c.startswith(("kv-", "kvu-")))
+        if not ((sender_kind == "kv" and _codes and _kv_n == len(_codes)) or (sender_kind != "kv" and _kv_n == 0)):
+            raise TtnError(f"відправник «{sender_kind}» не відповідає позиціям замовлення (kv-позицій {_kv_n} з {len(_codes)}) — ТТН не створюємо (аудит #1940, знахідка 4)")
+        order = with_supplier_dims(order)    # rt-позиції: габарити з картки постачальника (fail-closed без них)
+        live = _apply_allowed(apply)
+        if live and (order.get("ttn_ref") or order.get("ttn_number")):
+            raise TtnError("у замовлення вже є ТТН (ttn_ref/ttn_number): повторне створення коштувало б грошей — ідемпотентність на стороні виклику")
+        sender = resolve_sender(sender_kind)
+        city_ref, wh_ref = resolve_recipient_address(order)
+        if not one_seat and is_postomat(wh_ref):
+            one_seat = True     # поштомат приймає лише одне пакувальне місце (усі товари в одну коробку) — для RT і KV однаково
+        recipient = {"ref": "DRY-RUN", "contact_ref": "DRY-RUN", "phone": order.get("phone"), "city_ref": city_ref, "address_ref": wh_ref}
+        props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)   # уся валідація ДО будь-якої реальної дії (нема сиріт-контрагентів)
+        if live:
+            split_fio(order.get("customer_name"))
+            rcp = create_recipient(order.get("customer_name"), order.get("phone"), apply=True)
+            recipient.update(rcp)
+            props = build_ttn_payload(order, sender, recipient, now=now, cod_amount=cod_amount, extra_props=extra_props, single_seat=(sender_kind != "kv"), one_seat=one_seat)
+    except Exception as _pre:  # noqa: BLE001
+        _pre.not_created_certain = True
+        raise
     if not live:
         pr = np_._call("InternetDocument", "getDocumentPrice", price_payload(props))
         price = pr[0] if pr else {}
@@ -415,7 +421,9 @@ def create_ttn(order: dict, apply: bool = False, cod_amount: int = 0, now: datet
     except Exception as e:  # noqa: BLE001
         # отримувач уже створений у НП: не губимо його Ref (повтор не має плодити дублі контрагента)
         # 06.12.2026 (eva_8-086102337: у журналі лишилось лише «NovaPoshtaAPIError», причину НП не було видно): додаємо ТЕКСТ відмови НП (errors/збій з'єднання), без ключів
-        raise TtnError(f"ТТН не створено; отримувач уже створений у НП: Ref={props.get('Recipient')} ({type(e).__name__}{_np_error_detail(e)})") from None
+        _err = TtnError(f"ТТН не створено; отримувач уже створений у НП: Ref={props.get('Recipient')} ({type(e).__name__}{_np_error_detail(e)})")
+        _err.not_created_certain = bool(getattr(e, "rejected", False))      # явна відмова НП → точно не створена; таймаут/обрив → невідомо
+        raise _err from None
     rec = data[0] if data else {}
     if not rec.get("IntDocNumber"):
         raise TtnError("НП не повернула номер ТТН")

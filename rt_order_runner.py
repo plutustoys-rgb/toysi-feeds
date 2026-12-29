@@ -908,7 +908,15 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                 raise RunnerError("фіскальний чек не видано — передачу постачальнику не починаємо")
             if not orders_db.claim_rt_state(conn, oid, None, "ttn_creating"):
                 raise RunnerError("замовлення вже взяте іншим запуском (claim) — пропускаю")
-            res = d.create_ttn(order_for_ttn(order, items))
+            try:
+                res = d.create_ttn(order_for_ttn(order, items))
+            except Exception as _te:  # noqa: BLE001
+                if getattr(_te, "not_created_certain", False):      # np_ttn: збій ДО save або явна відмова НП (success:false) → ТТН точно нема → повертаємо claim, наступний цикл повторить сам (без ручного скидання)
+                    try:
+                        orders_db.release_rt_claim(conn, oid, "ttn_creating")
+                    except Exception as _re:  # noqa: BLE001
+                        print(f"[rt_runner] {oid}: не вдалося повернути claim ttn_creating ({type(_re).__name__}) — лишається STUCK", file=sys.stderr)
+                raise       # причина йде в rt_error + алерт, як і раніше; невідомий результат (таймаут save тощо) → claim лишається (ручна звірка)
             print(f"[rt_runner] {oid}: ТТН НП створено {res['number']} (ref {res['ref']}) — далі запис у БД", flush=True)    # номер у журналі ДО запису в БД
             orders_db.set_rt_state(conn, oid, "ttn_created", rt_ttn_ref=res["ref"], toysi_ttn=res["number"], rt_error=None)
             conn.commit()

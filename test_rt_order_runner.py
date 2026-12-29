@@ -271,6 +271,56 @@ f2 = new_order("F2")
 with orders_db.get_connection() as c:
     chk("A1: claim атомарний (другий claim з того ж стану — False)", orders_db.claim_rt_state(c, f2, None, "ttn_creating") is True and orders_db.claim_rt_state(c, f2, None, "ttn_creating") is False)
 
+# ---- 29.12.2026: автоповтор створення ТТН, коли її ТОЧНО не створено (eva_8-087791343: поштомат → НП відмовила → ручне скидання) ----
+class TtnFailThenOk(Fake):
+    """create_ttn падає (виняток із заданим not_created_certain), другий виклик успішний."""
+    def __init__(self, certain, fail_times=1):
+        super().__init__()
+        self.certain, self.fail_times, self.n = certain, fail_times, 0
+
+    def create_ttn(self, o):
+        self.n += 1
+        if self.n <= self.fail_times:
+            e = RuntimeError("НП відмовила: SeatsAmount must be 1")
+            if self.certain is not None:
+                e.not_created_certain = self.certain
+            raise e
+        return super().create_ttn(o)
+
+
+tr1 = new_order("TR1")
+fk_c = TtnFailThenOk(True)
+with orders_db.get_connection() as c:
+    rc1 = rr.process_order(c, get(tr1), SUP, apply=True, deps=fk_c)
+chk("ТТН точно не створена → claim повернуто (rt_state=NULL), причина в rt_error, проблема в звіті", get(tr1)["rt_state"] is None and "відмовила" in (get(tr1)["rt_error"] or "") and rc1["problems"])
+with orders_db.get_connection() as c:
+    rc2 = rr.process_order(c, get(tr1), SUP, apply=True, deps=fk_c)
+chk("наступний цикл сам створює ТТН і веде далі (без ручного скидання), ТТН створено рівно один раз успішно", fk_c.n == 2 and get(tr1)["toysi_ttn"] == "20451500000001" and get(tr1)["rt_state"] == "rt_ordered" and not rc2["problems"])
+tr2 = new_order("TR2")
+fk_d = TtnFailThenOk(False)
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(tr2), SUP, apply=True, deps=fk_d)
+fk_d2 = Fake()
+with orders_db.get_connection() as c:
+    rd2 = rr.process_order(c, get(tr2), SUP, apply=True, deps=fk_d2)
+chk("результат невідомий (not_created_certain=False) → claim ЛИШАЄТЬСЯ, повтор НЕ створює другу ТТН", get(tr2)["rt_state"] == "ttn_creating" and "create_ttn" not in fk_d2.calls and "результат невідомий" in rd2["problems"][0])
+tr3 = new_order("TR3")
+fk_e = TtnFailThenOk(None)
+with orders_db.get_connection() as c:
+    rr.process_order(c, get(tr3), SUP, apply=True, deps=fk_e)
+chk("виняток без позначки (будь-який чужий збій) → claim лишається (за замовчуванням безпечно)", get(tr3)["rt_state"] == "ttn_creating")
+with orders_db.get_connection() as c:
+    orders_db.set_rt_state(c, tr3, "ttn_created"); c.commit()
+    chk("release_rt_claim: стан уже інший → False і нічого не міняє", orders_db.release_rt_claim(c, tr3, "ttn_creating") is False and get(tr3)["rt_state"] == "ttn_created")
+    try:
+        orders_db.release_rt_claim(c, tr3, "rt_ordering"); _ok_rel = False
+    except ValueError:
+        _ok_rel = True
+chk("release_rt_claim: дозволено лише ttn_creating", _ok_rel)
+with orders_db.get_connection() as c:        # не лишаємо тестові в черзі
+    c.execute("UPDATE orders SET status='sandbox_test' WHERE internal_order_id IN (?,?,?)", (tr1, tr2, tr3))
+    c.commit()
+
 g = new_order("G1")
 with orders_db.get_connection() as c:
     c.execute("UPDATE orders SET toysi_ttn='20450000000001' WHERE internal_order_id=?", (g,))

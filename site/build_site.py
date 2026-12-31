@@ -6397,6 +6397,7 @@ COLORING_TERMS_HTML = (f'<section class="gift-intro coloring-wide" id="{COLORING
 COLORING_HUB_FILE = "rozmalovky.html"
 COLORING_MIN_SHEETS = 3
 COLORING_PRODUCTS_MIN, COLORING_PRODUCTS_MAX = 4, 12
+COLORING_MID_AFTER, COLORING_MID_CARDS = 6, 4   # SEO 31.12: блок товарів на 89 % висоти сторінки (88 входів, 0 переглядів товарів) — 4 картки з «У кошик» після перших 6 аркушів; нижній блок лишається
 COLORING_FAQ_MIN, COLORING_FAQ_MAX = 3, 6
 COLORING_CATEGORIES = ("Класичні розмальовки", "Водні розмальовки", "Незвичайні розмальовки", "Розмальовки та розпис")
 COLORING_SUBPAGES = ("rozmalovky-novorichni", "rozmalovky-dlia-malyukiv", "rozmalovky-dlia-ditei")
@@ -6581,18 +6582,24 @@ def write_coloring_pages(plan, prods):
         is_hub = slug == hub_slug
         fname = f"{slug}.html"
         trail = [("Головна", "index.html")] + ([] if is_hub else [("Безкоштовні розмальовки", COLORING_HUB_FILE)]) + [(h1, None)]
-        figs = "".join(
+        figs_l = [
             f'<figure class="coloring-sheet" id="{sh["id"]}"><a href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download><img src="{COLORING_DIR}/{sh["id"]}.png" alt="{esc(sh["alt"])}" width="310" height="{max(1, round(310 * sh["h"] / sh["w"]))}"'
             + ('' if i == 0 else ' loading="lazy"') + ' decoding="async"></a>'
-            f'<figcaption>{esc(sh["title"])}</figcaption><a class="btn coloring-dl" href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download>Завантажити PDF</a></figure>' for i, sh in enumerate(sheets))
+            f'<figcaption>{esc(sh["title"])}</figcaption><a class="btn coloring-dl" href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download>Завантажити PDF</a></figure>' for i, sh in enumerate(sheets)]
         links = "".join(f'<li><a href="{s_}.html">{esc(h_)}</a></li>' for s_, h_ in subs if s_ != slug)
         faq_html = "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in t["faq"])
-        shop_html = (f'<section class="coloring-shop"><h2>Розмальовки-книжки й набори</h2><div class="gift-list" id="gift-list" data-list="coloring_shop">' + grid(items, eager_n=0, badge=True) + '</div></section>') if len(items) >= COLORING_PRODUCTS_MIN else ""
+        # Блок товарів посеред аркушів (SEO 31.12): лише коли аркушів більше за COLORING_MID_AFTER (інакше нижній блок і так поруч); без id (він унікальний у нижнього), окремий data-list для аналітики
+        _mid = len(items) >= COLORING_PRODUCTS_MIN and len(sheets) > COLORING_MID_AFTER
+        # нижній блок не повторює картки верхнього (аудит #3072: на 8-аркушевій добірці їх розділяють 2 аркуші); лишається менше за мінімум — повний список, як було
+        _bot_items = items[COLORING_MID_CARDS:] if _mid and len(items) - COLORING_MID_CARDS >= COLORING_PRODUCTS_MIN else items
+        shop_html = (f'<section class="coloring-shop"><h2>Розмальовки-книжки й набори</h2><div class="gift-list" id="gift-list" data-list="coloring_shop">' + grid(_bot_items, eager_n=0, badge=True, buy=True) + '</div></section>') if len(items) >= COLORING_PRODUCTS_MIN else ""
+        mid_html = (f'<section class="coloring-shop coloring-shop-top"><h2>Розмальовки-книжки в магазині</h2><div class="gift-list" data-list="coloring_shop_top">' + grid(items[:COLORING_MID_CARDS], eager_n=0, badge=True, buy=True) + '</div></section>') if _mid else ""
+        _cut_i = COLORING_MID_AFTER if _mid else len(figs_l)
         body = (
             crumbs_html(trail) +
             f'<h1 class="page">{esc(h1)}</h1>'
             f'<div class="gift-intro coloring-wide">{_gift_paras(t["intro"])}</div>'
-            f'<div class="coloring-grid">{figs}</div>' + (COLORING_TERMS_HTML if is_hub else "") + shop_html +
+            f'<div class="coloring-grid">{"".join(figs_l[:_cut_i])}</div>' + mid_html + (f'<div class="coloring-grid">{"".join(figs_l[_cut_i:])}</div>' if figs_l[_cut_i:] else "") + (COLORING_TERMS_HTML if is_hub else "") + shop_html +
             f'<section class="gift-faq coloring-wide"><h2>Питання й відповіді</h2>{faq_html}</section>'
             + (f'<p class="coloring-strip"><a href="{TALES_HUB_FILE}"><b>Казки Плутуса</b><span> — читати разом з дитиною</span></a></p>' if TALES_BUILT else '') +
             f'<nav class="gift-links" aria-label="Інші розмальовки">' + (f'<h2>Інші розмальовки</h2><ul>{links}</ul>' if links else '')

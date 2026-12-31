@@ -141,7 +141,17 @@ chk("новорічна: H1, 8 аркушів: <img alt> + «Завантажи�
     and h.count('"@type": "ImageObject"') == 8 and '"width": 1240' in h and '"height": 1754' in h and h.count('"acquireLicensePage": "https://plutustoys.com.ua/rozmalovky.html#umovy"') == 8 and h.count('"license": "https://plutustoys.com.ua/rozmalovky.html#umovy"') == 8 and h.count('"creditText": "PlutusToys"') == 8 and h.count('"copyrightNotice": "© PlutusToys"') == 8 and 'id="umovy"' not in h and '"@type": "FAQPage"' in h and '"@type": "BreadcrumbList"' in h
     and 'rel="canonical" href="https://plutustoys.com.ua/rozmalovky-novorichni.html"' in h and "noindex" not in h.split("</head>")[0] and "<form" not in h.split("<footer")[0].split("</header>")[-1]
     and 'href="colorings/plutus-novorichni-1.pdf" type="application/pdf" download' in h and re.search(r'plutus-novorichni-1\.png"[^>]*height="438"[^>]*decoding="async"', h) and 'plutus-novorichni-2.png"' in h and re.search(r'plutus-novorichni-2\.png"[^>]*loading="lazy"', h))
-chk("блок «Розмальовки-книжки й набори»: живі товари з категорій розмальовок (4–12; без вичерпаного й уцінки), посилання на хаб; 3 категорії + «Розмальовки та розпис»", "Розмальовки-книжки й набори" in h and 4 <= h.count('class="card') <= 12 and "вичерпана" not in h and "з дефектом" not in h and 'href="rozmalovky.html"' in h and "Казка" in h)
+chk("блок «Розмальовки-книжки й набори»: живі товари з категорій розмальовок (4–12; без вичерпаного й уцінки), посилання на хаб; 3 категорії + «Розмальовки та розпис»", "Розмальовки-книжки й набори" in h and 4 <= h.split('data-list="coloring_shop"')[1].split("</section>")[0].count('class="card') <= 12 and "вичерпана" not in h and "з дефектом" not in h and 'href="rozmalovky.html"' in h and "Казка" in h)
+# SEO 31.12: блок товарів вище — після перших COLORING_MID_AFTER аркушів (4 картки з «У кошик»), нижній блок лишається (теж з «У кошик»); id gift-list один
+_top, _bot = h.count('data-list="coloring_shop_top"'), h.count('data-list="coloring_shop"')
+_i_top, _i_bot, _i_s6, _i_s7 = h.find('data-list="coloring_shop_top"'), h.find('data-list="coloring_shop"'), h.find('id="plutus-novorichni-6"'), h.find('id="plutus-novorichni-7"')
+_top_html = h.split('data-list="coloring_shop_top"')[1].split("</section>")[0] if _top else ""
+chk("блок товарів посеред: 1 верхній (4 картки з «У кошик») після 6-го аркуша і перед 7-м, 1 нижній (усі картки з «У кошик»), id=gift-list один", _top == 1 and _bot == 1 and _top_html.count('class="card') == 4 and _top_html.count('class="buy-mini"') == 4 and _i_s6 < _i_top < _i_s7 < _i_bot and h.count('id="gift-list"') == 1 and h.split('data-list="coloring_shop"')[1].split("</section>")[0].count('class="buy-mini"') >= 4)
+_hub_h = pg("rozmalovky.html")
+_h1p = _hub_h.find('<h1 class="page">'); _ht, _hb = _hub_h.find('data-list="coloring_shop_top"'), _hub_h.find('data-list="coloring_shop"')
+chk("хаб: верхній блок товарів є один і стоїть після 6-го аркуша, до 7-го і в першій половині основної частини (до нижнього блока); аркушів лишилось 20", _hub_h.count('data-list="coloring_shop_top"') == 1 and _hub_h.find('id="plutus-novorichni-6"') < _ht and (_hub_h.find('class="coloring-sheet"', _ht) > _ht) and (_ht - _h1p) / (_hb - _h1p) < 0.6 and _hub_h.count('class="coloring-sheet"') == 20)
+_few = pg("rozmalovky-dlia-ditei.html")
+chk("добірка з 6 аркушів (не більше COLORING_MID_AFTER): верхнього блоку нема, нижній є", _few.count('class="coloring-sheet"') == 6 and 'coloring_shop_top' not in _few and _few.count('data-list="coloring_shop"') == 1)
 hub = pg("rozmalovky.html")
 chk("хаб: посилання на 3 добірки, усі 20 прев'ю без дублів", all(f'href="{s}.html"' in hub for s in bs.COLORING_SUBPAGES) and hub.count('class="coloring-sheet"') == 20)
 idx_h = pg("index.html")

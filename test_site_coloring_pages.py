@@ -147,6 +147,9 @@ _top, _bot = h.count('data-list="coloring_shop_top"'), h.count('data-list="color
 _i_top, _i_bot, _i_s6, _i_s7 = h.find('data-list="coloring_shop_top"'), h.find('data-list="coloring_shop"'), h.find('id="plutus-novorichni-6"'), h.find('id="plutus-novorichni-7"')
 _top_html = h.split('data-list="coloring_shop_top"')[1].split("</section>")[0] if _top else ""
 chk("блок товарів посеред: 1 верхній (4 картки з «У кошик») після 6-го аркуша і перед 7-м, 1 нижній (усі картки з «У кошик»), id=gift-list один", _top == 1 and _bot == 1 and _top_html.count('class="card') == 4 and _top_html.count('class="buy-mini"') == 4 and _i_s6 < _i_top < _i_s7 < _i_bot and h.count('id="gift-list"') == 1 and h.split('data-list="coloring_shop"')[1].split("</section>")[0].count('class="buy-mini"') >= 4)
+_hr = lambda x: set(re.findall(r'<a class="card[^"]*" href="([^"]+)"', x))
+_bot_html = h.split('data-list="coloring_shop"')[1].split("</section>")[0]
+chk("верхній і нижній блоки товарів не повторюють картки (12 товарів у тесті: 4 угорі + 8 унизу)", len(_hr(_top_html)) == 4 and len(_hr(_bot_html)) == 8 and not (_hr(_top_html) & _hr(_bot_html)))
 _hub_h = pg("rozmalovky.html")
 _h1p = _hub_h.find('<h1 class="page">'); _ht, _hb = _hub_h.find('data-list="coloring_shop_top"'), _hub_h.find('data-list="coloring_shop"')
 chk("хаб: верхній блок товарів є один і стоїть після 6-го аркуша, до 7-го і в першій половині основної частини (до нижнього блока); аркушів лишилось 20", _hub_h.count('data-list="coloring_shop_top"') == 1 and _hub_h.find('id="plutus-novorichni-6"') < _ht and (_hub_h.find('class="coloring-sheet"', _ht) > _ht) and (_ht - _h1p) / (_hb - _h1p) < 0.6 and _hub_h.count('class="coloring-sheet"') == 20)

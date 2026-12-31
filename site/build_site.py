@@ -6588,9 +6588,11 @@ def write_coloring_pages(plan, prods):
             f'<figcaption>{esc(sh["title"])}</figcaption><a class="btn coloring-dl" href="{COLORING_DIR}/{sh["id"]}.pdf" type="application/pdf" download>Завантажити PDF</a></figure>' for i, sh in enumerate(sheets)]
         links = "".join(f'<li><a href="{s_}.html">{esc(h_)}</a></li>' for s_, h_ in subs if s_ != slug)
         faq_html = "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in t["faq"])
-        shop_html = (f'<section class="coloring-shop"><h2>Розмальовки-книжки й набори</h2><div class="gift-list" id="gift-list" data-list="coloring_shop">' + grid(items, eager_n=0, badge=True, buy=True) + '</div></section>') if len(items) >= COLORING_PRODUCTS_MIN else ""
         # Блок товарів посеред аркушів (SEO 31.12): лише коли аркушів більше за COLORING_MID_AFTER (інакше нижній блок і так поруч); без id (він унікальний у нижнього), окремий data-list для аналітики
         _mid = len(items) >= COLORING_PRODUCTS_MIN and len(sheets) > COLORING_MID_AFTER
+        # нижній блок не повторює картки верхнього (аудит #3072: на 8-аркушевій добірці їх розділяють 2 аркуші); лишається менше за мінімум — повний список, як було
+        _bot_items = items[COLORING_MID_CARDS:] if _mid and len(items) - COLORING_MID_CARDS >= COLORING_PRODUCTS_MIN else items
+        shop_html = (f'<section class="coloring-shop"><h2>Розмальовки-книжки й набори</h2><div class="gift-list" id="gift-list" data-list="coloring_shop">' + grid(_bot_items, eager_n=0, badge=True, buy=True) + '</div></section>') if len(items) >= COLORING_PRODUCTS_MIN else ""
         mid_html = (f'<section class="coloring-shop coloring-shop-top"><h2>Розмальовки-книжки в магазині</h2><div class="gift-list" data-list="coloring_shop_top">' + grid(items[:COLORING_MID_CARDS], eager_n=0, badge=True, buy=True) + '</div></section>') if _mid else ""
         _cut_i = COLORING_MID_AFTER if _mid else len(figs_l)
         body = (

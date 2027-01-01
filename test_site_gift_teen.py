@@ -56,6 +56,13 @@ tpick = bs.gift_pick(tprods, {"teen": True}, bs.gift_pool(tprods))
 chk("gift_pick teen: картка з віком 14 лише в тексті картки не береться", tpick and "900" not in {str(p["id"]) for p in tpick})
 bs._PRODUCT_TEXTS.clear()
 bs._PRODUCT_TEXTS.update(_old_pt)
+# SEO 01.01.2027: вік з упаковки (GIFT_BOX_MIN_AGE) — 307120 «14+» на коробці, в описі віку нема → не потрапляє на «11 років» і бюджетні добірки
+chk("gift_card_age: вік з упаковки 307120 = 14 (і коли в описі менший вік); інші id не зачеплені",
+    bs.gift_card_age({"id": "307120", "desc": "Квадрокоптер"}) == 14.0 and bs.gift_card_age({"id": "307120", "desc": "від 8 років"}) == 14.0 and bs.gift_card_age({"id": "307121", "desc": "Квадрокоптер"}) is None)
+bprods = [P(307120, "Квадрокоптер", "Настільні ігри", 300, contrib=999, desc="Дрон")] + [P(i, f"Настільна гра {chr(65 + i)}{i}", "Настільні ігри", 200 + i, contrib=300 - i) for i in range(6)]
+bpick = bs.gift_pick(bprods, {"teen": True}, bs.gift_pool(bprods))
+chk("gift_pick teen: картка з віком з упаковки 14 не береться", bpick and "307120" not in {str(p["id"]) for p in bpick})
+
 print()
 if F:
     print(f"FAILED ({len(F)}):")

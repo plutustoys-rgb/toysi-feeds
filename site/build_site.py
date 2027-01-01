@@ -5069,10 +5069,16 @@ def gift_min_age(desc):
     return n / 12.0 if unit.lower() in ("міс", "мес") else float(n)
 
 
+GIFT_BOX_MIN_AGE = {"307120": 14.0}   # SEO 01.01.2027: мінімальний вік з УПАКОВКИ («14+» на коробці), якого нема ні в описі постачальника, ні в нашому тексті; лише для відсікання з добірок (gift_card_age), вік ≤ GIFT_MAX_AGE не розширює
+
+
 def gift_card_age(p):
     """Мінімальний вік картки для добірок: gift_min_age(опис постачальника); якщо в описі віку нема, а наш текст картки (product_texts.json) каже вік > GIFT_MAX_AGE («від 14 років», 314131) — беремо його.
     Лише для відсікання: вік ≤ 12 з нашого тексту добірки не розширює (SEO 23.12: пул читав лише p["desc"], тож «підліткові від 14 років» із тексту картки лишало квадрокоптер на «на 12 років»)."""
+    _bx = GIFT_BOX_MIN_AGE.get(str(p.get("id")))
     a = gift_min_age(p.get("desc"))
+    if _bx is not None and (a is None or a < _bx):
+        return _bx
     if a is None:
         t = gift_min_age(_PRODUCT_TEXTS.get(str(p.get("id"))) or "")
         if t is not None and t > GIFT_MAX_AGE:

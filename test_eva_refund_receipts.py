@@ -108,6 +108,11 @@ def _boom(token, rid):
 _chk("збій читання чека → failed, не падає",
      er.process([_order()], _ST, token="t", receipts=[], get_receipt=_boom, run=_run(0))[0]["verdict"] == "failed")
 
+# рішення власника: два замовлення — без чека повернення, Checkbox не чіпаємо
+for _ex in ("eva_8-086939067", "eva_8-087390867"):
+    r = _proc(order=_order(internal_order_id=_ex), live=True)
+    _chk(f"виняток власника {_ex} → excluded, run не викликано, не в відкритих", r["verdict"] == "excluded" and not _calls and "excluded" not in er.OPEN_VERDICTS)
+
 # load_statements: лише денні виписки від since; зарахування за SOID
 _txn = {"date": "2026-05-02", "amount": 98.0, "purpose": "LIQPAY ID 1 SOID 8- 000000001 PBK TYPE acquiring"}
 _st = er.load_statements(date(2026, 5, 1),

@@ -22,7 +22,12 @@ RETURN створюється ЛИШЕ коли ВСЕ виконано (іна�
   5. денні виписки є за кожну добу від створення до max(створення+3, дата скасування)+1.
 
 ГРОШІ НЕ РУХАЄ — лише фіскалізує. Без EVA_REFUND_AUTO=1 у .env — пробний режим: чек не створюється,
-кандидати йдуть у звіт і реєстр відкритих кандидатів. Вмикання — лише зі слова власника.
+кандидати йдуть у звіт і реєстр відкритих кандидатів. Вмикання — лише зі слова власника (дано 01.01.2027).
+
+ДАТА ЧЕКА — день, коли прогін уперше може підтвердити, що грошей не було (виписки покривають строк
+зарахування), тобто може бути пізнішою за день скасування; заднім числом чек не видається.
+
+ВИНЯТКИ (OWNER_NO_RETURN): рішення власника 01.01.2027 — чек повернення по них не видається.
 
 ЗАПУСК: python eva_refund_receipts.py
 """
@@ -50,6 +55,7 @@ MARKER = "@@EVAREF@@"
 REPORT_NAME = "_eva_povernennya.md"
 OPEN_VERDICTS = ("create", "human", "failed", "wait")
 EVA_CANCELLED_BY_BUYER = 9
+OWNER_NO_RETURN = frozenset({"eva_8-086939067", "eva_8-087390867"})      # чеки №333 і №349: власник 01.01.2027 — без RETURN
 _DAILY_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_privat_vypiska\.pdf$", re.I)
 
 # Лише ASCII: кирилиця через stdin ssh ламається. Читає orders.db у mode=ro, EVA та НП — лише GET.
@@ -212,12 +218,15 @@ def _items_total(items_json) -> float:
 
 
 def process(orders: list, st: dict, *, token: str, receipts: list, get_receipt=None, run=None, live: bool = False) -> list:
-    """Повертає [{"id", "sum", "date", "verdict", "reason"}]; verdict: done|created|create|human|wait|received|failed."""
+    """Повертає [{"id", "sum", "date", "verdict", "reason"}]; verdict: done|created|create|human|wait|received|failed|excluded."""
     get_receipt = get_receipt or krr._get_receipt
     run = run or krr.run
     out = []
     for o in orders:
         res = {"id": o["internal_order_id"], "sum": _items_total(o.get("items")), "date": str(o.get("created_at") or "")[:10]}
+        if o["internal_order_id"] in OWNER_NO_RETURN:
+            out.append({**res, "verdict": "excluded", "reason": "рішення власника 01.01.2027: чек повернення не видається"})
+            continue
         try:
             sell = get_receipt(token, o["checkbox_receipt_id"])
             dup = krr.find_duplicate(sell.get("id"), receipts)

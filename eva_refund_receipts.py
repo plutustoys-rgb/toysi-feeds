@@ -188,7 +188,7 @@ def decide(order: dict, st: dict, today: date | None = None) -> tuple:
         return "human", "гроші зарахувались (номер є у виписці) — спершу повернути кошти покупцю"
     created = _day(order.get("created_at"))
     if not created or ((today or date.today()) - created).days > DUP_WINDOW_DAYS:
-        return "human", "чек продажу старший за вікно перевірки дубля в Checkbox"
+        return "human", "чек продажу старший за вікно перевірки дубля: RETURN уже МІГ бути виданий — спершу перевір у Checkbox"
     if str(order.get("toysi_ttn") or "").strip():
         if order.get("np_delivered") is None:
             return "wait", "трекінг НП не відповів"
@@ -283,6 +283,8 @@ def main() -> int:
     failed = [r for r in results if r["verdict"] == "failed"]
     if failed:
         _notify(f"🚨 eva_refund_receipts: {len(failed)} замовлень не опрацьовано — {failed[0]['id']}: {failed[0]['reason']}")
+    if data.get("errors"):
+        _log(f"⚠️ не прочитано з EVA/НП: {data['errors']} — список неповний, реєстр цим прогоном нічого не закривав")
     _log(f"ГОТОВО: {len(results)} скасованих без RETURN у БД, режим {'живий' if live else 'пробний'} → {path}")
     return 1 if failed else 0
 

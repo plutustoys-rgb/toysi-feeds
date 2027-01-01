@@ -117,12 +117,14 @@ import sqlite3
 import orders_db as _odb
 
 ost.mark_cancelled, ost.update_delivery_status, ost.mark_payment_confirmed = _odb.mark_cancelled, _odb.update_delivery_status, _odb.mark_payment_confirmed
+sent = []
+ost.send_telegram_message = lambda text: sent.append(text)
 db = sqlite3.connect(":memory:")
 db.row_factory = sqlite3.Row
-db.execute("CREATE TABLE orders (internal_order_id TEXT, order_id TEXT, platform TEXT, status TEXT, delivery_status TEXT, payment_confirmed INT, toysi_order_id TEXT, toysi_ttn TEXT, rt_state TEXT, cancelled_at TEXT, cancel_reason TEXT, items TEXT)")
+db.execute("CREATE TABLE orders (internal_order_id TEXT, order_id TEXT, platform TEXT, status TEXT, delivery_status TEXT, payment_confirmed INT, toysi_order_id TEXT, toysi_ttn TEXT, rt_state TEXT, cancelled_at TEXT, cancel_reason TEXT, items TEXT, rt_order_ref TEXT, rt_cabinet_status TEXT)")
 for iid, plat, dstat, tid, rt in (("manual", "eva", None, None, "manual"), ("returned", "eva", "returned", None, "returned"), ("queue", "eva", None, None, "rt_ordered"),
                                   ("toysi", "eva", None, "100", "manual"), ("prom", "prom", None, None, "manual")):
-    db.execute("INSERT INTO orders VALUES (?,?,?,'new',?,1,?,'1',?,NULL,NULL,'[]')", (iid, iid, plat, dstat, tid, rt))
+    db.execute("INSERT INTO orders VALUES (?,?,?,'new',?,1,?,'1',?,NULL,NULL,'[]','RT1',NULL)", (iid, iid, plat, dstat, tid, rt))
 asked = []
 ost.eva_orders_client.get_order = lambda oid: asked.append(oid) or {"status": 9}
 ost._sync_eva_rt_orders(db)
@@ -131,6 +133,7 @@ _check("RT: питаємо EVA лише про manual/returned без Toysi", so
 _check("RT manual + 9 → cancelled", got["manual"] == ("cancelled", "cancelled"))
 _check("RT returned + 9 → cancelled, але delivery лишається returned", got["returned"] == ("cancelled", "returned"))
 _check("RT у черзі / Toysi / prom — не чіпаємо", all(got[k][0] == "new" for k in ("queue", "toysi", "prom")))
+_check("алерт один — лише де RoyalToys ще не показав повернення", len(sent) == 1 and "manual" in sent[0])
 
 
 def _boom(oid):

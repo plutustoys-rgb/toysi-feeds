@@ -880,7 +880,8 @@ def _maybe_sync_eva_status(conn, order: dict) -> None:
         print(f"[order_status_tracker] EVA {iid}: статус 7 (Отримано) → оплачено+доставлено")
     elif st in _EVA_CANCELLED_STATUSES:                        # 9/10 — скасовано покупцем/продавцем
         mark_cancelled(conn, iid,
-                       f"EVA статус {st} — скасовано {'покупцем' if st == 9 else 'продавцем'}")
+                       f"EVA статус {st} — скасовано {'покупцем' if st == 9 else 'продавцем'}",
+                       **({"keep_returned": True} if order.get("delivery_status") == "returned" else {}))
         print(f"[order_status_tracker] EVA {iid}: статус {st} → cancelled")
 
 
@@ -888,7 +889,8 @@ def _sync_eva_rt_orders(conn) -> None:
     """EVA-замовлення без Toysi (постачальник RoyalToys) не потрапляють у get_active_toysi_orders, тож статус 9/10 з EVA до них не доходив:
     скасоване лишалось 'new' з payment_confirmed=1 і рахувалось живим оплаченим (звірка бухгалтера 01.01.2027). Беремо лише ті, з якими
     RT-конвеєр уже закінчив (rt_state manual/returned): поки замовлення в черзі, на скасування реагує сам rt_order_runner.
-    delivery_status='returned' зберігаємо — за ним np_returns_watch веде зворотну посилку. Best-effort: збій одного не зупиняє трекер."""
+    Статус 7 теж застосовується (оплачено+доставлено). Якщо скасоване, а RoyalToys ще не показує повернення, — один алерт: гроші могли вже
+    списатись з балансу. Best-effort: збій одного не зупиняє трекер."""
     rows = conn.execute(
         "SELECT * FROM orders WHERE platform = 'eva' AND toysi_order_id IS NULL "
         "AND COALESCE(status, '') != 'cancelled' AND rt_state IN ('manual', 'returned')"
@@ -897,8 +899,11 @@ def _sync_eva_rt_orders(conn) -> None:
         order = _row_to_dict(row)
         try:
             _maybe_sync_eva_status(conn, order)
-            if order.get("delivery_status") == "returned":
-                update_delivery_status(conn, order["internal_order_id"], delivery_status="returned")
+            now_status = conn.execute("SELECT status FROM orders WHERE internal_order_id = ?", (order["internal_order_id"],)).fetchone()[0]
+            if now_status == "cancelled" and order.get("rt_state") != "returned" and order.get("rt_cabinet_status") != "Повернення":
+                send_telegram_message(
+                    f"⚠️ {order['internal_order_id']}: EVA — скасовано. RoyalToys {order.get('rt_order_ref') or '(без номера)'} повернення не показує — "
+                    "перевірте, чи замовлення не оплачене з балансу і чи не треба просити гроші назад.")
         except Exception as e:  # noqa: BLE001
             print(f"[order_status_tracker] EVA-статус {order.get('internal_order_id')} (RT) пропущено: {type(e).__name__}", file=sys.stderr)
 

@@ -737,6 +737,7 @@ def _catchup_np_returns(conn, now=None) -> dict:
               AND toysi_ttn IS NOT NULL AND toysi_ttn != ''
               AND (delivery_status = 'cancelled' OR status = 'cancelled')
               AND np_return_created_at IS NULL
+              AND NOT (toysi_order_id IS NULL AND COALESCE(rt_state, '') IN ('manual', 'returned'))
               AND cancelled_at IS NOT NULL AND cancelled_at >= ?""",
         (*_NP_CATCHUP_PLATFORMS, since),
     ).fetchall()
@@ -872,6 +873,8 @@ def _maybe_sync_eva_status(conn, order: dict) -> None:
     st = live.get("status")
     iid = order["internal_order_id"]
     if st == eva_orders_client.EVA_STATUS_RECEIVED:            # 7 — отримано (COD оплачено на пункті)
+        if order.get("delivery_status") == "returned":         # посилка вже повертається/повернена — «delivered» не пишемо, інакше np_returns_watch її загубить
+            return
         if not order.get("payment_confirmed"):
             mark_payment_confirmed(conn, iid)
         if order.get("delivery_status") != "delivered":
@@ -879,8 +882,32 @@ def _maybe_sync_eva_status(conn, order: dict) -> None:
         print(f"[order_status_tracker] EVA {iid}: статус 7 (Отримано) → оплачено+доставлено")
     elif st in _EVA_CANCELLED_STATUSES:                        # 9/10 — скасовано покупцем/продавцем
         mark_cancelled(conn, iid,
-                       f"EVA статус {st} — скасовано {'покупцем' if st == 9 else 'продавцем'}")
+                       f"EVA статус {st} — скасовано {'покупцем' if st == 9 else 'продавцем'}",
+                       **({"keep_returned": True} if order.get("delivery_status") == "returned" else {}))
         print(f"[order_status_tracker] EVA {iid}: статус {st} → cancelled")
+
+
+def _sync_eva_rt_orders(conn) -> None:
+    """EVA-замовлення без Toysi (постачальник RoyalToys) не потрапляють у get_active_toysi_orders, тож статус 9/10 з EVA до них не доходив:
+    скасоване лишалось 'new' з payment_confirmed=1 і рахувалось живим оплаченим (звірка бухгалтера 01.01.2027). Беремо лише ті, з якими
+    RT-конвеєр уже закінчив (rt_state manual/returned): поки замовлення в черзі, на скасування реагує сам rt_order_runner.
+    Статус 7 теж застосовується (оплачено+доставлено). Якщо скасоване, а RoyalToys ще не показує повернення, — один алерт 🚨 (журнал → health_check, тобто Коду): гроші могли вже
+    списатись з балансу. Best-effort: збій одного не зупиняє трекер."""
+    rows = conn.execute(
+        "SELECT * FROM orders WHERE platform = 'eva' AND toysi_order_id IS NULL "
+        "AND COALESCE(status, '') != 'cancelled' AND rt_state IN ('manual', 'returned')"
+    ).fetchall()
+    for row in rows:
+        order = _row_to_dict(row)
+        try:
+            _maybe_sync_eva_status(conn, order)
+            now_status = conn.execute("SELECT status FROM orders WHERE internal_order_id = ?", (order["internal_order_id"],)).fetchone()[0]
+            if now_status == "cancelled" and order.get("rt_state") != "returned" and order.get("rt_cabinet_status") != "Повернення":
+                send_telegram_message(
+                    f"🚨 {order['internal_order_id']}: EVA — скасовано. RoyalToys {order.get('rt_order_ref') or '(без номера)'} повернення не показує — "
+                    "перевірте, чи замовлення не оплачене з балансу і чи не треба просити гроші назад.")
+        except Exception as e:  # noqa: BLE001
+            print(f"[order_status_tracker] EVA-статус {order.get('internal_order_id')} (RT) пропущено: {type(e).__name__}", file=sys.stderr)
 
 
 def _maybe_record_observed_discount(conn, order: dict) -> None:
@@ -1014,6 +1041,7 @@ def track_orders() -> None:
         # Усі записи трекера ідемпотентні (прапорці *_pushed_at, delivery_status), тож часткове виконання безпечне; явні conn.commit() нижче лишаються нешкідливими.
         conn.isolation_level = None
         _retry_site_final_notifications(conn)
+        _sync_eva_rt_orders(conn)
         active = get_active_toysi_orders(conn)
         if not active:
             print("[order_status_tracker] Немає активних замовлень для відстеження")

@@ -1329,14 +1329,16 @@ def get_epicentr_orders(conn: sqlite3.Connection, states: tuple) -> list:
     return [_row_to_dict(r) for r in rows]
 
 
-def mark_cancelled(conn: sqlite3.Connection, internal_order_id: str, reason: str) -> None:
+def mark_cancelled(conn: sqlite3.Connection, internal_order_id: str, reason: str, keep_returned: bool = False) -> None:
     """Позначає замовлення скасованим З АУДИТ-СЛІДОМ: delivery_status+status='cancelled'
     (падає зі списків awaiting/active), cancelled_at=now, cancel_reason=ЧОМУ (кабінет+статус).
     Єдина точка позначки скасування — щоб кожне скасування було обліковане, а не тихо
     зникло (вимога власника 2026-09-16: «аудит скасованих замовлень»). Ідемпотентно:
-    cancelled_at ставимо лише якщо ще не стояв (COALESCE — зберігаємо ПЕРШУ дату)."""
+    cancelled_at ставимо лише якщо ще не стояв (COALESCE — зберігаємо ПЕРШУ дату).
+    keep_returned=True: delivery_status='returned' лишається (за ним np_returns_watch веде зворотну посилку) — тим самим UPDATE."""
+    ds = "CASE WHEN delivery_status = 'returned' THEN 'returned' ELSE 'cancelled' END" if keep_returned else "'cancelled'"
     conn.execute(
-        "UPDATE orders SET delivery_status = 'cancelled', status = 'cancelled', "
+        f"UPDATE orders SET delivery_status = {ds}, status = 'cancelled', "
         "cancelled_at = COALESCE(cancelled_at, ?), cancel_reason = COALESCE(cancel_reason, ?) "
         "WHERE internal_order_id = ?",
         (datetime.now().isoformat(timespec="seconds"), reason, internal_order_id),

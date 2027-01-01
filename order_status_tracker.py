@@ -873,6 +873,8 @@ def _maybe_sync_eva_status(conn, order: dict) -> None:
     st = live.get("status")
     iid = order["internal_order_id"]
     if st == eva_orders_client.EVA_STATUS_RECEIVED:            # 7 — отримано (COD оплачено на пункті)
+        if order.get("delivery_status") == "returned":         # посилка вже повертається/повернена — «delivered» не пишемо, інакше np_returns_watch її загубить
+            return
         if not order.get("payment_confirmed"):
             mark_payment_confirmed(conn, iid)
         if order.get("delivery_status") != "delivered":
@@ -889,7 +891,7 @@ def _sync_eva_rt_orders(conn) -> None:
     """EVA-замовлення без Toysi (постачальник RoyalToys) не потрапляють у get_active_toysi_orders, тож статус 9/10 з EVA до них не доходив:
     скасоване лишалось 'new' з payment_confirmed=1 і рахувалось живим оплаченим (звірка бухгалтера 01.01.2027). Беремо лише ті, з якими
     RT-конвеєр уже закінчив (rt_state manual/returned): поки замовлення в черзі, на скасування реагує сам rt_order_runner.
-    Статус 7 теж застосовується (оплачено+доставлено). Якщо скасоване, а RoyalToys ще не показує повернення, — один алерт: гроші могли вже
+    Статус 7 теж застосовується (оплачено+доставлено). Якщо скасоване, а RoyalToys ще не показує повернення, — один алерт 🚨 (журнал → health_check, тобто Коду): гроші могли вже
     списатись з балансу. Best-effort: збій одного не зупиняє трекер."""
     rows = conn.execute(
         "SELECT * FROM orders WHERE platform = 'eva' AND toysi_order_id IS NULL "
@@ -902,7 +904,7 @@ def _sync_eva_rt_orders(conn) -> None:
             now_status = conn.execute("SELECT status FROM orders WHERE internal_order_id = ?", (order["internal_order_id"],)).fetchone()[0]
             if now_status == "cancelled" and order.get("rt_state") != "returned" and order.get("rt_cabinet_status") != "Повернення":
                 send_telegram_message(
-                    f"⚠️ {order['internal_order_id']}: EVA — скасовано. RoyalToys {order.get('rt_order_ref') or '(без номера)'} повернення не показує — "
+                    f"🚨 {order['internal_order_id']}: EVA — скасовано. RoyalToys {order.get('rt_order_ref') or '(без номера)'} повернення не показує — "
                     "перевірте, чи замовлення не оплачене з балансу і чи не треба просити гроші назад.")
         except Exception as e:  # noqa: BLE001
             print(f"[order_status_tracker] EVA-статус {order.get('internal_order_id')} (RT) пропущено: {type(e).__name__}", file=sys.stderr)

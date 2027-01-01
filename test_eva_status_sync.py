@@ -134,6 +134,12 @@ _check("RT manual + 9 → cancelled", got["manual"] == ("cancelled", "cancelled"
 _check("RT returned + 9 → cancelled, але delivery лишається returned", got["returned"] == ("cancelled", "returned"))
 _check("RT у черзі / Toysi / prom — не чіпаємо", all(got[k][0] == "new" for k in ("queue", "toysi", "prom")))
 _check("алерт один — лише де RoyalToys ще не показав повернення", len(sent) == 1 and "manual" in sent[0])
+_check("алерт 🚨 — health_check піднімає його Коду", sent[0].startswith("🚨"))
+
+db.execute("UPDATE orders SET status='new', cancelled_at=NULL, delivery_status='returned' WHERE internal_order_id='returned'")
+ost.eva_orders_client.get_order = lambda oid: {"status": 7}
+ost._sync_eva_rt_orders(db)
+_check("RT returned + 7 → лишається returned", db.execute("SELECT status, delivery_status FROM orders WHERE internal_order_id='returned'").fetchone()[:] == ("new", "returned"))
 
 
 def _boom(oid):

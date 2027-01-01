@@ -112,6 +112,36 @@ _check("EVA delivered + Toysi returned/cancelled → проходить", _k(_or
 _check("EVA shipped + Toysi shipped → без змін", _k(_order(delivery_status="shipped"), "shipped") == "shipped")
 _check("не-EVA (prom/rozetka/site) delivered + shipped → як було (не чіпаємо)", all(_k(_order(platform=p, delivery_status="delivered"), "shipped") == "shipped" for p in ("prom", "rozetka", "site")))
 
+# ── EVA-замовлення RoyalToys (без toysi_order_id): справжня БД у пам'яті, мережа замокана (01.01.2027)
+import sqlite3
+import orders_db as _odb
+
+ost.mark_cancelled, ost.update_delivery_status, ost.mark_payment_confirmed = _odb.mark_cancelled, _odb.update_delivery_status, _odb.mark_payment_confirmed
+db = sqlite3.connect(":memory:")
+db.row_factory = sqlite3.Row
+db.execute("CREATE TABLE orders (internal_order_id TEXT, order_id TEXT, platform TEXT, status TEXT, delivery_status TEXT, payment_confirmed INT, toysi_order_id TEXT, toysi_ttn TEXT, rt_state TEXT, cancelled_at TEXT, cancel_reason TEXT, items TEXT)")
+for iid, plat, dstat, tid, rt in (("manual", "eva", None, None, "manual"), ("returned", "eva", "returned", None, "returned"), ("queue", "eva", None, None, "rt_ordered"),
+                                  ("toysi", "eva", None, "100", "manual"), ("prom", "prom", None, None, "manual")):
+    db.execute("INSERT INTO orders VALUES (?,?,?,'new',?,1,?,'1',?,NULL,NULL,'[]')", (iid, iid, plat, dstat, tid, rt))
+asked = []
+ost.eva_orders_client.get_order = lambda oid: asked.append(oid) or {"status": 9}
+ost._sync_eva_rt_orders(db)
+got = {r["internal_order_id"]: (r["status"], r["delivery_status"]) for r in db.execute("SELECT * FROM orders")}
+_check("RT: питаємо EVA лише про manual/returned без Toysi", sorted(asked) == ["manual", "returned"])
+_check("RT manual + 9 → cancelled", got["manual"] == ("cancelled", "cancelled"))
+_check("RT returned + 9 → cancelled, але delivery лишається returned", got["returned"] == ("cancelled", "returned"))
+_check("RT у черзі / Toysi / prom — не чіпаємо", all(got[k][0] == "new" for k in ("queue", "toysi", "prom")))
+
+
+def _boom(oid):
+    raise ConnectionError("x")
+
+
+db.execute("UPDATE orders SET status='new', cancelled_at=NULL WHERE internal_order_id='manual'")
+ost.eva_orders_client.get_order = _boom
+ost._sync_eva_rt_orders(db)
+_check("мережевий збій не валить трекер і нічого не пише", db.execute("SELECT status FROM orders WHERE internal_order_id='manual'").fetchone()[0] == "new")
+
 
 if _FAILS:
     print(f"\n❌ ПРОВАЛЕНО: {len(_FAILS)} — {_FAILS}")

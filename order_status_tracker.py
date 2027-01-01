@@ -737,6 +737,7 @@ def _catchup_np_returns(conn, now=None) -> dict:
               AND toysi_ttn IS NOT NULL AND toysi_ttn != ''
               AND (delivery_status = 'cancelled' OR status = 'cancelled')
               AND np_return_created_at IS NULL
+              AND NOT (toysi_order_id IS NULL AND COALESCE(rt_state, '') IN ('manual', 'returned'))
               AND cancelled_at IS NOT NULL AND cancelled_at >= ?""",
         (*_NP_CATCHUP_PLATFORMS, since),
     ).fetchall()
@@ -883,6 +884,25 @@ def _maybe_sync_eva_status(conn, order: dict) -> None:
         print(f"[order_status_tracker] EVA {iid}: статус {st} → cancelled")
 
 
+def _sync_eva_rt_orders(conn) -> None:
+    """EVA-замовлення без Toysi (постачальник RoyalToys) не потрапляють у get_active_toysi_orders, тож статус 9/10 з EVA до них не доходив:
+    скасоване лишалось 'new' з payment_confirmed=1 і рахувалось живим оплаченим (звірка бухгалтера 01.01.2027). Беремо лише ті, з якими
+    RT-конвеєр уже закінчив (rt_state manual/returned): поки замовлення в черзі, на скасування реагує сам rt_order_runner.
+    delivery_status='returned' зберігаємо — за ним np_returns_watch веде зворотну посилку. Best-effort: збій одного не зупиняє трекер."""
+    rows = conn.execute(
+        "SELECT * FROM orders WHERE platform = 'eva' AND toysi_order_id IS NULL "
+        "AND COALESCE(status, '') != 'cancelled' AND rt_state IN ('manual', 'returned')"
+    ).fetchall()
+    for row in rows:
+        order = _row_to_dict(row)
+        try:
+            _maybe_sync_eva_status(conn, order)
+            if order.get("delivery_status") == "returned":
+                update_delivery_status(conn, order["internal_order_id"], delivery_status="returned")
+        except Exception as e:  # noqa: BLE001
+            print(f"[order_status_tracker] EVA-статус {order.get('internal_order_id')} (RT) пропущено: {type(e).__name__}", file=sys.stderr)
+
+
 def _maybe_record_observed_discount(conn, order: dict) -> None:
     """Знімає РЕАЛЬНУ знижку Toysi для КОЖНОГО toysi_code цього замовлення з
     order_positions і кладе в персистентний per-SKU кеш (competitor_pricing.
@@ -1014,6 +1034,7 @@ def track_orders() -> None:
         # Усі записи трекера ідемпотентні (прапорці *_pushed_at, delivery_status), тож часткове виконання безпечне; явні conn.commit() нижче лишаються нешкідливими.
         conn.isolation_level = None
         _retry_site_final_notifications(conn)
+        _sync_eva_rt_orders(conn)
         active = get_active_toysi_orders(conn)
         if not active:
             print("[order_status_tracker] Немає активних замовлень для відстеження")

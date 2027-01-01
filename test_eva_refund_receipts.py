@@ -22,18 +22,19 @@ def _chk(name, cond):
 def _order(**kw):
     base = {"internal_order_id": "eva_8-000000001", "order_id": "8-000000001", "items": json.dumps([{"price": 100, "qty": 1}]),
             "created_at": "2026-05-01T10:00:00", "cancelled_at": "2026-05-02T10:00:00", "delivered_at": None, "delivery_status": "cancelled",
-            "forwarded_to_toysi_at": "2026-05-01T11:00:00", "toysi_ttn": "20450000000000", "np_delivered": False,
+            "forwarded_to_toysi_at": "2026-05-01T11:00:00", "toysi_ttn": "20450000000000", "np_delivered": False, "np_refusal": True, "np_code": "102",
             "eva_status": 9, "eva_payment": "failed", "checkbox_receipt_id": "r1"}
     base.update(kw)
     return base
 
 
+_TODAY = date(2026, 5, 20)
 _DAYS = {date(2026, 5, 1) + timedelta(days=i) for i in range(10)}
 _ST = {"days": _DAYS, "credits": {}, "text": ""}
 
 
 def _verdict(st=None, **kw):
-    return er.decide(_order(**kw), st or _ST)[0]
+    return er.decide(_order(**kw), st or _ST, _TODAY)[0]
 
 
 _chk("скасовано, грошей нема, не отримано → create", _verdict() == "create")
@@ -46,7 +47,14 @@ _chk("зарахування за SOID → human", _verdict(st=dict(_ST, credits
 _chk("номер згаданий у тексті виписки → human", _verdict(st=dict(_ST, text="SOID 8- Платежi 000000001")) == "human")
 _chk("схожий довший номер не рахується", _verdict(st=dict(_ST, text="UA1000000001234")) == "create")
 _chk("НП не відповів → wait", _verdict(np_delivered=None) == "wait")
+for _code in ("1", "5", "6", "7", "8", "101"):
+    _chk(f"НП код {_code} (не відмова) → wait", _verdict(np_refusal=False, np_code=_code) == "wait")
+for _code in ("2", "3"):
+    _chk(f"НП код {_code} (видалена/не знайдена) → human", _verdict(np_refusal=False, np_code=_code) == "human")
 _chk("передано без ТТН → human", _verdict(toysi_ttn="", np_delivered=None) == "human")
+for _field in ("rt_state", "rt_order_ref", "kv_state", "kv_order_number"):
+    _chk(f"{_field} без ТТН → human", _verdict(toysi_ttn=None, forwarded_to_toysi_at=None, np_delivered=None, **{_field: "x"}) == "human")
+_chk("чек старший за вікно дубля → human", er.decide(_order(), _ST, date(2026, 9, 1))[0] == "human")
 _chk("не передано й без ТТН → create", _verdict(toysi_ttn=None, forwarded_to_toysi_at=None, np_delivered=None) == "create")
 _chk("дірка у виписках → wait", _verdict(st=dict(_ST, days=_DAYS - {date(2026, 5, 3)})) == "wait")
 _chk("строк ще не минув → wait", _verdict(st=dict(_ST, days={date(2026, 5, 1), date(2026, 5, 2), date(2026, 5, 3), date(2026, 5, 4)})) == "wait")
@@ -64,6 +72,9 @@ def _run(code):
         _calls.append((serial, dry_run, expect_fiscal, expect_sum))
         return code
     return f
+
+
+er.DUP_WINDOW_DAYS = 100000          # process() бере сьогоднішню дату, а тестові замовлення мають сталі дати
 
 
 def _proc(order=None, receipts=(), code=0, live=False, sell=None, st=None):

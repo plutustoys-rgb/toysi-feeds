@@ -15,7 +15,9 @@ LiqPay платежів EVA не бачать. Тому «грошей нема�
 RETURN створюється ЛИШЕ коли ВСЕ виконано (інакше — людині або чекаємо):
   1. чек продажу є, RETURN до нього в Checkbox ще нема;
   2. EVA: status 9 (скасовано покупцем) і payment.status = failed;
-  3. покупець посилку НЕ отримав (наша БД і НП); нема ТТН у переданого постачальнику — людині;
+  3. посилка точно НЕ їде покупцю: або НП показує відмову/повернення (nova_poshta.is_refusal), або ТТН нема й
+     замовлення нікому не передавалось. «У дорозі»/«на відділенні» — чекаємо (передоплачену посилку покупець
+     забере й після скасування); ТТН видалена чи не знайдена, передане постачальнику без ТТН — людині;
   4. у виписках нема зарахування з номером замовлення й номер ніде в них не згаданий;
   5. денні виписки є за кожну добу від створення до max(створення+3, дата скасування)+1.
 
@@ -42,22 +44,24 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 CREDIT_MAX_DAYS = 3        # виміряний максимум «створення → зарахування» (див. докстрінг)
+DUP_WINDOW_DAYS = 88      # _fetch_window бачить 89 діб: старіший RETURN можна не помітити
+_SUPPLIER_FIELDS = ("forwarded_to_toysi_at", "rt_state", "rt_order_ref", "kv_state", "kv_order_number")
 MARKER = "@@EVAREF@@"
 REPORT_NAME = "_eva_povernennya.md"
+OPEN_VERDICTS = ("create", "human", "failed", "wait")
 EVA_CANCELLED_BY_BUYER = 9
 _DAILY_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_privat_vypiska\.pdf$", re.I)
 
 # Лише ASCII: кирилиця через stdin ssh ламається. Читає orders.db у mode=ro, EVA та НП — лише GET.
 REMOTE_SCRIPT = r'''
 import json, sqlite3, time
-from datetime import datetime, timedelta
 import eva_orders_client, nova_poshta
 c = sqlite3.connect("file:orders.db?mode=ro", uri=True)
 c.row_factory = sqlite3.Row
-since = (datetime.now() - timedelta(days=88)).strftime("%Y-%m-%dT%H:%M:%S")
-rows = c.execute("select internal_order_id, order_id, items, created_at, cancelled_at, delivered_at, delivery_status, forwarded_to_toysi_at, toysi_ttn, checkbox_receipt_id "
+rows = c.execute("select internal_order_id, order_id, items, created_at, cancelled_at, delivered_at, delivery_status, forwarded_to_toysi_at, toysi_ttn, checkbox_receipt_id, "
+                 "rt_state, rt_order_ref, kv_state, kv_order_number "
                  "from orders where platform = 'eva' and payment_method = 'prepaid' and coalesce(checkbox_receipt_id, '') != '' and coalesce(refund_receipt_id, '') = '' "
-                 "and coalesce(delivery_status, '') != 'delivered' and created_at >= ? order by created_at", (since,)).fetchall()
+                 "and coalesce(delivery_status, '') != 'delivered' order by created_at").fetchall()
 out, errors = [], 0
 for r in rows:
     d = dict(r)
@@ -73,10 +77,15 @@ for r in rows:
     d["eva_payment"] = str((live.get("payment") or {}).get("status") or "")
     ttn = str(d.get("toysi_ttn") or "").strip()
     d["np_delivered"] = None
+    d["np_refusal"] = False
+    d["np_code"] = ""
     if ttn:
         try:
             t = nova_poshta.get_tracking_status(ttn)
-            d["np_delivered"] = None if not t else bool(t["delivered"])
+            if t:
+                d["np_delivered"] = bool(t["delivered"])
+                d["np_refusal"] = bool(nova_poshta.is_refusal(t))
+                d["np_code"] = str(t.get("status_code") or "")
         except Exception:
             errors += 1
     out.append(d)
@@ -167,7 +176,7 @@ def covered(order: dict, days: set) -> bool:
     return all(created + timedelta(days=i) in days for i in range(1, (until - created).days + 1))
 
 
-def decide(order: dict, st: dict) -> tuple:
+def decide(order: dict, st: dict, today: date | None = None) -> tuple:
     """Чиста функція: ('create'|'human'|'wait'|'received', пояснення) для замовлення без RETURN."""
     if str(order.get("delivery_status") or "") == "delivered" or order.get("delivered_at") or order.get("np_delivered") is True:
         return "received", "покупець отримав посилку — гроші могли прийти не через виписку ФОП, чек повернення не створюється"
@@ -177,10 +186,18 @@ def decide(order: dict, st: dict) -> tuple:
         return "human", f"оплата в EVA «{order.get('eva_payment')}», а не failed"
     if money_seen(str(order.get("order_id")), st):
         return "human", "гроші зарахувались (номер є у виписці) — спершу повернути кошти покупцю"
-    has_ttn = bool(str(order.get("toysi_ttn") or "").strip())
-    if has_ttn and order.get("np_delivered") is None:
-        return "wait", "трекінг НП не відповів"
-    if not has_ttn and order.get("forwarded_to_toysi_at"):
+    created = _day(order.get("created_at"))
+    if not created or ((today or date.today()) - created).days > DUP_WINDOW_DAYS:
+        return "human", "чек продажу старший за вікно перевірки дубля в Checkbox"
+    if str(order.get("toysi_ttn") or "").strip():
+        if order.get("np_delivered") is None:
+            return "wait", "трекінг НП не відповів"
+        if not order.get("np_refusal"):
+            code = str(order.get("np_code") or "")
+            if code in ("2", "3"):
+                return "human", "ТТН видалена або не знайдена в НП — чи не поїхала посилка під іншою, невідомо"
+            return "wait", f"посилка ще не повертається (статус НП {code or '?'}) — покупець може її забрати"
+    elif any(str(order.get(k) or "").strip() for k in _SUPPLIER_FIELDS):
         return "human", "передане постачальнику без ТТН у базі — чи поїхала посилка, невідомо"
     if not covered(order, st["days"]):
         return "wait", "виписки ще не покривають строк зарахування"
@@ -254,9 +271,9 @@ def main() -> int:
             receipts = cs._fetch_window(headers, now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=89), now) or []
             results = process(orders, st, token=token, receipts=receipts, live=live)
         open_items = [{"key": r["id"], "summary": f"EVA чек повернення: {r['reason']}", "sum": r["sum"], "date": r["date"]}
-                      for r in results if r["verdict"] in ("create", "human", "failed")]
-        partial = bool(data.get("errors")) or any(r["verdict"] in ("wait", "failed") for r in results)
-        kandydaty_registry.sync_open_candidates("eva_refund", open_items, resolve=not partial)
+                      for r in results if r["verdict"] in OPEN_VERDICTS]
+        # «wait» теж відкритий кандидат: інакше вічне чекання (дірка у виписках, НП мовчить) ніхто не побачить
+        kandydaty_registry.sync_open_candidates("eva_refund", open_items, resolve=not data.get("errors"))
         kandydaty_registry.write_open_report()
         path = write_report(results, live)
     except Exception as e:  # noqa: BLE001

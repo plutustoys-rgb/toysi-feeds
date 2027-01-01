@@ -128,8 +128,8 @@ if ($LASTEXITCODE -ne 0) { $failedSteps += "kodv_mail_archiver.py" }
 if ($LASTEXITCODE -ne 0) { $failedSteps += "privat_statement_kandydaty.py" }
 
 # 3c-6b. EVA prepaid cancelled with no money received -> RETURN receipt (chief accountant 01.01.2027).
-#        Runs AFTER the statement archiver/parser above. Dry-run (report + open-candidates registry)
-#        until EVA_REFUND_AUTO=1 is put in .env on the owner's word.
+#        Runs AFTER the statement archiver/parser above. Issues receipts only with EVA_REFUND_AUTO=1
+#        in .env (enabled on the owner's word 01.01.2027); otherwise dry-run.
 & $py eva_refund_receipts.py
 if ($LASTEXITCODE -ne 0) { $failedSteps += "eva_refund_receipts.py" }
 

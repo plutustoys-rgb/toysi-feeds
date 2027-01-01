@@ -43,7 +43,22 @@ _BOOK_TEXT = (
 )
 
 r_found_by_id = {"toysi_order_id": 100449926, "tc_number": None}
-_chk("_already_in_book: знаходить за toysi-id", tr._already_in_book(r_found_by_id, _BOOK_TEXT))
+_chk("_already_in_book: самого toysi-id замало", not tr._already_in_book(r_found_by_id, _BOOK_TEXT))
+_chk("лише toysi-id → «перевірити»", tr._only_order_id_in_book(r_found_by_id, _BOOK_TEXT))
+
+# РЕГРЕС 01.01.2027: рядок ПРОДАЖУ містить toysi-id, а кредит (ТС) ще не внесений
+_SALE_ROW = "Rozetka 914732068, продаж, toysi-100462914; документ продажу ТС000270001"
+r_credit = {"toysi_order_id": 100462914, "tc_number": "ТС000001773"}
+_chk("рядок продажу не робить повернення внесеним", not tr._already_in_book(r_credit, _SALE_ROW))
+_chk("рядок продажу → «перевірити»", tr._only_order_id_in_book(r_credit, _SALE_ROW))
+_credit_text = _SALE_ROW + " \nПовернення ТС000001773 від 29.12.2026"
+_chk("після запису кредиту — внесено", tr._already_in_book(r_credit, _credit_text))
+_chk("після запису кредиту — не «перевірити»", not tr._only_order_id_in_book(r_credit, _credit_text))
+_chk("довший номер не збігається з коротшим",
+     not tr._already_in_book({"tc_number": "ТС00000177"}, _credit_text))
+_chk("латинські TC у книзі теж приймаються", tr._already_in_book(r_credit, "TC000001773"))
+_chk("ні ТС, ні toysi-id → не «перевірити»",
+     not tr._only_order_id_in_book({"toysi_order_id": 999999999, "tc_number": "ТС999999999"}, _BOOK_TEXT))
 
 r_found_by_tc = {"toysi_order_id": None, "tc_number": "ТС000001089"}
 _chk("_already_in_book: знаходить за ТС-номером", tr._already_in_book(r_found_by_tc, _BOOK_TEXT))
@@ -153,6 +168,21 @@ with patch.object(tr, "_book_narrative_text", return_value=""), \
         tr.main()
         _chk("any_period_failed=True: resolve=False передано (не закриваємо хибно)",
              _calls["sync"] and _calls["sync"][0][2] is False)
+
+# Звіт і реєстр: лише toysi-id → кандидат ВІДКРИТИЙ з позначкою «перевірити»
+with patch.object(tr, "_book_narrative_text", return_value="продаж, toysi-100447294"), \
+     patch.object(tr.kandydaty_registry, "sync_open_candidates", _mock_sync), \
+     patch.object(tr.kandydaty_registry, "write_open_report", _mock_report), \
+     patch.object(tr, "_notify", lambda msg: None), \
+     patch.object(tr, "DOCS_DIR", _TMP_DOCS_DIR), \
+     patch.object(tr, "fetch_return_rows", return_value=(_ONE_ROW, False)):
+    _calls["sync"].clear()
+    tr.main()
+    _cur = _calls["sync"][0][1]
+    _chk("лише toysi-id: кандидат лишається відкритим",
+         len(_cur) == 1 and _cur[0]["key"] == "ТС000000860" and _cur[0]["summary"].startswith("перевірити"))
+    _report = next(_TMP_DOCS_DIR.rglob("*_toysi_povernennya_kandydaty.md")).read_text(encoding="utf-8")
+    _chk("лише toysi-id: у звіті «перевірити», не ✅", "❓ перевірити" in _report and "| ✅ |" not in _report)
 
 _written = list(_TMP_DOCS_DIR.rglob("*_toysi_povernennya_kandydaty.md"))
 _chk("звіт написано в ТИМЧАСОВУ теку, не в реальну документи_КОДВ/", len(_written) >= 1)

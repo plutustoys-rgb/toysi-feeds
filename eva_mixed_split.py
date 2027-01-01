@@ -451,7 +451,7 @@ def step_receipt(conn, order, args, deps, ledger) -> dict:
         if not ok:
             r["problems"].append("чек НЕ видано (див. алерт/лог _ensure_site_prepaid_receipt); повторний запуск безпечний: claim захищає від дубля")
         else:
-            r["actions"].append("чек видано/уже був")
+            r["actions"].append("чек: уже є або видасться після передачі посилки перевізнику (receipt_trigger)")
     return r
 
 
@@ -467,8 +467,6 @@ def step_toysi(conn, order, args, deps, ledger) -> dict:
         r["actions"].append(f"уже передано в Toysi ({order['forwarded_to_toysi_at']}, №{order.get('toysi_order_id')}) — нічого не робимо")
         r["problems"] = [p for p in r["problems"] if not p.startswith("замовлення не змішане")]
         return r
-    if not _receipt_done(order):
-        r["problems"].append("чек не видано (checkbox_ettn_registered_at порожнє) — спершу крок receipt (чек — не пізніше передачі товару)")
     if order.get("rt_state") not in ("manual", None):
         r["problems"].append(f"rt_state='{order.get('rt_state')}' — RT-раннер веде це замовлення; вручну (Код)")
     if r["problems"]:

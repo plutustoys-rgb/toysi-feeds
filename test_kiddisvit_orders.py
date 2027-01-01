@@ -228,7 +228,7 @@ chk("payload: my_ttn=true, redelivery=false (обов'язкове поле, 30.
     p["my_ttn"] is True and p.get("redelivery") is False and "redelivery_amount" not in p and p["delivery_payer"] == "recipient" and p["deliveryService"] == "NewPost" and p["Shipment"] == "DeliveryServiceWarehouse"
     and p["DeliveryCity"] == "city-ref" and p["DeliveryWarehouse"] == "wh-ref" and p["Items"] == [{"Product": "100", "Warehouse": "Dnepr", "Quantity": 2}] and p["recipient_phone"] == "+380971234567")
 for label, kw, frag in (("COD", {"payment_method": "cod"}, "передоплат"), ("не підтверджено", {"payment_confirmed": 0}, "передоплат"), ("не з сайту", {"platform": "rozetka"}, "платформа"),
-                        ("скасоване", {"cancelled_at": "2026-11-21"}, "скасоване"), ("sandbox", {"status": "sandbox_test"}, "скасоване"), ("без чека", {"checkbox_ettn_registered_at": None}, "чек"),
+                        ("скасоване", {"cancelled_at": "2026-11-21"}, "скасоване"), ("sandbox", {"status": "sandbox_test"}, "скасоване"),
                         ("чек повернення", {"refund_receipt_at": "2026-11-21"}, "повернен"), ("claim чека повернення", {"refund_receipt_claim_at": "2026-11-21"}, "повернен"),
                         ("доставка returned", {"delivery_status": "returned"}, "повернен"), ("доставка cancelled", {"delivery_status": "cancelled"}, "повернен"),
                         ("eva_cancelled_before_forward", {"status": "eva_cancelled_before_forward"}, "скасоване"),

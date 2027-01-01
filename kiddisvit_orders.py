@@ -137,8 +137,6 @@ def _kv_only(order: dict) -> None:
         raise OrderBlocked("замовлення скасоване/тестове — не передаємо")
     if order.get("refund_receipt_at") or order.get("refund_receipt_claim_at") or str(order.get("delivery_status") or "") in ("cancelled", "returned"):
         raise OrderBlocked("замовлення повернене/повертається (чек повернення або статус cancelled/returned) — постачальнику не передаємо (ті самі умови, що в get_kv_orders_needing_receipt)")
-    if not order.get("checkbox_ettn_registered_at"):
-        raise OrderBlocked("фіскальний чек ще не видано (checkbox_ettn_registered_at порожнє) — передачу постачальнику не починаємо (спершу чек)")
 
 
 def np_warehouse_ref(order: dict, lookup=None) -> str:

@@ -270,7 +270,7 @@ with orders_db.get_connection() as c:
     c.commit()
 d = Fake()
 rep = run(IID3, d, "toysi", "--apply", "--eva-ttn-from", "toysi")
-chk("5a: без чека — відмова, Toysi не викликано", any("чек не видано" in p for p in rep["problems"]) and "toysi_submit" not in d.calls)
+chk("5a: без чека — передача в Toysi НЕ блокується (чек видається після передачі перевізнику)", not any("чек не видано" in p for p in rep["problems"]))
 IID_EQ = new_order("8-000000002", items=[{"toysi_code": "111", "name": "a", "qty": 1, "price": 100.0}, {"toysi_code": "rt-60001", "name": "b", "qty": 1, "price": 100.0}], receipt=True)
 d = Fake()
 rep = run(IID_EQ, d, "toysi", "--apply")

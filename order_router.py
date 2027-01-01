@@ -4,6 +4,7 @@ import sys
 import time
 from datetime import datetime, timedelta
 
+import receipt_trigger
 from orders_db import (
     get_connection, get_orders_ready_to_forward, mark_forwarded_to_toysi,
     mark_ukrposhta_shipment, update_delivery_status,
@@ -896,21 +897,22 @@ def _receipt_search_hint(order) -> str:
     return f"footer «замовлення {shown}»" + (f", «LiqPay payment_id {pid}»" if pid else "") + ", а також за сумою й датою оплати"
 
 
-def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, include_eva: bool = False, include_prom: bool = False) -> bool:
-    """Сайт + передоплата (LiqPay): фіскальний чек ПРРО Checkbox SELL/CASHLESS виписується одразу після підтвердженої оплати (колбек success) і ДО передачі в Toysi/НП
-    (рішення головного бухгалтера 12.10.2026, КОДВ_CHANNEL: розрахунковий документ — не пізніше передачі товару; Закон №265/95-ВР ст.3). Місце — тут, на початку route_order:
-    гроші вже отримано, тож чек не залежить ні від залишку Toysi, ні від hold-гейтів адреси. Повертає True — можна рухатись далі (не наш випадок / чек уже є / видано щойно);
-    False — чек НЕ видано (замовлення в Toysi НЕ передається; алерт). Текст чека: номер платежу LiqPay і номер замовлення; сума = позиції замовлення й мусить збігатися з
-    site_charged_total (None = fail-closed). ЗАХИСТ ВІД ДУБЛЯ РЕАЛЬНОГО ЧЕКА (аудит #698): (1) стан читається ЗІ СВІЖОЇ БД, не зі знімка order (знімок міг бути зроблений
+def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, include_eva: bool = False, include_prom: bool = False, include_all: bool = False) -> bool:
+    """Фіскальний чек ПРРО Checkbox SELL/CASHLESS на передоплату. ЧЕК ВИДАЄТЬСЯ ЛИШЕ КОЛИ ПОСИЛКУ ПЕРЕДАНО ПЕРЕВІЗНИКУ (рішення власника 01.01.2027, receipt_trigger); до того функція
+    повертає True без чека і замовлення йде постачальнику. Перевірки суми/групи/claim виконуються завжди. True — можна рухатись далі (не наш випадок / чек уже є / видано щойно / ще не
+    відправлено); False — чек виписати не можна (money-safety, чужий claim, збій Checkbox) + алерт. Текст чека: номер платежу LiqPay і номер замовлення; сума = позиції замовлення, для сайту
+    мусить збігатися з site_charged_total (None = fail-closed).
+    ЗАХИСТ ВІД ДУБЛЯ РЕАЛЬНОГО ЧЕКА (аудит #698): (1) стан читається ЗІ СВІЖОЇ БД, не зі знімка order (знімок міг бути зроблений
     до 70-МБ фетчу каталогу, коли паралельний процес уже видав чек); (2) АТОМАРНИЙ claim (orders.receipt_claim_at) перед викликом Checkbox: другий процес отримує False; (3) claim знімається ЛИШЕ
     коли відомо, що чек НЕ створено (відмова до POST або HTTP 4xx); при невідомому результаті (таймаут/обрив/5xx/нечитабельна відповідь — `maybe_created`) claim ЛИШАЄТЬСЯ й іде алерт
     «звір у кабінеті Checkbox»: другого чека автоматично не буде; (4) збій запису прапорця ПІСЛЯ успішного чека не губить чек: ретрай + алерт, замовлення продовжує шлях (чек є).
     ЗМІШАНИЙ кошик (два замовлення з однаковим site_group_id — Toysi і RT — під одну оплату): ОДИН чек на всю оплату з позиціями обох частин; claim і прапорець — на ПЕРШІЙ частині групи, id чека й прапорець копіюються на другу.
     Sandbox LiqPay: реальний фіскальний чек на тестовий платіж не видається (SITE_RECEIPT_IN_SANDBOX=1 вмикає свідомо)."""
-    if test_mode or order.get("platform") not in (("site",) + (("eva",) if include_eva else ()) + (("prom",) if include_prom else ())) or order.get("payment_method") != "prepaid" or not order.get("payment_confirmed"):
+    platforms = ("site",) + (("eva",) if include_eva else ()) + (("prom",) if include_prom else ()) + (("eva", "prom", "rozetka", "epicentr") if include_all else ())
+    if test_mode or order.get("platform") not in platforms or order.get("payment_method") != "prepaid" or not order.get("payment_confirmed"):
         return True        # include_eva/include_prom=True ЛИШЕ з конвеєра RT (rt_order_runner): звичайні EVA/Prom-замовлення з Toysi, як і раніше, отримують чек від трекера ПІСЛЯ форварду (аудит #938 B1; Prom+RT — 22.11.2026)
     oid = order["internal_order_id"]
-    is_eva = order.get("platform") in ("eva", "prom")       # EVA+RoyalToys (21.10) і Prom+RoyalToys (22.11): той самий безпечний шлях (claim, невідомий результат → без другого чека), без LiqPay-специфіки (змінна історично зветься is_eva — «маркетплейс»)
+    is_eva = order.get("platform") != "site"                # будь-який маркетплейс: той самий безпечний шлях (claim, невідомий результат → без другого чека), без LiqPay-специфіки (змінна історично зветься is_eva)
     import liqpay_client
     if not is_eva and liqpay_client.LIQPAY_SANDBOX and os.environ.get("SITE_RECEIPT_IN_SANDBOX", "0") != "1":
         print(f"[order_router] LiqPay у sandbox: реальний фіскальний чек для {oid} НЕ видається (SITE_RECEIPT_IN_SANDBOX=1 вмикає)", file=sys.stderr)
@@ -955,7 +957,7 @@ def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, inc
     if claim_at:                                                    # чек уже виписує інший процес, або результат невідомий
         _alert("claim", f"🔴 Чек на онлайн-оплату {ref}: claim виписування взято {claim_at}, але прапорця «чек видано» нема. Або чек виписує інший процес зараз, або результат невідомий "
                         "(таймаут/обрив). Другий чек автоматично НЕ видається. Звір у кабінеті Checkbox, чи є чек (шукай за " + _receipt_search_hint(group[0] if group else order) + "); якщо є, проставити checkbox_ettn_registered_at, "
-                        "якщо нема, зняти receipt_claim_at (для групи — на рядку " + rid_oid + "), але СПЕРШУ зачекай один цикл (~15 хв): це може бути паралельний процес. Замовлення в Toysi не передається.")
+                        "якщо нема, зняти receipt_claim_at (для групи — на рядку " + rid_oid + "), але СПЕРШУ зачекай один цикл (~15 хв): це може бути паралельний процес.")
         return False
 
     try:
@@ -966,7 +968,8 @@ def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, inc
         if is_eva:
             if total <= 0:
                 raise ValueError("сума позицій EVA-замовлення ≤ 0: чек НЕ видано (money-safety)")
-            footer = f"{'Prom' if order.get('platform') == 'prom' else 'EVA'} замовлення {order.get('order_id')}"
+            _market = {"eva": "EVA", "prom": "Prom", "rozetka": "Rozetka", "epicentr": "Epicentr"}[order.get("platform")]
+            footer = f"{_market} замовлення {order.get('order_id')}"
         else:
             charged = order.get("site_charged_total")
             if group:
@@ -982,9 +985,14 @@ def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, inc
             footer = (f"LiqPay payment_id {pid}; " if pid else "") + f"замовлення {_main.get('public_number') or _main.get('order_id')}"
     except Exception as e:  # noqa: BLE001 — до claim: чек точно не створювався
         print(f"[order_router] Чек онлайн-оплати НЕ видано для {oid}: {type(e).__name__}: {e}", file=sys.stderr)
-        _alert("prep", f"🔴 Чек Checkbox на онлайн-оплату НЕ видано для {_receipt_ref(order)}: {str(e)[:300]}. Оплату отримано, але фіскального чека нема, тому замовлення НЕ передається в Toysi. "
+        _alert("prep", f"🔴 Чек Checkbox на онлайн-оплату НЕ видано для {_receipt_ref(order)}: {str(e)[:300]}. Замовлення постачальнику не передається. "
                        "Наступний цикл (~15 хв) повторить; якщо повторюється, розберіть суму/дані замовлення.")
         return False
+
+    # 01.01.2027 (власник): чек лише коли посилку вже передано перевізнику — не за замороженою сумою. Ще не передано →
+    # True (замовлення йде далі), чек видасть прохід receipt_trigger.issue_due_prepaid_receipts.
+    if not any(receipt_trigger.parcel_handed_over(o) for o in (group or [order])):
+        return True
 
     if not claim_receipt(conn, rid_oid):
         return False                                                # інший процес виграв claim між читанням і UPDATE
@@ -997,12 +1005,11 @@ def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, inc
         print(f"[order_router] Чек онлайн-оплати НЕ видано для {oid}: {type(e).__name__}: {e}", file=sys.stderr)
         if getattr(e, "maybe_created", False):
             _alert("unknown", f"🔴 Чек на онлайн-оплату {ref}: відповідь Checkbox не отримано чи нечитабельна ({str(e)[:200]}); чек МІГ бути створений. Автоматичного повтору НЕ буде (щоб не було дубля "
-                              "фіскального чека): звір у кабінеті Checkbox (шукай за " + _receipt_search_hint(group[0] if group else order) + "); якщо чек є, проставити checkbox_ettn_registered_at, якщо нема, зняти receipt_claim_at. "
-                              "Замовлення в Toysi не передається.")
+                              "фіскального чека): звір у кабінеті Checkbox (шукай за " + _receipt_search_hint(group[0] if group else order) + "); якщо чек є, проставити checkbox_ettn_registered_at, якщо нема, зняти receipt_claim_at.")
         else:
             release_receipt_claim(conn, rid_oid)
             conn.commit()
-            _alert("fail", f"🔴 Чек Checkbox на онлайн-оплату НЕ видано для {ref}: {str(e)[:300]}. Оплату отримано, але фіскального чека нема, тому замовлення НЕ передається в Toysi. "
+            _alert("fail", f"🔴 Чек Checkbox на онлайн-оплату НЕ видано для {ref}: {str(e)[:300]}. Посилку вже передано перевізнику, а фіскального чека нема. "
                            "Наступний цикл (~15 хв) повторить; якщо повторюється, перевір зміну/ключ Checkbox; ручний чек у кабінеті Checkbox, далі позначити checkbox_ettn_registered_at.")
         return False
 
@@ -1021,7 +1028,7 @@ def _ensure_site_prepaid_receipt(conn, order: dict, test_mode: bool = False, inc
         _alert("flag", f"🔴 Чек на онлайн-оплату {ref} ВИДАНО (receipt_id={receipt_id}), але прапорець у БД не записано (БД заблокована?). Другий чек не буде видано (claim лишився). "
                        f"Проставити checkbox_ettn_registered_at/checkbox_receipt_id вручну.")
     order["checkbox_ettn_registered_at"] = "set"
-    print(f"[order_router] Чек Checkbox (CASHLESS) видано до передачі в Toysi: {oid} (receipt_id={receipt_id})")
+    print(f"[order_router] Чек Checkbox (CASHLESS) видано (посилку передано перевізнику): {oid} (receipt_id={receipt_id})")
     return True
 
 

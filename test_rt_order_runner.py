@@ -17,6 +17,8 @@ os.environ.pop("RT_AUTO_CONFIRM", None)      # брама автопідтвер
 os.environ["ORDERS_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "orders.db")
 sys.path.insert(0, str(Path(__file__).parent))
 import orders_db  # noqa: E402
+import receipt_trigger  # noqa: E402
+receipt_trigger.parcel_handed_over = lambda o: True      # тут перевіряється САМЕ видача чека; коли посилку вважати переданою — test_receipt_trigger.py
 import rt_order_runner as rr  # noqa: E402
 import rt_cabinet  # noqa: E402
 # ІЗОЛЯЦІЯ ЖУРНАЛУ АЛЕРТІВ (28.11.2026): rt_order_runner._alert → telegram_notify.send_throttled_alert ПИШЕ у reports/telegram_alerts.md і
@@ -1064,7 +1066,7 @@ rw1 = new_order("RW1")
 fk = RemoteWh()
 with orders_db.get_connection() as c:
     rwr = rr.process_order(c, get(rw1), SUP, apply=True, deps=fk)
-chk("віддалений склад: ТТН НЕ створюється, замовлення в RT НЕ оформлюється, чек уже видано; стан manual з причиною",
+chk("віддалений склад: ТТН НЕ створюється, замовлення в RT НЕ оформлюється, крок чека пройдено; стан manual з причиною",
     "create_ttn" not in fk.calls and "rt_order" not in fk.calls and "marking" not in fk.calls and "receipt" in fk.calls and get(rw1)["rt_state"] == "manual" and "Одес" in (get(rw1).get("rt_error") or ""))
 chk("віддалений склад: негайний алерт rt_remote_warehouse (повтор раз на 12 год), текст «збій…» (health_check класифікує як помилку), problems порожні (немає другого алерту «конвеєр зупинено»)",
     [(o, k, cd) for o, k, cd, _t in _rw] == [(rw1, "rt_remote_warehouse", 12 * 60 * 60)] and _rw[0][3].startswith("збій") and not rwr["problems"])
@@ -1081,12 +1083,12 @@ fk = RemoteWh()
 with orders_db.get_connection() as c:
     rr.process_order(c, get(rw2), SUP, apply=False, deps=fk)
 chk("dry-run: стан не змінюється, алерту rt_remote_warehouse нема", get(rw2)["rt_state"] is None and not any(k == "rt_remote_warehouse" for _o, k, _c, _t in _rw))
-# Prom: чек після цього кроку → текст алерту НЕ каже «чек уже видано»; EVA: виставляється 11 (авто-скасування за 24 год)
+# Чек — лише після передачі перевізнику → текст алерту НЕ каже, що чек уже є; EVA: виставляється 11 (авто-скасування за 24 год)
 _rw.clear()
 _tp = rr.remote_warehouse_text({"platform": "prom"}, ["A", "A"])
 _ts = rr.remote_warehouse_text({"platform": "eva"}, ["A"])
-chk("віддалений склад, текст алерту: Prom — «чек НЕ видано», решта — «чек уже видано»; артикули без дублів",
-    "чек НЕ видано" in _tp and "чек уже видано" not in _tp and "чек уже видано" in _ts and _tp.count("A") == _tp.replace("A", "", 1).count("A") + 1 and _tp.startswith("збій"))
+chk("віддалений склад, текст алерту: чек видасться після передачі перевізнику, «уже видано» не стверджуємо; артикули без дублів",
+    all("видасться сам" in t and "уже видано" not in t and t.startswith("збій") for t in (_tp, _ts)) and _tp.count("A") == _tp.replace("A", "", 1).count("A") + 1)
 class RemoteEva(RemoteWh):
     def eva_accept(self, order):
         self.calls.append("eva_accept")
@@ -1095,8 +1097,8 @@ rw4 = new_order("RW4", platform="eva")
 fk = RemoteEva()
 with orders_db.get_connection() as c:
     rr.process_order(c, get(rw4), SUP, apply=True, deps=fk)
-chk("віддалений склад, EVA: eva_accept (11) виставлено, ТТН/замовлення RT нема, текст «чек уже видано»",
-    "eva_accept" in fk.calls and "create_ttn" not in fk.calls and "rt_order" not in fk.calls and _rw and "чек уже видано" in _rw[0][3])
+chk("віддалений склад, EVA: eva_accept (11) виставлено, ТТН/замовлення RT нема, текст про чек після передачі",
+    "eva_accept" in fk.calls and "create_ttn" not in fk.calls and "rt_order" not in fk.calls and _rw and "видасться сам" in _rw[0][3])
 rr._alert = _orig_alert
 for k in ("RT_RUNNER_APPLY", "NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_RUNNER_SINCE"):
     os.environ.pop(k, None)
@@ -1266,8 +1268,6 @@ fk = RemoteAuto()
 with orders_db.get_connection() as c:
     rr.process_order(c, get(ra6), SUP, apply=True, deps=fk)
 chk("нема опису відділення НП (np_ref_id) → автооформлення НЕ запускається (rt_remote_order не викликано), manual з причиною", "rt_remote_order" not in fk.calls and get(ra6)["rt_state"] == "manual" and any("опис відділення" in t for _o, _k, t in _ra))
-chk("текст ручного стопу: Prom із уже виданим чеком (авто-гілка) → «чек уже видано», без чека → «НЕ видано»",
-    "чек уже видано" in rr.remote_warehouse_text({"platform": "prom"}, ["A"], True) and "чек НЕ видано" in rr.remote_warehouse_text({"platform": "prom"}, ["A"], False))
 rr.remote_ttn_ask_due = _orig_due
 rr._alert = _orig_alert
 for k in ("RT_RUNNER_APPLY", "NP_TTN_APPLY", "RT_ORDER_SUBMIT", "RT_RUNNER_SINCE", "RT_REMOTE_AUTO", "RT_AUTO_CONFIRM"):

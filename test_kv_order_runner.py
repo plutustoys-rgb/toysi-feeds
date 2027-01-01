@@ -4,7 +4,7 @@
 test_kv_order_runner.py — етап Б2 модуля замовлень KIDDISVIT (21.11.2026): kv_order_runner.py.
 ІНВАРІАНТИ: (1) без воріт (KV_RUNNER_APPLY/NP_TTN_APPLY/KV_ORDERS_LIVE/SINCE) — DRY-RUN: нічого не створюється, стан НЕ міняється; (2) повний шлях apply: NULL → kv_created → ttn_created → docs_ready → docs_sent,
 номер КЗ-… іде в ТТН (AdditionalInformation/InfoRegClientBarcodes); (3) orders/create викликається РІВНО раз; невизначений збій → kv_unknown і ніколи не повторюється; визначена відмова → claim повертається;
-(4) status_OK=0 → manual без ТТН; (5) живий залишок недостатній / замовлення повернене між pending і create / чек не видано → create НЕ викликається; (6) збій створення ТТН → ttn_creating (STUCK), повтору немає;
+(4) status_OK=0 → manual без ТТН; (5) живий залишок недостатній / замовлення повернене між pending і create / чек ще не видано → create викликається; (6) збій створення ТТН → ttn_creating (STUCK), повтору немає;
 (7) стани STUCK не дають жодного виклику create/ТТН; (8) ttn-data неоднозначний → docs_ready лишається; (9) старіші за SINCE без стану не беруться. Без мережі. `python test_kv_order_runner.py` → exit 0/1.
 """
 import json
@@ -186,7 +186,7 @@ chk("залишок < кількості → create НЕ викликано", "c
 g = new(checkbox_ettn_registered_at=None)
 d = Deps()
 step(g, True, d)
-chk("чек не видано → create НЕ викликано", "create" not in d.calls)
+chk("чек ще не видано → create викликано (чек — після передачі перевізнику)", "create" in d.calls)
 h = new()
 with orders_db.get_connection() as c:
     stale = orders_db.get_order(c, h)

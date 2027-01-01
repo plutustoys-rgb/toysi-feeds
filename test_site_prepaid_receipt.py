@@ -24,6 +24,7 @@ import liqpay_client
 import order_router as orr
 import order_status_tracker as ost
 import orders_db
+import receipt_trigger
 import site_order_api as api
 
 F = []
@@ -38,6 +39,7 @@ def chk(n, c):
 
 
 # ── моки
+receipt_trigger.parcel_handed_over = lambda o: True      # тут перевіряється САМЕ видача чека; коли посилку вважати переданою — test_receipt_trigger.py
 receipt_calls = []
 receipt_mode = {"fail": False}
 
@@ -143,7 +145,7 @@ receipt_mode["fail"] = True
 route("PT-R2")
 o = get("PT-R2")
 chk("збій чека: замовлення НЕ передано в Toysi", "submit" not in events and not o["forwarded_to_toysi_at"])
-chk("збій чека: прапорець не виставлено, алерт самодіагностичний", not o["checkbox_ettn_registered_at"] and len(alerts) == 1 and "НЕ передається в Toysi" in alerts[0][1] and "site_PT-R2" in alerts[0][1])
+chk("збій чека: прапорець не виставлено, алерт самодіагностичний", not o["checkbox_ettn_registered_at"] and len(alerts) == 1 and "фіскального чека нема" in alerts[0][1] and "site_PT-R2" in alerts[0][1])
 receipt_mode["fail"] = False
 reset()
 route("PT-R2")
@@ -312,7 +314,10 @@ with orders_db.get_connection() as c:
 reset()
 with orders_db.get_connection() as c:
     ost._maybe_issue_receipt(c, get("429000001", "prom"), "20450000000003", "shipped")
-chk("Prom передоплата: трекер видає чек як раніше (без змін)", len(receipt_calls) == 1 and receipt_calls[0]["payment_type"] == "CASHLESS")
+    chk("передоплата: стара гілка трекера чек НЕ видає", not receipt_calls)
+    receipt_trigger.issue_due_prepaid_receipts(c)
+_prom = [k for k in receipt_calls if k["order_id"] == "prom_429000001"]
+chk("Prom передоплата: прохід після передачі перевізнику видає ОДИН CASHLESS-чек", len(_prom) == 1 and _prom[0]["payment_type"] == "CASHLESS" and "Prom замовлення 429000001" in _prom[0]["footer"])
 
 # ── 7. checkbox_client: footer і e-mail потрапляють у тіло запиту
 posted = {}

@@ -23,6 +23,8 @@ import liqpay_client
 import order_router as orr
 import order_status_tracker as ost
 import orders_db
+import receipt_trigger
+receipt_trigger.parcel_handed_over = lambda o: True      # тут перевіряється САМЕ видача чека; коли посилку вважати переданою — test_receipt_trigger.py
 import site_order_api as api
 
 F = []

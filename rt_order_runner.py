@@ -667,7 +667,6 @@ def _remote_auto_order(conn, d, oid: str, order: dict, items: list, recipient, r
         if not d.ensure_receipt(conn, order):
             rep["remote_reason"] = "фіскальний чек (Prom) не видано"
             return False
-        rep["receipt_issued"] = True
     wh_desc = ""
     if hasattr(d, "np_warehouse_by_ref") and order.get("np_ref_id"):
         try:
@@ -715,9 +714,9 @@ def _remote_auto_order(conn, d, oid: str, order: dict, items: list, recipient, r
     return True
 
 
-def remote_warehouse_text(order: dict, remote_items, receipt_issued: bool = False) -> str:
-    """Текст алерту «віддалений склад RT». Prom: фіскальний чек видається ПІСЛЯ цього кроку — не стверджуємо, що чек є (аудит #2969 B2)."""
-    _chk = "чек НЕ видано (Prom: видайте вручну)" if order.get("platform") == "prom" and not receipt_issued else "чек уже видано"
+def remote_warehouse_text(order: dict, remote_items) -> str:
+    """Текст алерту «віддалений склад RT». Чек видається після передачі перевізнику (receipt_trigger), тому не стверджуємо, що він є."""
+    _chk = "фіскальний чек видасться сам, коли ТТН буде в замовленні й посилку прийме перевізник"
     return (f"збій: товар віддаленого складу RoyalToys (Одеса): {', '.join(sorted(set(remote_items)))} — автоматично не оформлюю (RT приймає Одесу лише по СВОЇЙ ТТН, відправка вт/ср/чт/сб). "
             f"Потрібне ручне оформлення в кабінеті RT (Нова пошта → «З балансу»), далі ТТН RT внести в замовлення платформи; {_chk}, ТТН НП не створено")
 
@@ -890,7 +889,7 @@ def process_order(conn, order: dict, supplier: dict, apply: bool, deps=None) -> 
                         _form = f" [перевірка форми по ТТН RT без відправки: ready={_fr.get('ready')}, вибір={_fr.get('np_choice')}, problems={str(_fr.get('problems'))[:160]}]"
                     except Exception as e:  # noqa: BLE001
                         _form = f" [перевірка форми по ТТН RT: збій {type(e).__name__}]"
-                _rtxt = remote_warehouse_text(order, rt["remote_items"], bool(rep.get("receipt_issued"))) + (f" (автооформлення не вдалось: {rep['remote_reason']})" if rep.get("remote_reason") else "") + _form
+                _rtxt = remote_warehouse_text(order, rt["remote_items"]) + (f" (автооформлення не вдалось: {rep['remote_reason']})" if rep.get("remote_reason") else "") + _form
                 if apply:
                     orders_db.set_rt_state(conn, oid, "manual", rt_error=_rtxt[:300])
                     conn.commit()

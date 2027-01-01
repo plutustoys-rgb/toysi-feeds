@@ -684,6 +684,24 @@ def get_orders_ready_to_forward(conn: sqlite3.Connection) -> list:
 KV_RECEIPT_SINCE = "2026-11-18"        # дата вмикання автоматичного чека KIDDISVIT: замовлення, створені РАНІШЕ, автоматично чека не отримують (могли мати ручний чек у Checkbox без прапорця в БД → другий реальний чек); їх — лише вручну
 
 
+def get_prepaid_orders_needing_receipt(conn: sqlite3.Connection) -> list:
+    """Усі оплачені передоплати без чека, не скасовані й не повернені — для проходу receipt_trigger (чек видається,
+    коли посилку передано перевізнику)."""
+    rows = conn.execute(
+        """
+        SELECT * FROM orders
+        WHERE payment_method = 'prepaid' AND payment_confirmed = 1
+          AND checkbox_ettn_registered_at IS NULL
+          AND COALESCE(status, '') NOT LIKE '%cancelled%' AND COALESCE(status, '') != 'sandbox_test'
+          AND cancelled_at IS NULL AND refund_receipt_at IS NULL AND refund_receipt_claim_at IS NULL
+          AND COALESCE(delivery_status, '') NOT IN ('cancelled', 'returned')
+          AND COALESCE(rt_error, '') NOT LIKE 'buyer_cancelled%'
+        ORDER BY created_at
+        """
+    ).fetchall()
+    return [_row_to_dict(row) for row in rows]
+
+
 def get_kv_orders_needing_receipt(conn: sqlite3.Connection) -> list:
     """KIDDISVIT-замовлення САЙТУ (kv-/kvu-), оплачені передоплатою (підтверджено), для яких чек ще НЕ видано. Вони виключені з get_orders_ready_to_forward (у Toysi не йдуть), тож route_order()
     для них не викликається і фіскальний чек (закон: не пізніше передачі товару/оплати) не виписувався б взагалі — аудит #1697. Це єдиний шлях їхнього чека; claim/дубль-захист — у order_router._ensure_site_prepaid_receipt."""

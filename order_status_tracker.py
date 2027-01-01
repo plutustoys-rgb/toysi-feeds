@@ -2,6 +2,7 @@ import os
 import sys
 from datetime import datetime, timedelta
 
+import receipt_trigger
 from checkbox_client import create_receipt, CheckboxAPIError
 from cod_amount import collected_cod_amount, fit_goods_to_total
 from orders_db import (
@@ -179,11 +180,7 @@ def _maybe_issue_receipt(conn, order: dict, ttn: str, delivery_status: str = Non
     if payment_method == "prepaid":
         if not order.get("payment_confirmed"):
             return
-        if order.get("platform") == "site":
-            # Чек передоплати САЙТУ виписує ЛИШЕ order_router._ensure_site_prepaid_receipt (до форварду, з атомарним claim; рішення бухгалтера 12.10). Трекер тут нічого не робить:
-            # інакше (а) після збою запису прапорця він би видав ДРУГИЙ чек, (б) у sandbox LiqPay (де роутер чек свідомо не видає) трекер видав би реальний чек на тестовий платіж (аудит #698).
-            return
-        payment_type = "CASHLESS"
+        return      # чек передоплати (усі платформи) — лише receipt_trigger.issue_due_prepaid_receipts: після передачі перевізнику, з атомарним claim
     elif payment_method == "cod":
         # COD-чек CASH: гроші отримані у МОМЕНТ видачі. Сигнал видачі — РІЗНИЙ за перевізником:
         carrier = order.get("carrier", "nova_poshta")
@@ -1042,6 +1039,8 @@ def track_orders() -> None:
         conn.isolation_level = None
         _retry_site_final_notifications(conn)
         _sync_eva_rt_orders(conn)
+        conn.commit()
+        receipt_trigger.issue_due_prepaid_receipts(conn)    # після синхронізації скасувань і ДО раннього виходу: передоплати всіх постачальників
         active = get_active_toysi_orders(conn)
         if not active:
             print("[order_status_tracker] Немає активних замовлень для відстеження")

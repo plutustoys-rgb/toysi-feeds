@@ -102,7 +102,7 @@ chk("COD+НП, qty=3: 208,02 → 208,00, рядок розщеплено, сум
 r = issue(_order(internal_order_id="prom_2", items=[{"toysi_code": "1", "name": "x", "qty": 1, "price": 121}]))
 chk("COD+НП, ціла ціна: чек 121 без змін, один рядок", r[0]["total_amount"] == 121 and len(r[0]["goods"]) == 1)
 r = issue(_order(internal_order_id="prom_3", payment_method="prepaid", payment_confirmed=True))
-chk("prepaid (CASHLESS): сума з копійками БЕЗ змін — гроші отримано в повному обсязі", r and r[0]["payment_type"] == "CASHLESS" and r[0]["total_amount"] == 39.23)
+chk("prepaid: трекер тут чек НЕ видає (його видає receipt_trigger після передачі перевізнику)", not r)
 ost.rozetka_client.is_order_done = lambda oid: True
 r = issue(_order(internal_order_id="roz_1", platform="rozetka", carrier="rozetka_delivery"))
 chk("Rozetka Delivery COD: БЕЗ змін (39,23) — механіка збору інша, не НП", r and r[0]["total_amount"] == 39.23)

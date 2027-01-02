@@ -38,7 +38,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-from seo_content_generator import CATEGORY_BENEFIT, GENERIC_BENEFIT, _pick
+from seo_content_generator import CATEGORY_BENEFIT, _pick
 
 load_dotenv()
 
@@ -150,7 +150,8 @@ def _match_key(name: str):
 
 def _benefit(name: str, sku: str) -> str:
     key = _match_key(name)
-    return _pick(CATEGORY_BENEFIT[key], sku, "b") if key else _pick(GENERIC_BENEFIT, sku, "b")
+    # 02.01.2027: тип товару за назвою не визначено → без речення про користь. Загальна фраза «Іграшка дарує…» ставала на тату та інші не-іграшки.
+    return _pick(CATEGORY_BENEFIT[key], sku, "b") if key else ""
 
 
 def _hashtags(name: str) -> str:
@@ -495,7 +496,10 @@ def build_caption(p: dict, platform: str = "fb", tagged: bool = False) -> str:
     на посилання в профілі. Формулювання tagged згадує ОБИДВА шляхи, тож лишається коректним,
     навіть якщо мітка при публікації не причепилась (fallback у _publish_ig)."""
     sku = p["sku"]
-    lines = [_pick(HOOKS, sku, "h"), p["name"] + ".", _benefit(p["name"], sku)]
+    lines = [_pick(HOOKS, sku, "h"), p["name"] + "."]
+    benefit = _benefit(p["name"], sku)
+    if benefit:
+        lines.append(benefit)
     price = _price_grn(p.get("price"))
     if price:
         lines.append(f"Ціна: {price}")

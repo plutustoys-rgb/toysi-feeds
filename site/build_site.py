@@ -2915,8 +2915,15 @@ SNIPPET_SHORT_MIN = 60
 _SECOND_PERSON_RX = re.compile(r"\b[а-яіїєґ']{1,}(?:єш|еш|иш|їш)(?:ся)?\b", re.I)   # дієслова 2-ї особи однини (SEO 12.11; основа ≥1 знак: ловить і «Даєш», «б'єш»; хибні «фреш»/«флеш» лише повертають сніпет до опису постачальника)
 
 
+# 02.01.2027: картки, де опис постачальника СУПЕРЕЧИТЬ товару (212681: назва й фото — акварельні квіти, в описі «патріотичні татуювання»).
+# Для них сніпет бере наш звірений текст незалежно від воріт і довжини. Лише перевірені випадки, по одному.
+SNIPPET_SUPPLIER_WRONG = frozenset({"212681"})
+
+
 def snippet_use_own_text(supplier_plain, pid, name=""):
     """True, якщо для сніпета/JSON-LD треба взяти наш текст замість опису постачальника: ворота ввімкнено, наш текст є, а опис постачальника — «Бренд: …» / <60 знаків / російський. НЕ беремо наш текст, якщо його перший абзац містить дієслова 2-ї особи (шаблонні речення черги 2-ї особи не мають потрапляти у сніпет) або майже не додає до назви (коротший за назву + 40 знаків)."""
+    if str(pid) in SNIPPET_SUPPLIER_WRONG:
+        return bool(_product_text_first_para(pid))
     first = _product_text_first_para(pid) if SNIPPET_OWN_TEXT else ""
     if not first or _SECOND_PERSON_RX.search(first) or len(" ".join(first.split())) < len(name or "") + 40:
         return False
@@ -4334,6 +4341,8 @@ def write_product(p, related=None, cat_slug=None, related_title="Додайте 
     lead = _clean_desc(parts[0]) if parts else ""
     if lead in ("-", "—", "–") or len(re.sub(r"<[^>]+>", "", lead)) < 3:
         lead = ""  # порожній/сміттєвий опис не показуємо
+    if str(p["id"]) in SNIPPET_SUPPLIER_WRONG and _product_text_first_para(p["id"]):
+        lead = ""   # абзац постачальника суперечить товару — на сторінці лишається наш текст
     specs = _shown_specs(parts)   # ті самі рядки бере й h1 групи однакових назв (assign_product_h1)
     desc_html = f"<p>{lead}</p>" if lead else ""
     specs_html = ("<ul>" + "".join(f"<li>{s}</li>" for s in specs) + "</ul>") if specs else ""

@@ -4341,6 +4341,8 @@ def write_product(p, related=None, cat_slug=None, related_title="Додайте 
     lead = _clean_desc(parts[0]) if parts else ""
     if lead in ("-", "—", "–") or len(re.sub(r"<[^>]+>", "", lead)) < 3:
         lead = ""  # порожній/сміттєвий опис не показуємо
+    if str(p["id"]) in SNIPPET_SUPPLIER_WRONG and _product_text_first_para(p["id"]):
+        lead = ""   # абзац постачальника суперечить товару — на сторінці лишається наш текст
     specs = _shown_specs(parts)   # ті самі рядки бере й h1 групи однакових назв (assign_product_h1)
     desc_html = f"<p>{lead}</p>" if lead else ""
     specs_html = ("<ul>" + "".join(f"<li>{s}</li>" for s in specs) + "</ul>") if specs else ""
